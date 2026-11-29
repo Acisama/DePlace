@@ -865,15 +865,13 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         help,
                         themed_tooltip_text(
                             animated_button(phosphor_icon(svg, line_height))
-                                .style(move |status| ButtonStyle {
-                                    text_color: if status.active() {
+                                .style(move |hovered| ButtonStyle {
+                                    text_color: if hovered {
                                         theme.text.normal.into()
                                     } else {
                                         theme.text.dim.into()
                                     },
-                                    background: status
-                                        .active()
-                                        .then_some(theme.solid_hover_bg.into()),
+                                    background: hovered.then_some(theme.solid_hover_bg.into()),
                                     border: border::rounded(structure.semi_large_border_radius()),
                                     ..Default::default()
                                 })

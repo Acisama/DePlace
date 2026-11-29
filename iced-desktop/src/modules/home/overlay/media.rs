@@ -3,10 +3,13 @@ use std::time::SystemTime;
 use crate::{
     common::*,
     components::{
-        profile::OpenMediaOverlayExt, render_media::render_image, render_media_label,
-        video_controls,
+        phosphor_icon, profile::OpenMediaOverlayExt, render_media::render_image,
+        render_media_label, video_controls,
     },
-    modules::home::chat::{ImageMessage, VideoMessage},
+    modules::home::{
+        DOWNLOAD_ICON,
+        chat::{ImageMessage, VideoMessage},
+    },
 };
 use chrono_tz::Tz;
 use deplace_core::{
@@ -268,7 +271,16 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                     .width(Length::FillPortion(1)),
                     w::row![
                         Space::new().width(Fill),
-                        close_button(MediaOverlayMessage::Close, header.button_size, header.height)
+                        // animated_button(phosphor_icon(DOWNLOAD_ICON, header.button_size))
+                        //     .padding(structure.small_gap / 2.0)
+                        //     .style(move |status| ButtonStyle {
+                        //         background: status.active()
+                        //     }),
+                        close_button(
+                            MediaOverlayMessage::Close,
+                            header.button_size,
+                            header.height
+                        )
                     ]
                     .width(Length::FillPortion(1))
                 ]

@@ -1806,13 +1806,9 @@ fn render_timeline_item_buttons(
         animated_button(phosphor_icon(icon, button_size))
             .padding(structure.small_gap / 2.0)
             .on_press(convert_message(message))
-            .style(move |status| ButtonStyle {
-                background: if status.active() {
-                    Some(hover_bg.into())
-                } else {
-                    None
-                },
-                text_color: if status.active() { hover_color } else { color }.into(),
+            .style(move |hovered| ButtonStyle {
+                background: if hovered { Some(hover_bg.into()) } else { None },
+                text_color: if hovered { hover_color } else { color }.into(),
                 border: border::rounded(structure.semi_large_border_radius()),
                 ..Default::default()
             })

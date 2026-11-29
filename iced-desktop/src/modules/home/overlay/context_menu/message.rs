@@ -196,9 +196,9 @@ fn render_context_menu_button(
         .align_y(Alignment::Center),
     )
     .padding(structure.small_gap)
-    .style(move |status| ButtonStyle {
-        background: status.active().then_some(hover_bg_color.into()),
-        text_color: if status.active() {
+    .style(move |hovered| ButtonStyle {
+        background: hovered.then_some(hover_bg_color.into()),
+        text_color: if hovered {
             hover_text_color.into()
         } else {
             text_color.into()

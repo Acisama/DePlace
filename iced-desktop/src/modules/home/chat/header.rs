@@ -153,9 +153,9 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
             themed_tooltip_text(
                 animated_button(phosphor_icon(icon, button_size))
                     .on_press(message)
-                    .style(move |status| ButtonStyle {
+                    .style(move |hovered| ButtonStyle {
                         background: None,
-                        text_color: if status.active() || active {
+                        text_color: if hovered || active {
                             active_color
                         } else {
                             color

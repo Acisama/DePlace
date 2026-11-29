@@ -74,8 +74,8 @@ pub fn render_call_members(
             animated_button("Join Call")
                 .padding(one_and_half_padding(structure.small_gap))
                 .on_press(ChatMessage::JoinCall)
-                .style(move |status| ButtonStyle {
-                    background: if status.active() {
+                .style(move |hovered| ButtonStyle {
+                    background: if hovered {
                         Some(theme.colors.success.into())
                     } else {
                         Some(theme.success_blended().into())
@@ -85,7 +85,7 @@ pub fn render_call_members(
                         width: structure.border_thickness,
                         radius: structure.inner_border_radius.into()
                     },
-                    text_color: if status.active() {
+                    text_color: if hovered {
                         theme.solid_bg.into()
                     } else {
                         theme.colors.success.into()
@@ -117,8 +117,8 @@ pub fn render_call_members(
                     animated_button("Leave Call")
                         .padding(one_and_half_padding(structure.small_gap))
                         .on_press(ChatMessage::LeaveCall)
-                        .style(move |status| ButtonStyle {
-                            background: if status.active() {
+                        .style(move |hovered| ButtonStyle {
+                            background: if hovered {
                                 Some(theme.colors.error.into())
                             } else {
                                 Some(theme.error_blended().into())
@@ -128,7 +128,7 @@ pub fn render_call_members(
                                 width: structure.border_thickness,
                                 radius: structure.inner_border_radius.into(),
                             },
-                            text_color: if status.active() {
+                            text_color: if hovered {
                                 theme.solid_bg.into()
                             } else {
                                 theme.colors.error.into()

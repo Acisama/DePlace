@@ -308,11 +308,10 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                                 fill,
                                                 structure.header.height - structure.small_gap * 3.0
                                             ))
-                                            .style(move |status| ButtonStyle {
-                                                background: status
-                                                    .active()
+                                            .style(move |hovered| ButtonStyle {
+                                                background: hovered
                                                     .then_some(theme.solid_hover_bg.into()),
-                                                text_color: if status.active() {
+                                                text_color: if hovered {
                                                     theme.text.normal.into()
                                                 } else {
                                                     theme.text.dim.into()
@@ -494,12 +493,12 @@ fn render_channel(
         } else {
             None
         })
-        .style(move |status| ButtonStyle {
+        .style(move |hovered| ButtonStyle {
             background: is_active.then_some(theme.solid_hover_bg.into()),
             border: Border {
                 color: if is_invite {
                     room_color.into()
-                } else if status.active() || is_active {
+                } else if hovered || is_active {
                     theme.border.into()
                 } else {
                     Color::TRANSPARENT

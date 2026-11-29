@@ -92,19 +92,19 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
                             .spacing(structure.small_gap)
                             .padding(structure.small_gap),
                         )
-                        .style(move |status| ButtonStyle {
-                            background: if status.active() {
+                        .style(move |hovered| ButtonStyle {
+                            background: if hovered {
                                 Some(theme.accent.into())
                             } else {
                                 Some(theme.accent_blended().into())
                             },
-                            text_color: if status.active() {
+                            text_color: if hovered {
                                 theme.solid_bg.into()
                             } else {
                                 theme.accent.into()
                             },
                             border: Border {
-                                color: if status.active() {
+                                color: if hovered {
                                     theme.accent.into()
                                 } else {
                                     theme.border.into()

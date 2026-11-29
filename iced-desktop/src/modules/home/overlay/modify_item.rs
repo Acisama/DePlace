@@ -236,19 +236,19 @@ fn render_dialogue_button<'a, Message: Clone + 'a>(
     border_color: DePlaceColor,
 ) -> AnimatedButton<Message, Text<'a>> {
     animated_button(w::text(label).width(Fill).center())
-        .style(move |status| ButtonStyle {
-            background: if status.active() {
+        .style(move |hovered| ButtonStyle {
+            background: if hovered {
                 Some(hover_bg_color.into())
             } else {
                 bg_color.map(|c| c.into())
             },
-            text_color: if status.active() {
+            text_color: if hovered {
                 hover_text_color.into()
             } else {
                 text_color.into()
             },
             border: Border {
-                color: if status.active() {
+                color: if hovered {
                     hover_bg_color.into()
                 } else {
                     border_color.into()

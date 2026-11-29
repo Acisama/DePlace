@@ -6,9 +6,7 @@ use deplace_core::{
     theme::Theme,
 };
 use iced::{
-    Background, Border, Color, Element, Font,
-    Length::Fill,
-    Pixels, Point, Renderer, Size, Widget as _,
+    Background, Border, Color, Element, Font, Pixels, Point, Renderer, Size, Widget as _,
     advanced::{Widget, layout, svg::Renderer as SvgRenderer, widget::Meta},
     border::{self, Radius},
     font::Family,
@@ -499,13 +497,13 @@ pub fn close_button<'a, T: Clone + 'a>(
                 structure.chat.text_size,
             ))
             .padding(structure.small_gap / 2.0)
-            .style(move |status| w::button::Style {
-                background: if status.active() {
+            .style(move |hovered| w::button::Style {
+                background: if hovered {
                     Some(theme.colors.error.into())
                 } else {
                     Some(theme.error_blended().into())
                 },
-                text_color: if status.active() {
+                text_color: if hovered {
                     theme.solid_bg.into()
                 } else {
                     theme.colors.error.into()

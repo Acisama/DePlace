@@ -131,7 +131,7 @@ impl IcedWidget<VerificationMessage, VerificationAction> for Verification {
 
         let recovery_button = animated_button(w::text("Log in").width(Fill).center())
             .width(Fill)
-            .style(move |status| w::button::Style {
+            .style_status(move |status| w::button::Style {
                 background: Some(match status {
                     Status::Disabled => theme.colors.muted.into(),
                     Status::Active => theme.accent.into(),

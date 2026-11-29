@@ -191,5 +191,5 @@ pub fn format_avatar_name(id: &str, size: u32) -> String {
 }
 
 pub fn format_thumbnail_name(filename: &str, width: u32, height: u32) -> String {
-    format!("thumbnail_{filename}_{width}x{height}")
+    sanitize_filename(&format!("thumbnail_{filename}_{width}x{height}"))
 }

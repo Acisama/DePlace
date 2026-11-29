@@ -1,4 +1,4 @@
-use deplace_core::{OwnProfile, state::UserDevice};
+use deplace_core::OwnProfile;
 use iced::Alignment;
 use macros::{iced_cache, iced_icon};
 
@@ -35,20 +35,14 @@ pub enum AccountAction {
 
 #[iced_cache(Clone, Debug)]
 pub struct AccountView {
-    profile_store: Arc<ProfileStore>,
-
     #[hash]
     own_profile: OwnProfile,
-    own_device: Arc<UserDevice>,
 }
 
 impl AccountView {
     pub fn new(state: &AppState) -> Self {
         Self {
-            profile_store: state.profile_store(),
-
             own_profile: state.own_profile(),
-            own_device: state.own_device(),
         }
     }
 }
@@ -89,9 +83,9 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         HelpKey::Sidebar(SidebarHelpKey::SettingsButton),
                         "Settings button, press to open settings",
                         animated_button(iced_icon!(gear, regular, button_size))
-                            .style(move |status| ButtonStyle {
+                            .style(move |hovered| ButtonStyle {
                                 background: None,
-                                text_color: if status.active() {
+                                text_color: if hovered {
                                     theme.text.normal.into()
                                 } else {
                                     theme.text.dim.into()

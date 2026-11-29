@@ -1260,19 +1260,19 @@ impl SystemMessage {
             row = row.push_element(
                 animated_button("Join call")
                     .padding(structure.small_gap)
-                    .style(move |status| ButtonStyle {
-                        background: if status.active() {
+                    .style(move |hovered| ButtonStyle {
+                        background: if hovered {
                             Some(theme.colors.success.into())
                         } else {
                             Some(hover_bg_color.into())
                         },
-                        text_color: if status.active() {
+                        text_color: if hovered {
                             theme.solid_bg.into()
                         } else {
                             theme.colors.success.into()
                         },
                         border: Border {
-                            color: if status.active() {
+                            color: if hovered {
                                 hover_bg_color.into()
                             } else {
                                 theme.colors.success.into()

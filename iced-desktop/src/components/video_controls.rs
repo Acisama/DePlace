@@ -34,7 +34,7 @@ use crate::modules::home::{DOWNLOAD_ICON, EXIT_FULLSCREEN_ICON, FULLSCREEN_ICON}
 use crate::{EMPTY_WIDGET, MONO_FONT};
 
 use super::render_media::Fallback;
-use super::{ColoredRounded, StatusExt, default_button, phosphor_icon};
+use super::{ColoredRounded, default_button, phosphor_icon};
 
 /// How long the bar takes to slide fully in or out.
 const SLIDE_DURATION: Duration = Duration::from_millis(200);
@@ -215,13 +215,13 @@ fn build_not_started(phase: Phase, cached: bool) -> Element<'static, Local> {
                 .spacing(structure.small_gap),
             )
             .padding(one_and_half_padding(structure.small_gap))
-            .style(move |status| w::button::Style {
-                background: if status.active() {
+            .style(move |hovered| w::button::Style {
+                background: if hovered {
                     Some(theme.solid_hover_bg.into())
                 } else {
                     Some(theme.solid_bg.into())
                 },
-                text_color: if status.active() {
+                text_color: if hovered {
                     theme.text.normal.into()
                 } else {
                     theme.text.dim.into()

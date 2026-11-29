@@ -150,7 +150,7 @@ impl IcedWidget<DiscoveryMessage, DiscoveryAction> for Discovery {
 
         let continue_button = animated_button(w::text("Continue").width(Fill).center())
             .width(Fill)
-            .style(move |status| w::button::Style {
+            .style_status(move |status| w::button::Style {
                 background: Some(match status {
                     Status::Disabled => theme.colors.muted.into(),
                     Status::Active => theme.accent.into(),

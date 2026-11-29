@@ -11,6 +11,8 @@ use iced::{
 use crate::common::DePlaceWidget;
 use crate::helpers::{blend_background, blend_border, blend_color, smoothstep};
 
+use super::StatusExt;
+
 /// A [`button`](iced::widget::button) that eases its background and text
 /// color across [`Status`] changes instead of snapping to them.
 ///
@@ -78,9 +80,15 @@ where
         self
     }
 
-    pub fn style(mut self, style: impl Fn(Status) -> Style + 'static) -> Self {
-        self.class =
-            Box::new(move |_: &iced::Theme, status| style(status)) as StyleFn<'static, iced::Theme>;
+    pub fn style_status(mut self, style: impl Fn(Status) -> Style + 'static) -> Self {
+        self.class = Box::new(move |_: &iced::Theme, status: Status| style(status))
+            as StyleFn<'static, iced::Theme>;
+        self
+    }
+
+    pub fn style(mut self, style: impl Fn(bool) -> Style + 'static) -> Self {
+        self.class = Box::new(move |_: &iced::Theme, status: Status| style(status.active()))
+            as StyleFn<'static, iced::Theme>;
         self
     }
 }

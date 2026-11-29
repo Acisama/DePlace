@@ -1,4 +1,4 @@
-use deplace_core::formatting::{fit_dimensions, format_thumbnail_name};
+use deplace_core::formatting::{fit_dimensions, format_thumbnail_name, sanitize_filename};
 use deplace_core::rich_text::FormattedBody;
 use deplace_core::thumbnail_format;
 use matrix_sdk::media::{MediaRequestParameters, MediaThumbnailSettings, UniqueKey};
@@ -487,7 +487,7 @@ impl MessageContent {
                 MessageType::File(file) => MessageContent::File {
                     caption: file.caption().map(|s| s.to_string()),
                     formatted_caption: FormattedBody::new(file.caption(), file.formatted_caption()),
-                    filename: file.filename().to_string(),
+                    filename: sanitize_filename(file.filename()),
                     source: file.source.clone(),
                     info: file.info.clone(),
                     data_size_unit: settings.data_size_unit.watch(),
@@ -501,7 +501,7 @@ impl MessageContent {
                         format: thumbnail_format(width as u64, height as u64),
                     };
 
-                    let filename = image.filename().to_string();
+                    let filename = sanitize_filename(image.filename());
 
                     let thumbnail = image.info.as_ref().and_then(|info| {
                         let source = info.thumbnail_source.as_ref()?;
@@ -596,7 +596,7 @@ impl MessageContent {
                         format: matrix_sdk::media::MediaFormat::File,
                     };
 
-                    let filename = video.filename().to_string();
+                    let filename = sanitize_filename(video.filename());
 
                     let thumbnail = video.info.as_ref().and_then(|info| {
                         let source = info.thumbnail_source.as_ref()?;

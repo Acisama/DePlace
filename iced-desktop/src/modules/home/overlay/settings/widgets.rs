@@ -184,8 +184,8 @@ where
                         .size(structure.small_font_size)
                         .center(),
                 )
-                .style(move |status| ButtonStyle {
-                    text_color: if status.active() {
+                .style(move |hovered| ButtonStyle {
+                    text_color: if hovered {
                         theme.text.normal.into()
                     } else if is_active {
                         theme.colors.success.into()
@@ -194,7 +194,7 @@ where
                     },
                     background: Some(bg_color(is_active)),
                     border: Border {
-                        color: if status.active() {
+                        color: if hovered {
                             theme.accent.into()
                         } else if is_active {
                             theme.colors.success.into()
@@ -232,8 +232,8 @@ where
             )
             .padding(structure.small_gap)
             .on_press(on_change(new_value))
-            .style(move |status| ButtonStyle {
-                text_color: if status.active() {
+            .style(move |hovered| ButtonStyle {
+                text_color: if hovered {
                     theme.text.normal.into()
                 } else if is_active {
                     theme.colors.success.into()
@@ -242,7 +242,7 @@ where
                 },
                 background: Some(bg_color(is_active)),
                 border: Border {
-                    color: if status.active() {
+                    color: if hovered {
                         theme.accent.into()
                     } else if is_active {
                         theme.colors.success.into()
@@ -296,10 +296,8 @@ fn cloud_button<Message: 'static + Clone + ToggleCloudExt>(
 
     themed_tooltip_text(
         animated_button(phosphor_icon(icon, structure.font_size * 1.2))
-            .style(move |status| ButtonStyle {
-                text_color: if let Some(hover_color) = hover_color
-                    && status.active()
-                {
+            .style(move |hovered| ButtonStyle {
+                text_color: if hovered && let Some(hover_color) = hover_color {
                     hover_color
                 } else {
                     color
@@ -384,8 +382,8 @@ pub fn render_subsection<Message: Clone + 'static>(
     .on_press(toggle)
     .padding(structure.small_gap / 2.0)
     .width(Fill)
-    .style(move |status| ButtonStyle {
-        text_color: if status.active() {
+    .style(move |hovered| ButtonStyle {
+        text_color: if hovered {
             theme.text.normal.into()
         } else {
             theme.text.dim.into()
