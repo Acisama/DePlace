@@ -302,10 +302,10 @@ fn zip_folder(
     Ok(buffer.into_inner())
 }
 
-pub async fn download_file_to_picked(source: MediaSource, file_name: String, state: AppState) {
+pub async fn download_file_to_picked(source: MediaSource, filename: String, state: AppState) {
     let Some(handle) = AsyncFileDialog::new()
         .set_title("File destination")
-        .set_file_name(sanitize_filename(&file_name))
+        .set_file_name(sanitize_filename(&filename))
         .save_file()
         .await
     else {

@@ -133,7 +133,7 @@ pub fn iced_icon(input: TokenStream) -> TokenStream {
     let color_call = color.map(|color| quote! { .color(#color) });
 
     let expanded = quote! {
-        crate::components::phosphor_icon(#path, #size)
+        crate::components::icon::phosphor_icon(#path, #size)
             #color_call
     };
 

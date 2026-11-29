@@ -34,7 +34,7 @@ use crate::{
     common::*,
     components::{
         PushElement, animated_number, bounds_button::bounds_button, collapsible,
-        help_mode::MessageHelpKey, link::link, phosphor_icon, profile::render_row_of_icons,
+        help_mode::MessageHelpKey, link::link, profile::render_row_of_icons,
         render_media::render_thumbnail, render_media_label, video_controls::video_controls,
     },
     modules::home::overlay::OverlayMediaType,

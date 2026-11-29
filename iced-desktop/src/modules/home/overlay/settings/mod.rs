@@ -1,7 +1,4 @@
-use crate::{
-    common::*,
-    components::{phosphor_icon, profile::OpenMediaOverlayExt},
-};
+use crate::{common::*, components::profile::OpenMediaOverlayExt};
 use components::{
     AppearanceSection, AppearanceSectionAction, AppearanceSectionMessage, AudioSection,
     AudioSectionAction, AudioSectionMessage, ChatsSection, ChatsSectionAction, ChatsSectionMessage,

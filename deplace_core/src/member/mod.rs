@@ -192,7 +192,7 @@ impl Eq for OwnProfile {}
 
 impl Hash for OwnProfile {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.user_id.hash(state);
+        self.hash_all(state);
     }
 }
 
@@ -215,6 +215,7 @@ impl OwnProfile {
         presence: bool,
         custom_data: bool,
         hash_name: bool,
+        avatars: bool,
     ) {
         self.user_id.hash(state);
 
@@ -227,10 +228,13 @@ impl OwnProfile {
         if hash_name {
             self.own_data.data.load().display_name.hash(state);
         }
+        if avatars {
+            self.own_data.data.load().avatars.hash(state);
+        }
     }
 
     pub fn hash_all<H: Hasher>(&self, state: &mut H) {
-        self.hash_selective(state, true, true, true);
+        self.hash_selective(state, true, true, true, true);
     }
 
     pub fn user_id(&self) -> &UserId {

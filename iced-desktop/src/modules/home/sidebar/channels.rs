@@ -16,7 +16,6 @@ use crate::{
         PushElement,
         help_mode::SidebarHelpKey,
         link::link,
-        phosphor_icon,
         profile::{
             OpenMediaOverlayExt, OpenProfileOverlayExt, RoomRenderExt,
             render_icon_with_has_speaking_circle,

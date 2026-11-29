@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     common::*,
-    components::{InsetShadow, help_mode::ChatHelpKey, phosphor_icon},
+    components::{InsetShadow, help_mode::ChatHelpKey},
 };
 
 use super::{ChatMessage, timeline::messages::MessageEvent};

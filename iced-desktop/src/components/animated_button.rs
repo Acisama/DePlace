@@ -31,6 +31,7 @@ where
     padding: Padding,
     duration: Duration,
     class: StyleFn<'static, iced::Theme>,
+    always_hoverable: bool,
 }
 
 impl<Message, Content> AnimatedButton<Message, Content>
@@ -46,11 +47,17 @@ where
             padding: 0.0.into(),
             duration: Duration::from_millis(100),
             class: Box::new(iced::widget::button::text),
+            always_hoverable: false,
         }
     }
 
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
+        self
+    }
+
+    pub fn always_hoverable(mut self, always_hoverable: bool) -> Self {
+        self.always_hoverable = always_hoverable;
         self
     }
 
@@ -233,7 +240,7 @@ where
             _ => {}
         }
 
-        let target = if self.on_press.is_none() {
+        let target = if self.on_press.is_none() && !self.always_hoverable {
             Status::Disabled
         } else if cursor.is_over(bounds) {
             if state.is_pressed {

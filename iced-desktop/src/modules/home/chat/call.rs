@@ -6,7 +6,7 @@ use iced::{Alignment, Length, Radians, border::Radius, gradient::Linear};
 use crate::{
     common::*,
     components::{
-        PushElement, call_grid::call_grid, phosphor_icon, right_click::right_click, volume_bar,
+        PushElement, call_grid::call_grid, right_click::right_click, volume_bar,
         volume_bar::Direction,
     },
     modules::home::MUTE_ICON,

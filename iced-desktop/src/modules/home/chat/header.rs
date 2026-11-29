@@ -11,9 +11,7 @@ use macros::iced_cache;
 
 use crate::{
     common::*,
-    components::{
-        fps::fps_counter, help_mode::HeaderHelpKey, phosphor_icon, profile::OpenMediaOverlayExt,
-    },
+    components::{fps::fps_counter, help_mode::HeaderHelpKey, profile::OpenMediaOverlayExt},
     modules::home::{CONNECT, DISCONNECT, overlay::OverlayMediaType},
 };
 

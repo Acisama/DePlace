@@ -29,7 +29,7 @@ use crate::modules::home::overlay::OverlayMediaType;
 use crate::{
     common::*,
     components::{
-        PushElement, fills_parent, phosphor_icon, skeleton,
+        PushElement, fills_parent, skeleton,
         track_bounds::{track_bounds, track_bounds_after},
         track_scroll::{ScrollMetrics, track_scroll},
     },

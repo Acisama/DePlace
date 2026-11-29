@@ -15,7 +15,6 @@ use crate::{
     components::{
         PushElement,
         help_mode::SidebarHelpKey,
-        phosphor_icon,
         profile::{OpenMediaOverlayExt, render_row_of_icons},
     },
     modules::home::{

@@ -325,6 +325,7 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         MediaOverlayAction::OpenMediaOverlay(media) => {
                             Some(OverlayAction::OpenMediaOverlay(media))
                         }
+                        MediaOverlayAction::Run(task) => Some(OverlayAction::Run(task)),
                     }
                 } else {
                     None

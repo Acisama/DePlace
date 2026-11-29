@@ -8,7 +8,6 @@ use crate::{
         PushElement,
         bounds_button::bounds_button,
         help_mode::ChatSidebarHelpKey,
-        phosphor_icon,
         profile::{MemberRenderExt, OpenMediaOverlayExt},
     },
     modules::home::{MIC_ICON, overlay::OverlayMediaType},

@@ -8,6 +8,7 @@ pub use crate::components::{
     help_mode::HelpKey,
     help_mode::HelpView,
     help_mode::{Caption, HelpOverMessage, HelpState, help, help_root},
+    icon::phosphor_icon,
     on_appear, pan,
     pie_progress::pie_progress,
     profile::{

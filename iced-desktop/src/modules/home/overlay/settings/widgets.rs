@@ -1,7 +1,4 @@
-use crate::{
-    common::*,
-    components::{PushElement, phosphor_icon},
-};
+use crate::{common::*, components::PushElement};
 use deplace_core::settings::{EnumSetPresets, EnumVariants, MatrixSettingField};
 use enumset::{EnumSet, EnumSetType};
 use iced::{Alignment, Length};

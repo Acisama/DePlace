@@ -606,7 +606,7 @@ fn render_deplace_image<'a, Message>(
     content_fit: iced::ContentFit,
 ) -> Element<'a, Message> {
     match image {
-        DePlaceImage::Raster(handle) => w::image(handle)
+        DePlaceImage::Raster(handle, _) => w::image(handle)
             .width(Fill)
             .height(Fill)
             .border_radius(radius)

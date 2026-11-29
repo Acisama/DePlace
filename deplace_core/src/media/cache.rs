@@ -69,13 +69,15 @@ impl<T: MediaLoader<Extra> + Clone, Extra: Clone + Send + Sync + 'static> MediaC
     }
 }
 
-/// SVGs have no magic number (they're XML text, not a binary format), so
-/// `image::guess_format`/`ImageReader::with_guessed_format` never recognize
-/// them. Sniff the start of the payload for an `<svg` tag instead, which
-/// tolerates a leading BOM or `<?xml` prolog.
 fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(512)];
     String::from_utf8_lossy(head).contains("<svg")
+}
+
+fn guess_raster_extension(bytes: &[u8]) -> Option<&'static str> {
+    image::guess_format(bytes)
+        .ok()
+        .and_then(|format| format.extensions_str().first().copied())
 }
 
 #[cfg(feature = "iced")]
@@ -88,11 +90,13 @@ mod iced_caches {
         media::{MediaFormat, MediaRequestParameters},
     };
 
-    use super::{DePlaceMedia, MediaCache, MediaLoader, MediaState, looks_like_svg};
+    use super::{
+        DePlaceMedia, MediaCache, MediaLoader, MediaState, guess_raster_extension, looks_like_svg,
+    };
 
     #[derive(Debug, Clone)]
     pub enum DePlaceImage {
-        Raster(ImageHandle),
+        Raster(ImageHandle, Option<&'static str>),
         Svg(SvgHandle),
     }
 
@@ -101,7 +105,18 @@ mod iced_caches {
             if looks_like_svg(&bytes) {
                 DePlaceImage::Svg(SvgHandle::from_memory(bytes))
             } else {
-                DePlaceImage::Raster(ImageHandle::from_bytes(bytes))
+                let extension = guess_raster_extension(&bytes);
+                DePlaceImage::Raster(ImageHandle::from_bytes(bytes), extension)
+            }
+        }
+
+        /// The image's real file extension, sniffed from its bytes since
+        /// Matrix doesn't carry one for avatars. `None` while still loading
+        /// or if the format couldn't be identified.
+        pub fn extension(&self) -> Option<&'static str> {
+            match self {
+                DePlaceImage::Raster(_, extension) => *extension,
+                DePlaceImage::Svg(_) => Some("svg"),
             }
         }
     }
@@ -175,19 +190,23 @@ mod iced_caches {
                             dimensions: None,
                         }
                     } else {
-                        let dimensions = image::ImageReader::new(Cursor::new(&bytes))
+                        let reader = image::ImageReader::new(Cursor::new(&bytes))
                             .with_guessed_format()
                             .map_err(|e| tracing::error!("Failed to read image: {e}"))
-                            .ok()
-                            .and_then(|reader| {
-                                reader
-                                    .into_dimensions()
-                                    .map_err(|e| tracing::error!("Failed to read dimensions: {e}"))
-                                    .ok()
-                            });
+                            .ok();
+                        let extension = reader
+                            .as_ref()
+                            .and_then(|reader| reader.format())
+                            .and_then(|format| format.extensions_str().first().copied());
+                        let dimensions = reader.and_then(|reader| {
+                            reader
+                                .into_dimensions()
+                                .map_err(|e| tracing::error!("Failed to read dimensions: {e}"))
+                                .ok()
+                        });
                         MediaState::Loaded {
                             size: bytes.len() as u64,
-                            data: DePlaceImage::Raster(ImageHandle::from_bytes(bytes)),
+                            data: DePlaceImage::Raster(ImageHandle::from_bytes(bytes), extension),
                             dimensions,
                         }
                     }
@@ -202,6 +221,17 @@ mod iced_caches {
 
     pub type ImageCache = MediaCache<ImageLoader, ()>;
     pub type Image = DePlaceMedia<DePlaceImage, ()>;
+
+    impl Image {
+        /// The loaded image's real file extension (see
+        /// [`DePlaceImage::extension`]), or `None` if it hasn't loaded yet.
+        pub fn extension(&self) -> Option<&'static str> {
+            match self.state().read().as_ref() {
+                MediaState::Loaded { data, .. } => data.extension(),
+                _ => None,
+            }
+        }
+    }
 }
 
 #[cfg(not(feature = "iced"))]

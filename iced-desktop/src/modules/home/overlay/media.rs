@@ -3,8 +3,8 @@ use std::time::SystemTime;
 use crate::{
     common::*,
     components::{
-        phosphor_icon, profile::OpenMediaOverlayExt, render_media::render_image,
-        render_media_label, video_controls,
+        profile::OpenMediaOverlayExt, render_media::render_image, render_media_label,
+        video_controls,
     },
     modules::home::{
         DOWNLOAD_ICON,
@@ -14,12 +14,16 @@ use crate::{
 use chrono_tz::Tz;
 use deplace_core::{
     formatting::format_message_long_date,
+    matrix_api::attachments::download_file_to_picked,
     media::cache::Image,
     settings::{DataSizeUnit, DateFormat, HourFormat},
 };
 use iced::{Alignment, Length};
 use macros::iced_cache;
-use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
+use matrix_sdk::{
+    media::{MediaFormat, MediaRequestParameters},
+    ruma::events::room::MediaSource,
+};
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 
 #[derive(Debug, Clone)]
@@ -65,7 +69,11 @@ impl Hash for OverlayMediaType {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         match self {
             OverlayMediaType::Image { .. } => 0.hash(state),
-            OverlayMediaType::Avatar { .. } => 1.hash(state),
+            OverlayMediaType::Avatar { image, .. } => {
+                1.hash(state);
+                image.filename().hash(state);
+                image.extension().hash(state);
+            }
             OverlayMediaType::Video { .. } => 2.hash(state),
         }
     }
@@ -77,6 +85,10 @@ pub enum MediaOverlayMessage {
     HelpHover(Option<HelpKey>),
     ExitFullscreenVideo,
     OpenMediaOverlay(OverlayMediaType),
+    DownloadFile {
+        source: MediaSource,
+        filename: String,
+    },
 }
 
 impl HelpOverMessage for MediaOverlayMessage {
@@ -96,10 +108,13 @@ pub enum MediaOverlayAction {
     HelpHover(Option<HelpKey>),
     ExitFullscreenVideo,
     OpenMediaOverlay(OverlayMediaType),
+    Run(Task<()>),
 }
 
 #[iced_cache(Debug, Clone)]
 pub struct MediaOverlay {
+    state: AppState,
+
     #[hash]
     media: OverlayMediaType,
 
@@ -171,6 +186,8 @@ impl MediaOverlay {
             hour_format: settings.hour_format.watch(),
             date_format: settings.date_format.watch(),
             data_size_unit: settings.data_size_unit.watch(),
+
+            state: state.clone(),
         }
     }
 
@@ -194,6 +211,12 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 Some(MediaOverlayAction::OpenMediaOverlay(media))
             }
             MediaOverlayMessage::Close => Some(MediaOverlayAction::Close),
+            MediaOverlayMessage::DownloadFile { source, filename } => {
+                let state = self.state.clone();
+                Some(MediaOverlayAction::Run(Task::future(async move {
+                    download_file_to_picked(source, filename, state).await
+                })))
+            }
         }
     }
 
@@ -250,7 +273,10 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 ]
                 .size(structure.font_size)
                 .boxed(),
-                image.filename().to_string(),
+                match image.extension() {
+                    Some(extension) => format!("{}.{extension}", image.filename()),
+                    None => image.filename().to_string(),
+                },
                 None,
             ),
         };
@@ -271,11 +297,33 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                     .width(Length::FillPortion(1)),
                     w::row![
                         Space::new().width(Fill),
-                        // animated_button(phosphor_icon(DOWNLOAD_ICON, header.button_size))
-                        //     .padding(structure.small_gap / 2.0)
-                        //     .style(move |status| ButtonStyle {
-                        //         background: status.active()
-                        //     }),
+                        w::container(
+                            animated_button(phosphor_icon(DOWNLOAD_ICON, Fill))
+                                .padding(structure.small_gap / 2.0)
+                                .style(move |hovered| ButtonStyle {
+                                    background: hovered.then_some(theme.solid_hover_bg.into()),
+                                    text_color: if hovered {
+                                        theme.text.normal.into()
+                                    } else {
+                                        theme.text.dim.into()
+                                    },
+                                    border: border::rounded(structure.semi_large_border_radius()),
+                                    ..Default::default()
+                                })
+                                .on_press(MediaOverlayMessage::DownloadFile {
+                                    source: image.source().clone(),
+                                    filename
+                                })
+                        )
+                        .height(header.button_size)
+                        .width(header.button_size),
+                        w::container(
+                            w::container(EMPTY_WIDGET)
+                                .width(structure.divider_width)
+                                .height(Fill)
+                                .colored_rounded(theme.border, structure.divider_width / 2.0)
+                        )
+                        .padding(padding::vertical(structure.small_gap)),
                         close_button(
                             MediaOverlayMessage::Close,
                             header.button_size,
@@ -283,6 +331,8 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                         )
                     ]
                     .width(Length::FillPortion(1))
+                    .spacing(structure.small_gap)
+                    .align_y(Alignment::Center)
                 ]
                 .align_y(Alignment::Center)
                 .height(Fill)

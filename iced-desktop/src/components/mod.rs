@@ -7,7 +7,7 @@ use deplace_core::{
 };
 use iced::{
     Background, Border, Color, Element, Font, Pixels, Point, Renderer, Size, Widget as _,
-    advanced::{Widget, layout, svg::Renderer as SvgRenderer, widget::Meta},
+    advanced::Widget,
     border::{self, Radius},
     font::Family,
     gradient::ColorStop,
@@ -16,10 +16,11 @@ use iced::{
         self as w, Button, Column, Container, Row, Scrollable, Stack,
         canvas::{self, Frame, Path, Stroke},
         image::Handle as ImageHandle,
-        rich_text, span, svg,
+        rich_text, span,
         text::{IntoFragment, Rich},
     },
 };
+use icon::phosphor_icon;
 use matrix_sdk::ruma::serde::Base64;
 
 pub mod animated_background;
@@ -36,6 +37,7 @@ pub mod equal_width;
 pub mod fills_parent;
 pub mod fps;
 pub mod help_mode;
+pub mod icon;
 pub mod link;
 pub mod on_appear;
 pub mod pan;
@@ -249,77 +251,6 @@ impl IcedColorExt for iced::Color {
     fn scale_lightness(&self, factor: f32) -> Self {
         iced::Color::from_rgba(self.r * factor, self.g * factor, self.b * factor, self.a)
     }
-}
-
-pub struct PhosphorIcon {
-    handle: svg::Handle,
-    size: f32,
-    color: Option<Color>, // explicit override; None = inherit
-}
-
-impl PhosphorIcon {
-    pub fn new(svg_content: &'static str, size: f32) -> Self {
-        Self {
-            handle: svg::Handle::from_memory(svg_content.as_bytes()),
-            size,
-            color: None,
-        }
-    }
-
-    pub fn color(mut self, color: impl Into<Color>) -> Self {
-        self.color = Some(color.into());
-        self
-    }
-}
-
-impl Meta for PhosphorIcon {}
-
-impl<Message, Theme, R: SvgRenderer> Widget<Message, Theme, R> for PhosphorIcon {
-    fn size(&self) -> Size<iced::Length> {
-        Size::new(self.size.into(), self.size.into())
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut iced::advanced::widget::Tree,
-        _renderer: &R,
-        limits: &iced::advanced::layout::Limits,
-    ) {
-        tree.size = limits.resolve(self.size, self.size, Size::new(self.size, self.size));
-    }
-
-    fn draw(
-        &self,
-        _tree: &iced::advanced::widget::Tree,
-        renderer: &mut R,
-        _theme: &Theme,
-        style: &iced::advanced::renderer::Style,
-        layout: layout::Layout,
-        _cursor: iced::advanced::mouse::Cursor,
-        viewport: &iced::Rectangle,
-    ) {
-        renderer.draw_svg(
-            iced::advanced::svg::Svg::new(self.handle.clone())
-                .color(self.color.unwrap_or(style.text_color)),
-            layout.bounds(),
-            *viewport,
-        );
-    }
-}
-
-impl<'a, Message, Theme, R> From<PhosphorIcon> for Element<'a, Message, Theme, R>
-where
-    Message: 'a,
-    Theme: 'a,
-    R: SvgRenderer + 'a,
-{
-    fn from(icon: PhosphorIcon) -> Self {
-        icon.boxed()
-    }
-}
-
-pub fn phosphor_icon(svg_content: &'static str, size: f32) -> PhosphorIcon {
-    PhosphorIcon::new(svg_content, size)
 }
 
 pub trait IcedWidget<T, V> {

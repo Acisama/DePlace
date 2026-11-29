@@ -121,6 +121,12 @@ impl<T: Clone> PartialEq for MediaState<T> {
     }
 }
 
+impl<T: Clone, E: Clone> Hash for DePlaceMedia<T, E> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.inner.parameters_key.hash(state);
+    }
+}
+
 impl<I: Clone + Sync + Send + 'static> Shared<MediaState<I>> {
     pub fn has_started(&self) -> bool {
         !matches!(**self.read(), MediaState::LoadNotStarted { .. })
@@ -239,7 +245,7 @@ impl<I: Clone + Sync + Send + 'static, Extra: Clone + Send + Sync + 'static>
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 pub struct ProfileAvatars {
     small: Image,
     medium: Image,

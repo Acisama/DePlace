@@ -9,7 +9,6 @@ use crate::common::*;
 
 use crate::components::animated_button::AnimatedButton;
 use crate::components::equal_width::equal_width;
-use crate::components::phosphor_icon;
 use crate::modules::home::{COPY_ICON, PIN_ICON, REDACT_ICON, REPLY_ICON, SOURCE_ICON, UNPIN_ICON};
 use crate::modules::home::{EDIT_ICON, chat::MessageEvent};
 
