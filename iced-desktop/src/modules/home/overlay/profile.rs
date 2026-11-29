@@ -3,13 +3,16 @@ use macros::{iced_cache, iced_icon};
 
 use crate::{
     common::*,
-    components::{CopyTextExt, PushElement},
+    components::{CopyTextExt, PushElement, profile::OpenMediaOverlayExt},
 };
+
+use super::OverlayMediaType;
 
 #[derive(Debug, Clone)]
 pub enum ProfileMessage {
     CopyUserId(String),
     CreateDm(OwnedUserId),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl CopyTextExt for ProfileMessage {
@@ -18,9 +21,16 @@ impl CopyTextExt for ProfileMessage {
     }
 }
 
+impl OpenMediaOverlayExt for ProfileMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        Self::OpenMediaOverlay(media)
+    }
+}
+
 pub enum ProfileAction {
     CopyUserId(String),
     CloseOverlayWithTask(Task<()>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone, Debug)]
@@ -55,6 +65,7 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
                     },
                 )))
             }
+            ProfileMessage::OpenMediaOverlay(media) => Some(ProfileAction::OpenMediaOverlay(media)),
         }
     }
 

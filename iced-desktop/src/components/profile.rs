@@ -1,5 +1,5 @@
 use deplace_core::{
-    DePlaceRoom, ProfileLike,
+    AnyProfile, DePlaceRoom, IntoAny, ProfileLike,
     media::ProfileAvatars,
     member::{Member, user_data::Presence},
     room::{DePlaceRoomType, call::CallMember},
@@ -26,7 +26,9 @@ use crate::{
     MONO_FONT,
     common::{structure, theme},
     helpers::blend_color,
-    modules::home::{DEFAULT_ROOM_ICON, SCREENSHARING_ICON, SPACE_ICON, SPEAKER_ICON},
+    modules::home::{
+        DEFAULT_ROOM_ICON, SCREENSHARING_ICON, SPACE_ICON, SPEAKER_ICON, overlay::OverlayMediaType,
+    },
 };
 
 use super::{
@@ -71,22 +73,29 @@ pub fn loading_icon<'a, T: 'a>(size: f32, rounding: f32, theme: Theme) -> Elemen
     text_icon('#', size, rounding, theme.colors.offline.into())
 }
 
-pub fn render_avatar<'a, T: 'a>(
+pub fn render_avatar<'a, T: 'a + OpenMediaOverlayExt + Clone>(
     size: f32,
     rounding: f32,
     fallback: Fallback<'a, T>,
     avatar: Option<ProfileAvatars>,
+    source: AnyProfile,
 ) -> Element<'a, T> {
     if let Some(avatar) = avatar {
-        w::container(
-            render_thumbnail(avatar.best_fitting(size.into()), true)
-                .fallback(fallback)
-                .width(size)
-                .height(size)
-                .radius(rounding),
+        let avatar = avatar.best_fitting(size.into());
+        w::mouse_area(
+            w::container(
+                render_thumbnail(avatar.clone(), true)
+                    .fallback(fallback)
+                    .width(size)
+                    .height(size)
+                    .radius(rounding),
+            )
+            .width(size)
+            .height(size),
         )
-        .width(size)
-        .height(size)
+        .on_middle_press(T::open_media_overlay(OverlayMediaType::avatar(
+            avatar, source,
+        )))
         .boxed()
     } else {
         w::container(fallback(rounding.into(), 1.0))
@@ -100,10 +109,16 @@ pub trait OpenProfileOverlayExt: Sized {
     fn open_profile(member: Member, bounds: Rectangle) -> Self;
 }
 
-pub trait ProfileRenderExt {
-    /// Renders the profile's avatar icon.
-    fn render_icon<'a, T: 'a>(&self, size: f32) -> Element<'a, T>;
+pub trait OpenMediaOverlayExt: Sized {
+    fn open_media_overlay(media: OverlayMediaType) -> Self;
+}
 
+pub trait ProfileIconExt {
+    /// Renders the profile's avatar icon.
+    fn render_icon<'a, T: 'a + OpenMediaOverlayExt + Clone>(&self, size: f32) -> Element<'a, T>;
+}
+
+pub trait ProfileNameExt {
     /// Renders a span of text with the profile's color.
     fn name_span<'a>(&self) -> Span<'a>;
 
@@ -130,7 +145,7 @@ pub trait ProfileRenderExt {
 
 pub trait MemberRenderExt {
     /// Renders the profile's avatar icon with the user's presence indicator.
-    fn render_icon_with_presence<'a, T: 'a>(
+    fn render_icon_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -145,11 +160,13 @@ pub trait MemberRenderExt {
     ) -> Element<'a, T>;
 
     /// Renders the banner column for the profile.
-    fn render_banner_column<'a, T: CopyTextExt + Clone + 'a>(&self) -> Element<'a, T>;
+    fn render_banner_column<'a, T: CopyTextExt + Clone + OpenMediaOverlayExt + 'a>(
+        &self,
+    ) -> Element<'a, T>;
 }
 
 pub trait RoomRenderExt {
-    fn render_simple_icon<'a, T: 'a>(
+    fn render_simple_icon<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -158,7 +175,7 @@ pub trait RoomRenderExt {
     ) -> Element<'a, T>;
 
     /// Renders the icon with the user's presence indicator, if this room is a dm.
-    fn render_icon_maybe_with_presence<'a, T: 'a>(
+    fn render_icon_maybe_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -167,8 +184,8 @@ pub trait RoomRenderExt {
     ) -> Element<'a, T>;
 }
 
-impl<Profile: ProfileLike> ProfileRenderExt for Profile {
-    fn render_icon<'a, T: 'a>(&self, size: f32) -> Element<'a, T> {
+impl<Profile: ProfileLike + IntoAny> ProfileIconExt for Profile {
+    fn render_icon<'a, T: 'a + OpenMediaOverlayExt + Clone>(&self, size: f32) -> Element<'a, T> {
         let rounding = size * self.icon_border_radius_ratio();
 
         let icon = self.icon();
@@ -183,9 +200,17 @@ impl<Profile: ProfileLike> ProfileRenderExt for Profile {
             )
         });
 
-        render_avatar(size, rounding, fallback, self.avatars())
+        render_avatar(
+            size,
+            rounding,
+            fallback,
+            self.avatars(),
+            self.clone().into_any(),
+        )
     }
+}
 
+impl<Profile: ProfileLike> ProfileNameExt for Profile {
     fn name_span<'a>(&self) -> Span<'a> {
         name_span(self.displayname(), self.color().to_iced())
     }
@@ -226,7 +251,7 @@ impl<Profile: ProfileLike> ProfileRenderExt for Profile {
 }
 
 impl MemberRenderExt for Member {
-    fn render_icon_with_presence<'a, T: 'a>(
+    fn render_icon_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -253,7 +278,9 @@ impl MemberRenderExt for Member {
             .into()
     }
 
-    fn render_banner_column<'a, T: CopyTextExt + Clone + 'a>(&self) -> Element<'a, T> {
+    fn render_banner_column<'a, T: CopyTextExt + Clone + OpenMediaOverlayExt + 'a>(
+        &self,
+    ) -> Element<'a, T> {
         let theme = theme();
         let structure = structure();
 
@@ -333,7 +360,7 @@ impl MemberRenderExt for Member {
 }
 
 impl RoomRenderExt for DePlaceRoom {
-    fn render_simple_icon<'a, T: 'a>(
+    fn render_simple_icon<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -368,7 +395,7 @@ impl RoomRenderExt for DePlaceRoom {
         }
     }
 
-    fn render_icon_maybe_with_presence<'a, T: 'a>(
+    fn render_icon_maybe_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
@@ -554,7 +581,11 @@ pub fn render_presence_badge<'a, T: 'a>(
 
 const MAX_ICONS: usize = 5;
 
-pub fn render_row_of_icons<'a, T: 'a, Profile: ProfileLike>(
+pub fn render_row_of_icons<
+    'a,
+    T: 'a + OpenMediaOverlayExt + Clone,
+    Profile: ProfileLike + IntoAny,
+>(
     profiles: &[Profile],
     background_color: Color,
     icon_size: f32,
@@ -631,7 +662,7 @@ pub fn render_row_of_icons<'a, T: 'a, Profile: ProfileLike>(
         .boxed()
 }
 
-pub fn render_icon_with_has_speaking_circle<'a, T: 'a>(
+pub fn render_icon_with_has_speaking_circle<'a, T: 'a + OpenMediaOverlayExt + Clone>(
     member: &CallMember,
     theme: Theme,
     structure: Structure,

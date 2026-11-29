@@ -11,8 +11,9 @@ pub use crate::components::{
     on_appear, pan,
     pie_progress::pie_progress,
     profile::{
-        MemberRenderExt, ProfileRenderExt, RoomRenderExt, loading_icon, render_avatar,
-        render_loading_name, render_presence_badge, render_unknown_name, text_icon, unknown_icon,
+        MemberRenderExt, ProfileIconExt, ProfileNameExt, RoomRenderExt, loading_icon,
+        render_avatar, render_loading_name, render_presence_badge, render_unknown_name, text_icon,
+        unknown_icon,
     },
     text_input, themed_scrollable,
     tile_background::floating_tile,
@@ -21,7 +22,7 @@ pub use crate::components::{
 };
 pub use crate::helpers::one_and_half_padding;
 pub use deplace_core::{
-    ProfileLike,
+    AnyProfile, ProfileLike,
     colors::DePlaceColor,
     get_change,
     helpers::{DisplayString, EventChange, get_current_and_prev},

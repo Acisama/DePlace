@@ -8,6 +8,8 @@ use crate::{
     common::*, components::help_mode::SidebarHelpKey, modules::home::overlay::ContextMenu,
 };
 
+use super::overlay::OverlayMediaType;
+
 mod account;
 mod channels;
 mod pill;
@@ -37,6 +39,7 @@ pub enum SidebarAction {
     ShowProfile { member: Member, bounds: Rectangle },
     JoinCall(DePlaceRoom),
     ParticipantMenu(ContextMenu),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone)]
@@ -67,6 +70,9 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 ServerColumnAction::SetActiveServer(server) => {
                     Some(SidebarAction::ChangeServer(server))
                 }
+                ServerColumnAction::OpenMediaOverlay(media) => {
+                    Some(SidebarAction::OpenMediaOverlay(media))
+                }
                 ServerColumnAction::SetActiveDm(room) => {
                     Some(SidebarAction::ChangeRoom(Some(room)))
                 }
@@ -82,10 +88,16 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 ChannelsAction::ShowProfile { member, bounds } => {
                     Some(SidebarAction::ShowProfile { member, bounds })
                 }
+                ChannelsAction::OpenMediaOverlay(media) => {
+                    Some(SidebarAction::OpenMediaOverlay(media))
+                }
             },
             SidebarMessage::Account(msg) => match self.account.update(msg)? {
                 AccountAction::OpenSettings => Some(SidebarAction::OpenSettings),
                 AccountAction::HelpHover(help) => Some(SidebarAction::HelpHover(help)),
+                AccountAction::OpenMediaOverlay(media) => {
+                    Some(SidebarAction::OpenMediaOverlay(media))
+                }
             },
         }
     }

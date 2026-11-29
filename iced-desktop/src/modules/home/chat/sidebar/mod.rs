@@ -5,7 +5,9 @@ use member_list::{MemberList, MemberListAction, MemberListMessage};
 use profilecard::{ProfileCard, ProfileCardAction, ProfileCardMessage};
 use sweeten::widget::list;
 
-use crate::{common::*, components::help_mode::ChatSidebarHelpKey};
+use crate::{
+    common::*, components::help_mode::ChatSidebarHelpKey, modules::home::overlay::OverlayMediaType,
+};
 
 use super::timeline::messages::TimelineItem;
 
@@ -34,6 +36,7 @@ pub enum SidebarAction {
     Perform(Task<SidebarMessage>),
     ShowProfile { member: Member, bounds: Rectangle },
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone, Debug)]
@@ -180,12 +183,18 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                     Some(SidebarAction::ShowProfile { member, bounds })
                 }
                 MemberListAction::HelpHover(key) => Some(SidebarAction::HelpHover(key)),
+                MemberListAction::OpenMediaOverlay(media) => {
+                    Some(SidebarAction::OpenMediaOverlay(media))
+                }
             },
             SidebarMessage::DmProfileCard(message) => {
                 match self.dm_profile_card.update(message)? {
                     ProfileCardAction::Perform(task) => Some(SidebarAction::Perform(
                         task.map(SidebarMessage::DmProfileCard),
                     )),
+                    ProfileCardAction::OpenMediaOverlay(media) => {
+                        Some(SidebarAction::OpenMediaOverlay(media))
+                    }
                 }
             }
             SidebarMessage::PinnedDiffs(diffs) => {

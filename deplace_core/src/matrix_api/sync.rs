@@ -354,7 +354,7 @@ async fn handle_sync_result(result: SyncResponse, state: &AppState) {
                 state.inner.own_avatar_url.send_replace(url);
 
                 if changed {
-                    state.inner.own_avatar.send_replace(original.map(|u| {
+                    state.set_own_avatar(original.map(|u| {
                         ProfileAvatars::get(
                             state.image_cache(),
                             u,

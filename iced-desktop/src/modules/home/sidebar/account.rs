@@ -1,20 +1,18 @@
-use deplace_core::{media::ProfileAvatars, state::UserDevice};
+use deplace_core::{OwnProfile, state::UserDevice};
 use iced::Alignment;
 use macros::{iced_cache, iced_icon};
 
 use crate::{
     common::*,
-    components::{
-        help_mode::SidebarHelpKey,
-        polyicon::polyicon,
-        profile::{name_span, render_span},
-    },
+    components::{help_mode::SidebarHelpKey, profile::OpenMediaOverlayExt},
+    modules::home::overlay::OverlayMediaType,
 };
 
 #[derive(Debug, Clone)]
 pub enum AccountMessage {
     OpenSettings,
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl HelpOverMessage for AccountMessage {
@@ -23,24 +21,25 @@ impl HelpOverMessage for AccountMessage {
     }
 }
 
+impl OpenMediaOverlayExt for AccountMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        AccountMessage::OpenMediaOverlay(media)
+    }
+}
+
 pub enum AccountAction {
     OpenSettings,
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone, Debug)]
 pub struct AccountView {
     profile_store: Arc<ProfileStore>,
 
-    own_display_name: Receiver<Option<String>>,
-    own_avatar: Receiver<Option<ProfileAvatars>>,
+    #[hash]
+    own_profile: OwnProfile,
     own_device: Arc<UserDevice>,
-}
-
-impl ExtraHash for AccountView {
-    fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.own_display_name.borrow().hash(state);
-    }
 }
 
 impl AccountView {
@@ -48,8 +47,7 @@ impl AccountView {
         Self {
             profile_store: state.profile_store(),
 
-            own_display_name: state.own_display_name(),
-            own_avatar: state.own_avatar(),
+            own_profile: state.own_profile(),
             own_device: state.own_device(),
         }
     }
@@ -60,6 +58,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
         match message {
             AccountMessage::OpenSettings => Some(AccountAction::OpenSettings),
             AccountMessage::HelpHover(key) => Some(AccountAction::HelpHover(key)),
+            AccountMessage::OpenMediaOverlay(media) => Some(AccountAction::OpenMediaOverlay(media)),
         }
     }
 
@@ -72,51 +71,17 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
         let header_height = structure.header.height;
         let button_size = structure.header.button_size;
 
-        let user_id = self.own_device.user_id.clone();
-        let display_name = self
-            .own_display_name
-            .borrow()
-            .clone()
-            .unwrap_or(user_id.to_string());
-
-        let presence = self.profile_store.get_presence(&user_id);
-
-        let icon = user_id.as_str().into();
-        let color: DePlaceColor = user_id.as_str().into();
-
-        let fallback = Box::new(move |_, opacity| {
-            polyicon(
-                icon,
-                button_size,
-                color,
-                color.set_lightness(0.2).scale_alpha(opacity),
-            )
-        });
-
-        let avatar = render_avatar(
-            button_size,
-            button_size * 0.5,
-            fallback,
-            self.own_avatar.borrow().clone(),
-        );
-
         let content = floating_tile(
             theme,
             structure,
             w::container(
                 w::row![
-                    render_presence_badge(
-                        avatar,
-                        presence,
-                        theme,
-                        structure,
-                        theme.solid_bg.into(),
-                    ),
+                    self.own_profile.render_icon(button_size),
                     w::column![
-                        render_span(name_span(display_name, color), structure.font_size,),
-                        w::text(presence.display_string())
-                            .color(theme.text.dim)
-                            .size(structure.small_font_size)
+                        self.own_profile.render_name(structure.font_size),
+                        // w::text(presence.display_string())
+                        //     .color(theme.text.dim)
+                        //     .size(structure.small_font_size)
                     ]
                     .spacing(structure.small_gap / 4.0),
                     Space::new().width(Fill),

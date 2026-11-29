@@ -1,10 +1,21 @@
-use crate::{common::*, components::CopyTextExt};
+use crate::{
+    common::*,
+    components::{CopyTextExt, profile::OpenMediaOverlayExt},
+    modules::home::overlay::OverlayMediaType,
+};
 use macros::iced_cache;
 
 #[derive(Debug, Clone)]
 pub enum ProfileCardMessage {
     CopyUserId(String),
     UserIdCopied,
+    OpenMediaOverlay(OverlayMediaType),
+}
+
+impl OpenMediaOverlayExt for ProfileCardMessage {
+    fn open_media_overlay(media_type: OverlayMediaType) -> Self {
+        ProfileCardMessage::OpenMediaOverlay(media_type)
+    }
 }
 
 impl CopyTextExt for ProfileCardMessage {
@@ -15,6 +26,7 @@ impl CopyTextExt for ProfileCardMessage {
 
 pub enum ProfileCardAction {
     Perform(Task<ProfileCardMessage>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone, Debug)]
@@ -51,6 +63,9 @@ impl IcedWidget<ProfileCardMessage, ProfileCardAction> for ProfileCard {
                     .map_err(|_| tracing::error!("Failed to copy to clipboard"))
                     .map(|_| ProfileCardMessage::UserIdCopied),
             )),
+            ProfileCardMessage::OpenMediaOverlay(media_type) => {
+                Some(ProfileCardAction::OpenMediaOverlay(media_type))
+            }
         }
     }
 

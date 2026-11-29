@@ -46,7 +46,7 @@ pub use shared::Shared;
 pub mod structure;
 pub mod theme;
 
-pub use member::Member;
+pub use member::{Member, OwnProfile, OwnProfileData};
 pub use room::DePlaceRoom;
 
 pub const APP_HUMAN_NAME: &str = "DePlace";
@@ -162,7 +162,7 @@ pub fn get_room_name_fallback(room: &Room, fallback: &str) -> String {
 }
 
 /// Used for anything which has a name, static id and avatar
-pub trait ProfileLike {
+pub trait ProfileLike: Clone {
     fn icon_border_radius_ratio(&self) -> f32;
     fn displayname(&self) -> String;
     fn avatars(&self) -> Option<ProfileAvatars>;
@@ -322,6 +322,169 @@ impl ProfileLike for CallMember {
 
     fn icon(&self) -> PolyIcon {
         self.member.icon()
+    }
+}
+
+impl ProfileLike for OwnProfile {
+    fn icon_border_radius_ratio(&self) -> f32 {
+        0.5
+    }
+
+    fn displayname(&self) -> String {
+        self.display_string()
+    }
+
+    fn avatars(&self) -> Option<ProfileAvatars> {
+        self.avatars()
+    }
+
+    fn initial(&self) -> String {
+        self.display_string()
+            .to_uppercase()
+            .chars()
+            .next()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "?".to_string())
+    }
+
+    fn icon(&self) -> PolyIcon {
+        self.polyicon()
+    }
+
+    fn color(&self) -> DePlaceColor {
+        self.name_color()
+    }
+}
+
+/// Type-erased [`ProfileLike`] source, used where a profile needs to be
+/// carried by value (e.g. across a message boundary) without making
+/// `ProfileLike` itself dyn compatible (it requires `Self: Sized`).
+#[derive(Clone, Debug)]
+pub enum AnyProfile {
+    Member(Member),
+    Room(DePlaceRoom),
+    Server(ActiveServer),
+    CallMember(CallMember),
+    Own(OwnProfile),
+}
+
+impl ProfileLike for AnyProfile {
+    fn icon_border_radius_ratio(&self) -> f32 {
+        match self {
+            AnyProfile::Member(p) => p.icon_border_radius_ratio(),
+            AnyProfile::Room(p) => p.icon_border_radius_ratio(),
+            AnyProfile::Server(p) => p.icon_border_radius_ratio(),
+            AnyProfile::CallMember(p) => p.icon_border_radius_ratio(),
+            AnyProfile::Own(p) => p.icon_border_radius_ratio(),
+        }
+    }
+
+    fn displayname(&self) -> String {
+        match self {
+            AnyProfile::Member(p) => p.displayname(),
+            AnyProfile::Room(p) => p.displayname(),
+            AnyProfile::Server(p) => p.displayname(),
+            AnyProfile::CallMember(p) => p.displayname(),
+            AnyProfile::Own(p) => p.displayname(),
+        }
+    }
+
+    fn avatars(&self) -> Option<ProfileAvatars> {
+        match self {
+            AnyProfile::Member(p) => p.avatars(),
+            AnyProfile::Room(p) => p.avatars(),
+            AnyProfile::Server(p) => p.avatars(),
+            AnyProfile::CallMember(p) => p.avatars(),
+            AnyProfile::Own(p) => p.avatars(),
+        }
+    }
+
+    fn initial(&self) -> String {
+        match self {
+            AnyProfile::Member(p) => p.initial(),
+            AnyProfile::Room(p) => p.initial(),
+            AnyProfile::Server(p) => p.initial(),
+            AnyProfile::CallMember(p) => p.initial(),
+            AnyProfile::Own(p) => p.initial(),
+        }
+    }
+
+    fn icon(&self) -> PolyIcon {
+        match self {
+            AnyProfile::Member(p) => p.icon(),
+            AnyProfile::Room(p) => p.icon(),
+            AnyProfile::Server(p) => p.icon(),
+            AnyProfile::CallMember(p) => p.icon(),
+            AnyProfile::Own(p) => p.icon(),
+        }
+    }
+
+    fn color(&self) -> DePlaceColor {
+        match self {
+            AnyProfile::Member(p) => p.color(),
+            AnyProfile::Room(p) => p.color(),
+            AnyProfile::Server(p) => p.color(),
+            AnyProfile::CallMember(p) => p.color(),
+            AnyProfile::Own(p) => p.color(),
+        }
+    }
+}
+
+impl From<Member> for AnyProfile {
+    fn from(member: Member) -> Self {
+        AnyProfile::Member(member)
+    }
+}
+
+impl From<DePlaceRoom> for AnyProfile {
+    fn from(room: DePlaceRoom) -> Self {
+        AnyProfile::Room(room)
+    }
+}
+
+impl From<ActiveServer> for AnyProfile {
+    fn from(server: ActiveServer) -> Self {
+        AnyProfile::Server(server)
+    }
+}
+
+impl From<CallMember> for AnyProfile {
+    fn from(call_member: CallMember) -> Self {
+        AnyProfile::CallMember(call_member)
+    }
+}
+
+impl From<OwnProfile> for AnyProfile {
+    fn from(own_profile: OwnProfile) -> Self {
+        AnyProfile::Own(own_profile)
+    }
+}
+
+pub trait IntoAny {
+    fn into_any(self) -> AnyProfile;
+}
+
+impl IntoAny for Member {
+    fn into_any(self) -> AnyProfile {
+        AnyProfile::Member(self)
+    }
+}
+
+impl IntoAny for DePlaceRoom {
+    fn into_any(self) -> AnyProfile {
+        AnyProfile::Room(self)
+    }
+}
+
+impl IntoAny for CallMember {
+    fn into_any(self) -> AnyProfile {
+        AnyProfile::CallMember(self)
+    }
+}
+
+impl IntoAny for OwnProfile {
+    fn into_any(self) -> AnyProfile {
+        AnyProfile::Own(self)
     }
 }
 

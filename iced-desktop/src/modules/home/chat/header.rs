@@ -11,8 +11,10 @@ use macros::iced_cache;
 
 use crate::{
     common::*,
-    components::{fps::fps_counter, help_mode::HeaderHelpKey, phosphor_icon},
-    modules::home::{CONNECT, DISCONNECT},
+    components::{
+        fps::fps_counter, help_mode::HeaderHelpKey, phosphor_icon, profile::OpenMediaOverlayExt,
+    },
+    modules::home::{CONNECT, DISCONNECT, overlay::OverlayMediaType},
 };
 
 use super::sidebar::SidebarState;
@@ -26,11 +28,18 @@ pub enum HeaderMessage {
     JoinCall,
     HelpHover(Option<HelpKey>),
     OpenHelpMenu,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl HelpOverMessage for HeaderMessage {
     fn help_over(help: Option<HelpKey>) -> Self {
         HeaderMessage::HelpHover(help)
+    }
+}
+
+impl OpenMediaOverlayExt for HeaderMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        HeaderMessage::OpenMediaOverlay(media)
     }
 }
 
@@ -42,6 +51,7 @@ pub enum HeaderAction {
     LeaveCall,
     HelpHover(Option<HelpKey>),
     OpenHelpMenu,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone)]
@@ -96,6 +106,7 @@ impl Header {
 impl IcedWidget<HeaderMessage, HeaderAction> for Header {
     fn update(&mut self, msg: HeaderMessage) -> Option<HeaderAction> {
         match msg {
+            HeaderMessage::OpenMediaOverlay(media) => Some(HeaderAction::OpenMediaOverlay(media)),
             HeaderMessage::OpenHelpMenu => Some(HeaderAction::OpenHelpMenu),
             HeaderMessage::HelpHover(help) => Some(HeaderAction::HelpHover(help)),
             HeaderMessage::TogglePins => {

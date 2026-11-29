@@ -1,9 +1,6 @@
 use crate::{
     common::*,
-    components::{
-        phosphor_icon,
-        profile::{name_span, render_span},
-    },
+    components::{phosphor_icon, profile::OpenMediaOverlayExt},
 };
 use components::{
     AppearanceSection, AppearanceSectionAction, AppearanceSectionMessage, AudioSection,
@@ -11,7 +8,7 @@ use components::{
     GeneralSection, GeneralSectionAction, GeneralSectionMessage, UpdatesSection,
     UpdatesSectionAction, UpdatesSectionMessage,
 };
-use deplace_core::{media::ProfileAvatars, settings::SettingsSection, state::UserDevice};
+use deplace_core::{OwnProfile, settings::SettingsSection};
 use iced::{
     Alignment::{self, Center},
     Length,
@@ -19,6 +16,8 @@ use iced::{
 };
 use macros::iced_cache;
 use phosphor_svgs::icon as icons;
+
+use super::OverlayMediaType;
 
 pub const SETTINGS_INPUT_ID: &str = "settings_input";
 
@@ -34,10 +33,18 @@ pub enum SettingsMessage {
     Audio(AudioSectionMessage),
     Chats(ChatsSectionMessage),
     Updates(UpdatesSectionMessage),
+    OpenMediaOverlay(OverlayMediaType),
+}
+
+impl OpenMediaOverlayExt for SettingsMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        SettingsMessage::OpenMediaOverlay(media)
+    }
 }
 
 pub enum SettingsAction {
     Run(Task<()>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone)]
@@ -56,15 +63,8 @@ pub struct SettingsView {
     #[hash]
     active_section: SettingsSection,
 
-    own_display_name: Receiver<Option<String>>,
-    own_avatar: Receiver<Option<ProfileAvatars>>,
-    own_device: Arc<UserDevice>,
-}
-
-impl ExtraHash for SettingsView {
-    fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.own_display_name.borrow().hash(state);
-    }
+    #[hash]
+    own_profile: OwnProfile,
 }
 
 impl SettingsView {
@@ -79,9 +79,7 @@ impl SettingsView {
 
             active_section: SettingsSection::default(),
 
-            own_display_name: state.own_display_name(),
-            own_avatar: state.own_avatar(),
-            own_device: state.own_device(),
+            own_profile: state.own_profile(),
         }
     }
 }
@@ -109,6 +107,9 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
                 UpdatesSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },
             SettingsMessage::Profile => None,
+            SettingsMessage::OpenMediaOverlay(media) => {
+                Some(SettingsAction::OpenMediaOverlay(media))
+            }
         }
     }
 
@@ -141,9 +142,7 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
                                     theme,
                                     structure,
                                     self.active_section,
-                                    self.own_avatar.borrow().clone(),
-                                    self.own_display_name.borrow().clone(),
-                                    &self.own_device.user_id,
+                                    &self.own_profile,
                                 ),
                                 w::container("")
                                     .width(Length::Fill)
@@ -294,42 +293,15 @@ fn render_profile_section(
     theme: Theme,
     structure: Structure,
     active_section: SettingsSection,
-    avatar: Option<ProfileAvatars>,
-    display_name: Option<String>,
-    user_id: &OwnedUserId,
+    own_profile: &OwnProfile,
 ) -> Element<'static, SettingsMessage> {
     let is_selected = active_section == SettingsSection::Profile;
-    let color = DePlaceColor::from(user_id.as_ref()).to_iced();
-
-    let fallback_name = display_name.clone();
-    let fallback_id = user_id.to_string();
-    let fallback = Box::new(move |_, opacity| {
-        text_icon(
-            fallback_name
-                .clone()
-                .unwrap_or(fallback_id.clone())
-                .chars()
-                .next()
-                .unwrap_or('?'),
-            structure.server_column.icon_size,
-            structure.server_column.icon_size / 2.0,
-            color.scale_alpha(opacity),
-        )
-    });
 
     animated_button(
         w::row![
-            render_avatar(
-                structure.server_column.icon_size,
-                structure.server_column.icon_size / 2.0,
-                fallback,
-                avatar
-            ),
+            own_profile.render_icon(structure.server_column.icon_size),
             w::column![
-                render_span(
-                    name_span(display_name.unwrap_or(user_id.to_string()), color,),
-                    structure.font_size,
-                ),
+                own_profile.render_name(structure.font_size),
                 w::text("Edit Profile").size(structure.small_font_size),
             ]
             .spacing(structure.small_gap / 2.0)

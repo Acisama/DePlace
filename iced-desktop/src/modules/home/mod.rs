@@ -451,6 +451,10 @@ impl Home {
                 self.set_help_hovered(help_key);
                 None
             }
+            OverlayAction::OpenMediaOverlay(media) => {
+                self.overlay.open_media_overlay(media);
+                None
+            }
             OverlayAction::Perform(task) => {
                 Some(HomeAction::Perform(task.map(HomeMessage::Overlay)))
             }
@@ -588,6 +592,10 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 SidebarAction::JoinCall(room) => join_call(&self.state, room),
                 SidebarAction::ParticipantMenu(menu) => {
                     self.overlay.open_context_menu(menu);
+                    None
+                }
+                SidebarAction::OpenMediaOverlay(media) => {
+                    self.overlay.open_media_overlay(media);
                     None
                 }
                 SidebarAction::ChangeRoom(room) => self.set_active_room_task(room),

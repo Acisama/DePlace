@@ -17,13 +17,16 @@ use crate::{
         help_mode::SidebarHelpKey,
         link::link,
         phosphor_icon,
-        profile::{OpenProfileOverlayExt, RoomRenderExt, render_icon_with_has_speaking_circle},
+        profile::{
+            OpenMediaOverlayExt, OpenProfileOverlayExt, RoomRenderExt,
+            render_icon_with_has_speaking_circle,
+        },
         right_click::right_click,
         volume_bar::{self, volume_bar},
     },
     modules::home::{
         INVITE_ICON, MUTE_ICON, SPEAKER_ICON,
-        overlay::{ContextMenu, ContextMenuKind},
+        overlay::{ContextMenu, ContextMenuKind, OverlayMediaType},
     },
 };
 
@@ -54,6 +57,7 @@ pub enum ChannelsMessage {
     /// Open the right-click menu of a call participant.
     ParticipantMenu(ContextMenu),
     JoinCall(DePlaceRoom),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl OpenProfileOverlayExt for ChannelsMessage {
@@ -68,6 +72,12 @@ impl HelpOverMessage for ChannelsMessage {
     }
 }
 
+impl OpenMediaOverlayExt for ChannelsMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        Self::OpenMediaOverlay(media)
+    }
+}
+
 pub enum ChannelsAction {
     SetActiveRoom(DePlaceRoom),
     HelpHover(Option<HelpKey>),
@@ -75,6 +85,7 @@ pub enum ChannelsAction {
     ShowProfile { member: Member, bounds: Rectangle },
     ParticipantMenu(ContextMenu),
     JoinCall(DePlaceRoom),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone)]
@@ -133,6 +144,9 @@ impl ServerChannels {
 impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
     fn update(&mut self, msg: ChannelsMessage) -> Option<ChannelsAction> {
         match msg {
+            ChannelsMessage::OpenMediaOverlay(media) => {
+                Some(ChannelsAction::OpenMediaOverlay(media))
+            }
             ChannelsMessage::JoinCall(room) => {
                 // Only call rooms join on double click, and only when we
                 // are not in the call already

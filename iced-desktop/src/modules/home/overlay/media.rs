@@ -2,7 +2,10 @@ use std::time::SystemTime;
 
 use crate::{
     common::*,
-    components::{render_media::render_image, render_media_label, video_controls},
+    components::{
+        profile::OpenMediaOverlayExt, render_media::render_image, render_media_label,
+        video_controls,
+    },
     modules::home::chat::{ImageMessage, VideoMessage},
 };
 use chrono_tz::Tz;
@@ -13,6 +16,7 @@ use deplace_core::{
 };
 use iced::{Alignment, Length};
 use macros::iced_cache;
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 
 #[derive(Debug, Clone)]
@@ -25,7 +29,7 @@ pub enum OverlayMediaType {
     },
     Avatar {
         image: Image,
-        member: Member,
+        source: AnyProfile,
     },
     Video(Arc<VideoMessage>),
 }
@@ -45,8 +49,8 @@ impl OverlayMediaType {
         }
     }
 
-    pub fn avatar(image: Image, member: Member) -> Self {
-        OverlayMediaType::Avatar { image, member }
+    pub fn avatar(image: Image, source: AnyProfile) -> Self {
+        OverlayMediaType::Avatar { image, source }
     }
 
     pub fn video(video: Arc<VideoMessage>) -> Self {
@@ -57,9 +61,9 @@ impl OverlayMediaType {
 impl Hash for OverlayMediaType {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         match self {
-            OverlayMediaType::Image { .. } => {}
-            OverlayMediaType::Avatar { .. } => {}
-            OverlayMediaType::Video { .. } => {}
+            OverlayMediaType::Image { .. } => 0.hash(state),
+            OverlayMediaType::Avatar { .. } => 1.hash(state),
+            OverlayMediaType::Video { .. } => 2.hash(state),
         }
     }
 }
@@ -69,6 +73,7 @@ pub enum MediaOverlayMessage {
     Close,
     HelpHover(Option<HelpKey>),
     ExitFullscreenVideo,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl HelpOverMessage for MediaOverlayMessage {
@@ -77,10 +82,17 @@ impl HelpOverMessage for MediaOverlayMessage {
     }
 }
 
+impl OpenMediaOverlayExt for MediaOverlayMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        MediaOverlayMessage::OpenMediaOverlay(media)
+    }
+}
+
 pub enum MediaOverlayAction {
     Close,
     HelpHover(Option<HelpKey>),
     ExitFullscreenVideo,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Debug, Clone)]
@@ -124,6 +136,31 @@ impl MediaOverlay {
     pub fn new(state: &AppState, media: OverlayMediaType) -> Self {
         let settings = state.settings();
 
+        let media = match media {
+            OverlayMediaType::Avatar { image, source } => {
+                let name = image
+                    .filename()
+                    .rsplit_once('_')
+                    .map_or(image.filename(), |(id, _size)| id);
+
+                let full = state.image_cache().get(
+                    &MediaRequestParameters {
+                        source: image.source().clone(),
+                        format: MediaFormat::File,
+                    },
+                    None,
+                    image.dimensions(),
+                    name,
+                );
+
+                OverlayMediaType::Avatar {
+                    image: full,
+                    source,
+                }
+            }
+            other => other,
+        };
+
         Self {
             media,
 
@@ -149,6 +186,9 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
             }
             MediaOverlayMessage::HelpHover(help_key) => {
                 Some(MediaOverlayAction::HelpHover(help_key))
+            }
+            MediaOverlayMessage::OpenMediaOverlay(media) => {
+                Some(MediaOverlayAction::OpenMediaOverlay(media))
             }
             MediaOverlayMessage::Close => Some(MediaOverlayAction::Close),
         }
@@ -199,12 +239,12 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 image.image.filename().to_string(),
                 image.image.size(),
             ),
-            OverlayMediaType::Avatar { image, member } => (
+            OverlayMediaType::Avatar { image, source } => (
                 image.clone(),
-                w::rich_text![w::span("Avatar of "), member.name_span()]
+                w::rich_text![w::span("Avatar of "), source.name_span()]
                     .size(structure.font_size)
                     .boxed(),
-                format!("avatar_{}", member.user_id()),
+                image.filename().to_string(),
                 None,
             ),
         };

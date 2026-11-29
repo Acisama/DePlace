@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use deplace_core::formatting::format_bytes;
 use deplace_core::media::MediaState;
 use deplace_core::media::video::{LoadedVideo, Video};
-use deplace_core::formatting::format_bytes;
 use deplace_core::state::media_fetcher::DownloadProgress;
 use deplace_core::structure::Structure;
 use deplace_core::theme::Theme;

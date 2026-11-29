@@ -22,7 +22,7 @@ use ruma::{OwnedMxcUri, RoomId, UserId};
 use tokio::sync::watch::{self, Receiver, Sender};
 
 use crate::{
-    APP_NAME,
+    APP_NAME, Shared,
     audio::AudioThread,
     call::CallRegistry,
     keybinds::Keybinds,
@@ -36,7 +36,7 @@ use crate::{
         cache::ImageCache,
         video::{VideoCache, VideoCacheExtra},
     },
-    member::ProfileStore,
+    member::{OwnProfile, OwnProfileData, ProfileStore},
     notifications::NotificationManager,
     room::{DePlaceRoom, notifications::NotificationCounts, store::RoomStore},
     settings::Settings,
@@ -220,6 +220,7 @@ pub(crate) struct AppStateInner {
     pub(crate) own_display_name: Sender<Option<String>>,
     pub(crate) own_avatar_url: Sender<Option<Arc<OwnedMxcUri>>>,
     pub(crate) own_avatar: Sender<Option<ProfileAvatars>>,
+    pub(crate) own_profile_data: Arc<Shared<OwnProfileData>>,
 
     keybinds: Sender<Keybinds>,
 
@@ -382,6 +383,7 @@ impl AppState {
 
                 own_display_name,
                 own_avatar_url,
+                own_profile_data: Arc::new(Shared::default()),
 
                 notification_manager: NotificationManager::default(),
 
@@ -455,7 +457,10 @@ impl AppState {
     }
 
     pub fn set_own_display_name(&self, name: Option<String>) {
-        self.inner.own_display_name.send_replace(name);
+        self.inner.own_display_name.send_replace(name.clone());
+        self.inner
+            .own_profile_data
+            .change(move |d| d.display_name = name.clone());
     }
 
     pub fn own_avatar_url(&self) -> Receiver<Option<Arc<OwnedMxcUri>>> {
@@ -464,6 +469,13 @@ impl AppState {
 
     pub fn own_avatar(&self) -> Receiver<Option<ProfileAvatars>> {
         self.inner.own_avatar.subscribe()
+    }
+
+    pub(crate) fn set_own_avatar(&self, avatars: Option<ProfileAvatars>) {
+        self.inner.own_avatar.send_replace(avatars.clone());
+        self.inner
+            .own_profile_data
+            .change(move |d| d.avatars = avatars.clone());
     }
 
     pub fn keybinds(&self) -> Receiver<Keybinds> {
@@ -586,6 +598,15 @@ impl AppState {
 
     pub fn own_id(&self) -> OwnedUserId {
         self.inner.own_device.user_id.clone()
+    }
+
+    /// The account's own profile, outside the context of any room -- see
+    /// [`OwnProfile`] for why this can't just be a [`Member`](crate::Member).
+    pub fn own_profile(&self) -> OwnProfile {
+        let user_id = Arc::new(self.own_id());
+        let (_, user_data) = self.profile_store().user_cell(&user_id);
+
+        OwnProfile::new(user_id, self.inner.own_profile_data.clone(), user_data)
     }
 
     // Getters

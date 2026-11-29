@@ -149,3 +149,111 @@ impl Member {
         self.user_data.read().custom_data.polyicon
     }
 }
+
+/// The account's own display name and avatar, outside the context of any
+/// room. Lives behind a [`Shared`] so every clone of an [`OwnProfile`] keeps
+/// seeing live updates, the same way [`Member`] stays live through
+/// `room_data`.
+#[derive(Clone, Default)]
+pub struct OwnProfileData {
+    pub(crate) display_name: Option<String>,
+    pub(crate) avatars: Option<ProfileAvatars>,
+}
+
+/// The profile of the account's own user, outside the context of any room.
+///
+/// Unlike [`Member`], this has no `room_id`/`room_data` -- the own user isn't
+/// scoped to a room, so its display name and avatar come from the account's
+/// global profile ([`OwnProfileData`]) instead of a room-specific override.
+/// Color/icon still come from the same per-user [`UserData`] that `Member`
+/// reads, since that part was already room-independent.
+#[derive(Clone)]
+pub struct OwnProfile {
+    pub(crate) user_id: Arc<OwnedUserId>,
+    pub(crate) own_data: Arc<Shared<OwnProfileData>>,
+    pub(crate) user_data: Arc<Shared<UserData>>,
+}
+
+impl std::fmt::Debug for OwnProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnProfile")
+            .field("user_id", &self.user_id)
+            .finish()
+    }
+}
+
+impl PartialEq for OwnProfile {
+    fn eq(&self, other: &Self) -> bool {
+        self.user_id == other.user_id
+    }
+}
+
+impl Eq for OwnProfile {}
+
+impl Hash for OwnProfile {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.user_id.hash(state);
+    }
+}
+
+impl OwnProfile {
+    pub fn new(
+        user_id: Arc<OwnedUserId>,
+        own_data: Arc<Shared<OwnProfileData>>,
+        user_data: Arc<Shared<UserData>>,
+    ) -> Self {
+        Self {
+            user_id,
+            own_data,
+            user_data,
+        }
+    }
+
+    pub fn hash_selective<H: Hasher>(
+        &self,
+        state: &mut H,
+        presence: bool,
+        custom_data: bool,
+        hash_name: bool,
+    ) {
+        self.user_id.hash(state);
+
+        if presence {
+            self.user_data.data.load().presence.hash(state);
+        }
+        if custom_data {
+            self.user_data.data.load().custom_data.hash(state);
+        }
+        if hash_name {
+            self.own_data.data.load().display_name.hash(state);
+        }
+    }
+
+    pub fn hash_all<H: Hasher>(&self, state: &mut H) {
+        self.hash_selective(state, true, true, true);
+    }
+
+    pub fn user_id(&self) -> &UserId {
+        &self.user_id
+    }
+
+    pub fn display_string(&self) -> String {
+        self.own_data
+            .read()
+            .display_name
+            .clone()
+            .unwrap_or_else(|| self.user_id.to_string())
+    }
+
+    pub fn avatars(&self) -> Option<ProfileAvatars> {
+        self.own_data.read().avatars.clone()
+    }
+
+    pub fn name_color(&self) -> DePlaceColor {
+        self.user_data.read().custom_data.name_color
+    }
+
+    pub fn polyicon(&self) -> PolyIcon {
+        self.user_data.read().custom_data.polyicon
+    }
+}

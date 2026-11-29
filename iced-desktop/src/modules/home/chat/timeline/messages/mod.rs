@@ -1,5 +1,7 @@
 use crate::{
-    common::*, components::profile::OpenProfileOverlayExt, modules::home::overlay::OverlayMediaType,
+    common::*,
+    components::profile::{OpenMediaOverlayExt, OpenProfileOverlayExt},
+    modules::home::overlay::OverlayMediaType,
 };
 use std::{
     fmt::Debug,
@@ -85,6 +87,12 @@ pub enum TimelineItemMessage {
 impl OpenProfileOverlayExt for TimelineItemMessage {
     fn open_profile(member: Member, bounds: Rectangle) -> Self {
         Self::OpenProfileOverlay { member, bounds }
+    }
+}
+
+impl OpenMediaOverlayExt for TimelineItemMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        Self::OpenMediaOverlay(media)
     }
 }
 

@@ -21,6 +21,7 @@ use timeline::{ChatTimeline, TimelineAction};
 
 use crate::common::*;
 use crate::components::help_mode::ChatHelpKey;
+use crate::components::profile::OpenMediaOverlayExt;
 use crate::components::volume_bar::Direction;
 mod call;
 pub(super) mod empty;
@@ -59,6 +60,7 @@ pub enum ChatMessage {
     HelpHover(Option<HelpKey>),
     JoinCall,
     LeaveCall,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl std::fmt::Debug for ChatMessage {
@@ -80,6 +82,10 @@ impl std::fmt::Debug for ChatMessage {
             ChatMessage::HelpHover(msg) => f.debug_struct("HelpHover").field("msg", msg).finish(),
             ChatMessage::JoinCall => f.debug_struct("JoinCall").finish(),
             ChatMessage::LeaveCall => f.debug_struct("LeaveCall").finish(),
+            ChatMessage::OpenMediaOverlay(msg) => f
+                .debug_struct("OpenMediaOverlay")
+                .field("msg", msg)
+                .finish(),
         }
     }
 }
@@ -87,6 +93,12 @@ impl std::fmt::Debug for ChatMessage {
 impl HelpOverMessage for ChatMessage {
     fn help_over(help: Option<HelpKey>) -> Self {
         ChatMessage::HelpHover(help)
+    }
+}
+
+impl OpenMediaOverlayExt for ChatMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        ChatMessage::OpenMediaOverlay(media)
     }
 }
 
@@ -388,6 +400,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 self.sidebar.toggle_member_list();
                 None
             }
+            ChatMessage::OpenMediaOverlay(media) => Some(ChatAction::OpenMediaOverlay(media)),
             ChatMessage::TimelinesLoaded {
                 timeline,
                 pinned_timeline,
@@ -423,11 +436,13 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 HeaderAction::JoinCall => Some(ChatAction::JoinCall),
                 HeaderAction::LeaveCall => Some(ChatAction::LeaveCall),
                 HeaderAction::HelpHover(help) => Some(ChatAction::HelpHover(help)),
+                HeaderAction::OpenMediaOverlay(media) => Some(ChatAction::OpenMediaOverlay(media)),
             },
             ChatMessage::Sidebar(msg) => match self.sidebar.update(msg)? {
                 SidebarAction::Perform(task) => {
                     Some(ChatAction::Perform(task.map(ChatMessage::Sidebar)))
                 }
+                SidebarAction::OpenMediaOverlay(media) => Some(ChatAction::OpenMediaOverlay(media)),
                 SidebarAction::ShowProfile { member, bounds } => {
                     Some(ChatAction::ShowProfile { member, bounds })
                 }

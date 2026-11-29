@@ -13,9 +13,14 @@ use super::pill::PillCanvas;
 use crate::{
     common::*,
     components::{
-        PushElement, help_mode::SidebarHelpKey, phosphor_icon, profile::render_row_of_icons,
+        PushElement,
+        help_mode::SidebarHelpKey,
+        phosphor_icon,
+        profile::{OpenMediaOverlayExt, render_row_of_icons},
     },
-    modules::home::{INVITE_ICON, SPEAKER_ICON, chat::render_member_numbers},
+    modules::home::{
+        INVITE_ICON, SPEAKER_ICON, chat::render_member_numbers, overlay::OverlayMediaType,
+    },
 };
 
 #[derive(Clone, Debug)]
@@ -26,6 +31,7 @@ pub enum ServerColumnMessage {
     ServerHoverEnded(ActiveServerId),
     ServerDragged(DragEvent),
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl HelpOverMessage for ServerColumnMessage {
@@ -34,11 +40,18 @@ impl HelpOverMessage for ServerColumnMessage {
     }
 }
 
+impl OpenMediaOverlayExt for ServerColumnMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        Self::OpenMediaOverlay(media)
+    }
+}
+
 pub enum ServerColumnAction {
     SetActiveServer(ActiveServer),
     SetActiveDm(DePlaceRoom),
     Run(Task<()>),
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Clone)]
@@ -88,6 +101,9 @@ impl ServerColumn {
 impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
     fn update(&mut self, message: ServerColumnMessage) -> Option<ServerColumnAction> {
         match message {
+            ServerColumnMessage::OpenMediaOverlay(media) => {
+                Some(ServerColumnAction::OpenMediaOverlay(media))
+            }
             ServerColumnMessage::HelpHover(key) => Some(ServerColumnAction::HelpHover(key)),
             ServerColumnMessage::ChangeToDm(room) => Some(ServerColumnAction::SetActiveDm(room)),
             ServerColumnMessage::ChangeActiveServer(server) => {

@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::common::*;
+use crate::{common::*, components::profile::OpenMediaOverlayExt};
 
 use deplace_core::{settings::NameDecoration, state::AppState};
 use iced::{
@@ -19,8 +19,10 @@ use nucleo::{
     pattern::{CaseMatching, Normalization},
 };
 
-use crate::common::{IcedWidget, ProfileRenderExt, themed_scrollable};
+use crate::common::{IcedWidget, themed_scrollable};
 use crate::components::track_bounds::track_bounds;
+
+use super::OverlayMediaType;
 
 pub const QUICK_SELECT_INPUT_ID: &str = "quick_select_input";
 pub const QUICK_SELECT_LIST_ID: Id = Id::new("quick_select_list");
@@ -72,6 +74,13 @@ pub enum QuickSelectMessage {
     UnhoverRoom(usize),
     SelectedRoomBounds(Rectangle),
     ListContentBounds(Rectangle),
+    OpenMediaOverlay(OverlayMediaType),
+}
+
+impl OpenMediaOverlayExt for QuickSelectMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        Self::OpenMediaOverlay(media)
+    }
 }
 
 #[derive(Debug)]
@@ -79,6 +88,7 @@ pub enum QuickSelectAction {
     Run(Task<()>),
     ChangeRoom(Option<DePlaceRoom>),
     Close,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl QuickSelect {
@@ -162,13 +172,9 @@ impl QuickSelect {
         self.reveal_pending = false;
 
         if let Ok(mut matcher) = self.matcher.lock() {
-            matcher.pattern.reparse(
-                0,
-                "",
-                CaseMatching::Ignore,
-                Normalization::Smart,
-                false,
-            );
+            matcher
+                .pattern
+                .reparse(0, "", CaseMatching::Ignore, Normalization::Smart, false);
         }
     }
 }
@@ -176,6 +182,9 @@ impl QuickSelect {
 impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
     fn update(&mut self, message: QuickSelectMessage) -> Option<QuickSelectAction> {
         match message {
+            QuickSelectMessage::OpenMediaOverlay(media) => {
+                Some(QuickSelectAction::OpenMediaOverlay(media))
+            }
             QuickSelectMessage::HoverRoom(index) => {
                 self.hovered_index = Some(index);
                 None

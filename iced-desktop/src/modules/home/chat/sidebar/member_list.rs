@@ -5,10 +5,13 @@ use macros::iced_cache;
 use crate::{
     common::*,
     components::{
-        PushElement, bounds_button::bounds_button, help_mode::ChatSidebarHelpKey, phosphor_icon,
-        profile::MemberRenderExt,
+        PushElement,
+        bounds_button::bounds_button,
+        help_mode::ChatSidebarHelpKey,
+        phosphor_icon,
+        profile::{MemberRenderExt, OpenMediaOverlayExt},
     },
-    modules::home::MIC_ICON,
+    modules::home::{MIC_ICON, overlay::OverlayMediaType},
 };
 
 #[derive(Debug, Clone)]
@@ -18,6 +21,7 @@ pub enum MemberListMessage {
     MemberHovered(OwnedUserId),
     MemberUnhovered(OwnedUserId),
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl HelpOverMessage for MemberListMessage {
@@ -26,9 +30,16 @@ impl HelpOverMessage for MemberListMessage {
     }
 }
 
+impl OpenMediaOverlayExt for MemberListMessage {
+    fn open_media_overlay(media: OverlayMediaType) -> Self {
+        MemberListMessage::OpenMediaOverlay(media)
+    }
+}
+
 pub enum MemberListAction {
     ShowProfile { member: Member, bounds: Rectangle },
     HelpHover(Option<HelpKey>),
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 #[iced_cache(Debug, Clone)]
@@ -67,6 +78,9 @@ impl MemberList {
 impl IcedWidget<MemberListMessage, MemberListAction> for MemberList {
     fn update(&mut self, message: MemberListMessage) -> Option<MemberListAction> {
         match message {
+            MemberListMessage::OpenMediaOverlay(media) => {
+                Some(MemberListAction::OpenMediaOverlay(media))
+            }
             MemberListMessage::HelpHover(help_key) => Some(MemberListAction::HelpHover(help_key)),
             MemberListMessage::None => None,
             MemberListMessage::MemberPressed { member, bounds } => {

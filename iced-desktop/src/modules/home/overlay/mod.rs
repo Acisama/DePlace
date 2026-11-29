@@ -173,6 +173,7 @@ pub enum OverlayAction {
     /// A video media overlay just closed, so the window should drop out of
     /// fullscreen again.
     ExitFullscreen,
+    OpenMediaOverlay(OverlayMediaType),
 }
 
 impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
@@ -208,6 +209,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         Some(OverlayAction::ChangeRoom(room))
                     }
                     QuickSelectAction::Close => self.close(),
+                    QuickSelectAction::OpenMediaOverlay(media) => {
+                        Some(OverlayAction::OpenMediaOverlay(media))
+                    }
                 }
             }
             OverlayMessage::Settings(msg) => {
@@ -216,6 +220,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                 }
                 match self.settings.update(msg)? {
                     SettingsAction::Run(task) => Some(OverlayAction::Run(task)),
+                    SettingsAction::OpenMediaOverlay(media) => {
+                        Some(OverlayAction::OpenMediaOverlay(media))
+                    }
                 }
             }
             OverlayMessage::KeyboardEvent(event) => match self.overlay_state.as_mut()? {
@@ -232,6 +239,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         QuickSelectAction::Close => {
                             self.overlay_state = None;
                             None
+                        }
+                        QuickSelectAction::OpenMediaOverlay(media) => {
+                            Some(OverlayAction::OpenMediaOverlay(media))
                         }
                     }
                 }
@@ -296,6 +306,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                             self.close();
                             Some(OverlayAction::Run(task))
                         }
+                        ProfileAction::OpenMediaOverlay(media) => {
+                            Some(OverlayAction::OpenMediaOverlay(media))
+                        }
                     }
                 } else {
                     None
@@ -309,6 +322,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                             Some(OverlayAction::HelpHover(help_key))
                         }
                         MediaOverlayAction::ExitFullscreenVideo => self.close(),
+                        MediaOverlayAction::OpenMediaOverlay(media) => {
+                            Some(OverlayAction::OpenMediaOverlay(media))
+                        }
                     }
                 } else {
                     None
