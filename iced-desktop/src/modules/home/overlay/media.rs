@@ -241,9 +241,12 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
             ),
             OverlayMediaType::Avatar { image, source } => (
                 image.clone(),
-                w::rich_text![w::span("Avatar of "), source.name_span()]
-                    .size(structure.font_size)
-                    .boxed(),
+                w::rich_text![
+                    w::span("Avatar of ").color(theme.text.normal),
+                    source.name_span()
+                ]
+                .size(structure.font_size)
+                .boxed(),
                 image.filename().to_string(),
                 None,
             ),
@@ -265,7 +268,7 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                     .width(Length::FillPortion(1)),
                     w::row![
                         Space::new().width(Fill),
-                        close_button(MediaOverlayMessage::Close)
+                        close_button(MediaOverlayMessage::Close, header.button_size, header.height)
                     ]
                     .width(Length::FillPortion(1))
                 ]

@@ -169,8 +169,25 @@ pub fn fit_dimensions(
     (width.min(max_w), height)
 }
 
+/// Windows forbids `< > : " / \ | ? *` and control characters in filenames --
+/// replace them so a suggested name sourced from outside our control (a
+/// sender's own attachment filename, or an mxid baked into `avatar_<id>`)
+/// doesn't trip up the save dialog on that platform.
+pub fn sanitize_filename(name: &str) -> String {
+    let sanitized: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+
+    if sanitized.is_empty() { "_".to_owned() } else { sanitized }
+}
+
 pub fn format_avatar_name(id: &str, size: u32) -> String {
-    format!("avatar_{id}_{size}x{size}")
+    sanitize_filename(&format!("avatar_{id}_{size}x{size}"))
 }
 
 pub fn format_thumbnail_name(filename: &str, width: u32, height: u32) -> String {

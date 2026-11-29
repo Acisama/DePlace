@@ -6,12 +6,14 @@ use deplace_core::{
     theme::Theme,
 };
 use iced::{
-    Background, Border, Color, Element, Font, Pixels, Point, Renderer, Size, Widget as _,
+    Background, Border, Color, Element, Font,
+    Length::Fill,
+    Pixels, Point, Renderer, Size, Widget as _,
     advanced::{Widget, layout, svg::Renderer as SvgRenderer, widget::Meta},
     border::{self, Radius},
     font::Family,
     gradient::ColorStop,
-    never,
+    never, padding,
     widget::{
         self as w, Button, Column, Container, Row, Scrollable, Stack,
         canvas::{self, Frame, Path, Stroke},
@@ -475,33 +477,58 @@ where
     }
 }
 
-pub fn close_button<'a, T: Clone + 'a>(on_press: T) -> Element<'a, T> {
+pub fn close_button<'a, T: Clone + 'a>(
+    on_press: T,
+    button_size: f32,
+    container_size: f32,
+) -> Element<'a, T> {
     let theme = theme();
     let structure = structure();
 
+    // Both dimensions are known up front from the caller's own layout
+    // constants, so there's no need to measure anything via `responsive`:
+    // the margin here is derived the same way `Header::button_padding`
+    // derives its own, just generalized to whatever row this is placed in.
+    let side = container_size.min(button_size);
+    let padding_amount = ((container_size - side) / 2.0).max(0.0);
+
     w::container(
-        animated_button(phosphor_icon(
-            phosphor_svgs::icon::x::BOLD,
-            structure.chat.text_size,
-        ))
-        .padding(structure.small_gap / 2.0)
-        .style(move |status| w::button::Style {
-            background: if status.active() {
-                Some(theme.solid_hover_bg.into())
-            } else {
-                None
-            },
-            text_color: if status.active() {
-                theme.text.normal.into()
-            } else {
-                theme.text.dim.into()
-            },
-            border: border::rounded(structure.semi_large_border_radius()),
-            ..Default::default()
-        })
-        .on_press(on_press),
+        w::container(
+            animated_button(phosphor_icon(
+                phosphor_svgs::icon::x::BOLD,
+                structure.chat.text_size,
+            ))
+            .padding(structure.small_gap / 2.0)
+            .style(move |status| w::button::Style {
+                background: if status.active() {
+                    Some(theme.colors.error.into())
+                } else {
+                    Some(theme.error_blended().into())
+                },
+                text_color: if status.active() {
+                    theme.solid_bg.into()
+                } else {
+                    theme.colors.error.into()
+                },
+                border: Border {
+                    color: theme.colors.error.into(),
+                    width: structure.border_thickness,
+                    radius: structure.semi_large_border_radius().into(),
+                },
+                ..Default::default()
+            })
+            .on_press(on_press.clone()),
+        )
+        .width(side)
+        .height(side),
     )
-    .padding(structure.small_gap / 2.0)
+    .width(side + padding_amount)
+    .height(container_size)
+    .padding(
+        padding::top(padding_amount)
+            .bottom(padding_amount)
+            .right(padding_amount),
+    )
     .boxed()
 }
 

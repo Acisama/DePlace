@@ -4,7 +4,8 @@ use deplace_core::{
     state::media_fetcher::MediaProcessor,
 };
 use iced::{
-    Alignment, Length,
+    Alignment,
+    Length::{self, Shrink},
     border::{Radius, radius},
     futures::SinkExt,
     widget::{Id, operation, text::LineHeight, text_editor},
@@ -1062,39 +1063,46 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 .call(
                     HelpKey::Chat(ChatHelpKey::Input),
                     "The message being replied to",
-                    w::container(w::column![
-                        w::row![
-                            w::container(
-                                w::text("Replying to")
-                                    .size(structure.chat.text_size)
-                                    .color(theme.text.normal)
-                            )
-                            .width(Fill)
-                            .padding(padding::left(structure.small_gap))
-                            .center_y(reply_bar_size),
-                            close_button(InputMessage::RemoveReplying)
-                        ]
-                        .width(Fill),
-                        w::container(Space::new())
-                            .style(move |_| ContainerStyle {
-                                background: Some(theme.border.into()),
-                                ..Default::default()
-                            })
-                            .height(structure.border_thickness)
+                    w::container(
+                        w::column![
+                            w::row![
+                                w::container(
+                                    w::text("Replying to")
+                                        .size(structure.chat.text_size)
+                                        .color(theme.text.normal)
+                                )
+                                .width(Fill)
+                                .padding(padding::left(structure.small_gap))
+                                .center_y(reply_bar_size),
+                                close_button(
+                                    InputMessage::RemoveReplying,
+                                    structure.chat.small_icon_size,
+                                    reply_bar_size
+                                )
+                            ]
                             .width(Fill),
-                        w::container(
-                            msg.view(
-                                self.room.room_id().to_owned(),
-                                theme,
-                                structure,
-                                true,
-                                help_state,
-                                0,
-                                false
+                            w::container(Space::new())
+                                .style(move |_| ContainerStyle {
+                                    background: Some(theme.border.into()),
+                                    ..Default::default()
+                                })
+                                .height(structure.border_thickness)
+                                .width(Fill),
+                            w::container(
+                                msg.view(
+                                    self.room.room_id().to_owned(),
+                                    theme,
+                                    structure,
+                                    true,
+                                    help_state,
+                                    0,
+                                    false
+                                )
+                                .map(|_| InputMessage::None)
                             )
-                            .map(|_| InputMessage::None)
-                        )
-                    ])
+                        ]
+                        .height(Shrink),
+                    )
                     .style(move |_| ContainerStyle {
                         background: Some(theme.solid_bg.into()),
                         border: Border {

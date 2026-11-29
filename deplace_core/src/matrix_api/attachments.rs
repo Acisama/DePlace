@@ -10,7 +10,7 @@ use ruma::events::room::MediaSource;
 use tokio::{fs::File, io::AsyncWriteExt};
 
 use crate::{
-    formatting::format_bytes,
+    formatting::{format_bytes, sanitize_filename},
     settings::DataSizeUnit,
     state::{
         AppState,
@@ -305,7 +305,7 @@ fn zip_folder(
 pub async fn download_file_to_picked(source: MediaSource, file_name: String, state: AppState) {
     let Some(handle) = AsyncFileDialog::new()
         .set_title("File destination")
-        .set_file_name(file_name)
+        .set_file_name(sanitize_filename(&file_name))
         .save_file()
         .await
     else {
