@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::{Error, Result};
 use matrix_sdk::{
@@ -23,10 +23,11 @@ pub mod sync;
 pub mod video_info;
 
 use crate::{
+    APP_NAME,
     DEVICE_DISPLAY_NAME,
     keybinds::Keybinds,
     keyring::{self, StoredSession, get_or_create_store_key},
-    matrix_api::sync::spawn_sync_runners,
+    matrix_api::sync::{SYNC_POLL_TIMEOUT, spawn_sync_runners},
     settings::Settings,
     state::{AppState, ImportantPaths, UserDevice},
 };
@@ -266,6 +267,40 @@ fn session_dir_name(user_id: &UserId, device_id: &DeviceId) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// How long an HTTP/2 connection may stay silent before a ping is sent.
+///
+/// A sync long poll is silent by design, so pings are the only sign of a dead
+/// connection. They also keep NAT and proxy idle timers from dropping it.
+const HTTP2_PING_INTERVAL: Duration = Duration::from_secs(5);
+
+/// How long an unanswered ping means the connection is gone rather than busy.
+///
+/// A loaded reverse proxy answers late, not on another connection, so this
+/// leaves it room and does not cut healthy connections.
+const HTTP2_PING_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a connection may stay silent inside one request before it is dead.
+///
+/// Must stay above [`SYNC_POLL_TIMEOUT`] because an idle sync request is meant
+/// to hear nothing for that long.
+const HTTP_READ_TIMEOUT: Duration = SYNC_POLL_TIMEOUT.saturating_add(Duration::from_secs(10));
+
+/// The HTTP client all Matrix traffic runs on.
+///
+/// It catches a connection that dies without closing, which otherwise stays
+/// silent until the whole request timeout is over, a minute for a sync.
+fn session_http_client() -> Result<matrix_sdk::reqwest::Client> {
+    Ok(matrix_sdk::reqwest::Client::builder()
+        .user_agent(format!("{APP_NAME}/{}", env!("CARGO_PKG_VERSION")))
+        // Kept from the client the SDK would build, because this replaces it.
+        .min_tls_version(matrix_sdk::reqwest::tls::Version::TLS_1_2)
+        .read_timeout(HTTP_READ_TIMEOUT)
+        .http2_keep_alive_interval(HTTP2_PING_INTERVAL)
+        .http2_keep_alive_timeout(HTTP2_PING_TIMEOUT)
+        .http2_keep_alive_while_idle(true)
+        .build()?)
+}
+
 pub async fn matrix_client_builder(
     user_id: &UserId,
     device_id: &DeviceId,
@@ -297,6 +332,7 @@ pub async fn matrix_client_builder(
     let password = hex::encode(store_key);
     let Ok(new_client) = Client::builder()
         .homeserver_url(server_url)
+        .http_client(session_http_client()?)
         .request_config(RequestConfig::short_retry())
         .handle_refresh_tokens()
         .sqlite_store_with_config_and_cache_path(sqlite_store_config, Some(cache_path))

@@ -3,7 +3,7 @@ use std::{
     pin::pin,
     sync::Arc,
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::audio::AudioThread;
@@ -22,7 +22,7 @@ use crate::{
 };
 use futures_util::StreamExt;
 use matrix_sdk::{Client, config::SyncSettings, ruma::presence::PresenceState, sync::SyncResponse};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use super::matrixrtc::{cleanup_ghost_calls, handle_call_member_change, handle_to_device_messages};
 use super::members::handle_member_event;
@@ -113,54 +113,72 @@ async fn run_keystore_save_stream(client: Client) {
 static LAST_SYNC: AtomicU64 = AtomicU64::new(0);
 
 /// Warn when no sync response arrived for this long.
-const SYNC_STALL_WARN_AFTER: u64 = 90;
+///
+/// The HTTP client has already cut a silent connection loose by then, so a
+/// warning here means the loop is not fetching at all.
+const SYNC_STALL_WARN_AFTER: u64 = 60;
 
-/// Hard deadline for one fetch from the sync stream: the 30 s long poll plus
-/// one SDK retry. Rebuilding is cheap now that a wedged stream is aborted.
-const SYNC_FETCH_DEADLINE: Duration = Duration::from_secs(60);
+/// How long the stream may go without a response before it is rebuilt.
+///
+/// One fetch can take a minute on its own, so this waits it out and only
+/// catches a stream stuck where the HTTP timeouts cannot see it.
+const SYNC_STREAM_STALL_DEADLINE: Duration = Duration::from_secs(90);
 
-/// Hard deadline for handling one sync response
-const SYNC_HANDLE_DEADLINE: Duration = Duration::from_secs(120);
+/// How long the server is asked to hold one sync request open.
+///
+/// The HTTP read timeout is built from this, so the two stay in step.
+pub(crate) const SYNC_POLL_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Pause between sync stream rebuilds
+/// A response arriving later than this means the stream was not just idle.
+///
+/// An idle poll answers within [`SYNC_POLL_TIMEOUT`], so anything later had
+/// messages waiting, and that gets a warning line of its own.
+const SYNC_RESPONSE_LATE_AFTER: Duration = Duration::from_secs(35);
+
+/// Handling a response for longer than this is logged, but not interrupted.
+const SYNC_HANDLE_SLOW_AFTER: Duration = Duration::from_secs(30);
+
+/// Pause between sync stream rebuilds.
 const SYNC_REBUILD_PAUSE: Duration = Duration::from_secs(2);
 
+/// How far wall-clock time may run ahead of the monotonic clock before the
+/// machine is taken to have been asleep.
+const RESUME_GAP: Duration = Duration::from_secs(30);
+
+/// Poked by the watchdog after the machine wakes up, because the stream is then
+/// holding a connection that no longer exists.
+static SYNC_RESUMED: Notify = Notify::const_new();
+
+/// Keeps one sync stream running, and rebuilds it only when it is dead.
+///
+/// Responses go to [`spawn_sync_handler`] in arrival order, so a slow handler
+/// never holds up the next fetch, and no response is dropped on the way.
 async fn run_sync_stream(client: Client, state: AppState) {
     let sync_settings = SyncSettings::default()
         .ignore_timeout_on_first_sync(true)
         .set_presence(PresenceState::Online)
-        .timeout(Duration::from_secs(30));
+        .timeout(SYNC_POLL_TIMEOUT);
 
     let mut responses = 0u64;
     let mut restarts = 0u64;
     let mut handler_attached = false;
+    let mut last_response: Option<Instant> = None;
 
-    let (handle_tx, handle_rx) = mpsc::channel::<SyncResponse>(4);
+    // Unbounded on purpose. A response that has been handed over must be
+    // applied in full, and a full queue must never stop the stream fetching.
+    let (handle_tx, handle_rx) = mpsc::unbounded_channel::<SyncResponse>();
     spawn_sync_handler(state.clone(), handle_rx);
 
-    // Outer loop: whenever the stream stalls or ends, a fresh one is
-    // rebuilt from the client's stored sync token, so message reception
-    // recovers on its own instead of requiring an app restart.
+    // Rebuild the stream when it is dead, so reception recovers by itself. A
+    // rebuild resumes from the stored token, so no message is skipped.
     loop {
         tracing::debug!(restarts, responses, "Starting the sync stream");
 
-        // The stream is pulled on its own detached task and the
-        // responses forwarded through a channel: if pulling ever wedges
-        // inside a poll (blocking call in the SDK), only the puller task
-        // dies unreachable -- this loop stays at an await on the channel
-        // receiver, so the fetch deadline below can still fire and
-        // rebuild the stream. Pulling on the loop's own task took that
-        // safety away: a wedged poll parks this loop's worker inside
-        // `next()`, no timer can reach it anymore, and the fetch
-        // deadline never fires -- the loop is dead without a trace
-        // while the watchdog keeps shouting into the void.
+        // The stream runs on its own task. If a poll wedges inside the SDK, only
+        // that task stalls, and this loop can still fire its deadline.
         let (response_tx, mut response_rx) = mpsc::channel::<matrix_sdk::Result<SyncResponse>>(1);
-        // The stream borrows its `Client`, so it is created inside the task
-        // from a clone the task owns. The handle is kept so that a stream
-        // wedged inside a poll can be aborted below: dropping the receiver
-        // only makes it stop *after* its next response, which a dead stream
-        // never produces -- the rebuild would then wait behind a sync that
-        // never finishes, and message reception stayed dead for as long.
+        // The stream borrows its `Client`, so the task gets a clone it owns. The
+        // handle is kept to abort a stream that never yields again.
         let puller_client = client.clone();
         let puller_settings = sync_settings.clone();
         let puller = tokio::spawn(async move {
@@ -177,7 +195,23 @@ async fn run_sync_stream(client: Client, state: AppState) {
         });
 
         loop {
-            let fetched = tokio::time::timeout(SYNC_FETCH_DEADLINE, response_rx.recv()).await;
+            // Waits for the next response, and gives up on the stream when it is
+            // provably dead or when the machine just woke up.
+            let fetched = tokio::select! {
+                fetched = tokio::time::timeout(
+                    SYNC_STREAM_STALL_DEADLINE,
+                    response_rx.recv(),
+                ) => Some(fetched),
+                () = SYNC_RESUMED.notified() => None,
+            };
+
+            let Some(fetched) = fetched else {
+                tracing::info!(
+                    responses,
+                    "Machine resumed, rebuilding the sync stream on a fresh connection"
+                );
+                break;
+            };
 
             let result = match fetched {
                 Ok(Some(result)) => result,
@@ -193,7 +227,8 @@ async fn run_sync_stream(client: Client, state: AppState) {
                     tracing::error!(
                         responses,
                         restarts = restarts + 1,
-                        "Sync stream stalled for {SYNC_FETCH_DEADLINE:?} without a response, rebuilding it to squash the dead sync bug"
+                        "No sync response for {SYNC_STREAM_STALL_DEADLINE:?}, far longer than one \
+                         fetch may take; rebuilding the dead stream"
                     );
                     break;
                 }
@@ -205,16 +240,32 @@ async fn run_sync_stream(client: Client, state: AppState) {
             // reports the stream's health, and a slow handler is not a stall.
             note_sync_received();
 
-            // Handled on its own task and queue, so a handler that blocks can
-            // never hold up the next fetch.
+            // How long the messages in this response were invisible, so how late
+            // they reach the app. Anything past an idle poll gets a warning.
+            let quiet = last_response.map(|previous| previous.elapsed());
+            last_response = Some(Instant::now());
+            if let Some(quiet) = quiet.filter(|quiet| *quiet >= SYNC_RESPONSE_LATE_AFTER) {
+                tracing::warn!(
+                    responses,
+                    "Sync was silent for {quiet:?}, longer than the {SYNC_POLL_TIMEOUT:?} a poll is \
+                     held: whatever happened meanwhile was only delivered now"
+                );
+            }
+
             match result {
                 Ok(response) => {
-                    if handle_tx.send(response).await.is_err() {
+                    // Handled on its own task, so a blocked handler cannot hold
+                    // up the next fetch.
+                    if handle_tx.send(response).is_err() {
                         tracing::error!("Sync handler is gone, rebuilding the stream");
                         break;
                     }
                 }
-                Err(e) => tracing::error!("Sync loop returned an error: {e:?}"),
+                // The SDK's stream does not end on an error. A failed attempt is
+                // followed by the next one, so there is nothing to tear down.
+                Err(e) => {
+                    tracing::warn!("Sync attempt failed, the stream retries on its own: {e:?}");
+                }
             }
 
             if !handler_attached {
@@ -224,9 +275,8 @@ async fn run_sync_stream(client: Client, state: AppState) {
             }
         }
 
-        // A stalled stream never yields again, so it has to be aborted
-        // instead of left behind: a rebuild would otherwise wait for a sync
-        // that never returns, and no message would arrive at all.
+        // A dead stream never yields again, so it is aborted. Dropping the
+        // receiver alone would leave the rebuild waiting behind it forever.
         puller.abort();
 
         restarts += 1;
@@ -236,47 +286,74 @@ async fn run_sync_stream(client: Client, state: AppState) {
 
 /// Applies sync responses one at a time, in arrival order.
 ///
-/// Kept off the stream loop, so a blocking handler delays only the responses
-/// queued behind it.
-fn spawn_sync_handler(state: AppState, mut responses: mpsc::Receiver<SyncResponse>) {
+/// It runs off the stream loop, so a slow handler delays only the responses
+/// queued behind it. Every response is handled to the end, never abandoned.
+fn spawn_sync_handler(state: AppState, mut responses: mpsc::UnboundedReceiver<SyncResponse>) {
     tokio::spawn(async move {
         while let Some(response) = responses.recv().await {
             let state = state.clone();
+            let started = tokio::time::Instant::now();
             let handler = tokio::spawn(async move { handle_sync_result(response, &state).await });
 
-            match tokio::time::timeout(SYNC_HANDLE_DEADLINE, handler).await {
-                Ok(Ok(())) => {}
-                Ok(Err(join_error)) => {
+            match handler.await {
+                Ok(()) => {}
+                Err(join_error) => {
                     tracing::error!(
                         "Handling a sync response panicked \
                          ({join_error:?}); the sync stream itself stays alive"
                     );
                 }
-                Err(_elapsed) => {
-                    tracing::error!(
-                        "Handling a sync response stalled for \
-                         {SYNC_HANDLE_DEADLINE:?}; the next ones are handled \
-                         anyway, so the stream keeps its pace"
-                    );
-                }
+            }
+
+            // Reported, never acted on. The response has been applied, and the
+            // ones behind it are handled in turn either way.
+            let took = started.elapsed();
+            if took >= SYNC_HANDLE_SLOW_AFTER {
+                tracing::warn!(
+                    "Handling a sync response took {took:?}; the responses behind it waited that long"
+                );
             }
         }
     });
 }
 
-/// Watches [`LAST_SYNC`] and warns while no sync response arrives, so a
-/// stalled sync loop stays visible in the logs. The stream loop rebuilds
-/// itself on [`SYNC_FETCH_DEADLINE`], this only reports the outage.
+/// Reports sync outages, and notices when the machine was asleep.
+///
+/// The stream loop already rebuilds a dead stream. A resume is the one case this
+/// acts on, because the connection left over from sleep never times out.
 async fn run_sync_stall_watchdog() {
+    let mut last_wall = SystemTime::now();
+    let mut last_monotonic = Instant::now();
+
     loop {
         tokio::time::sleep(Duration::from_secs(30)).await;
+
+        let wall = SystemTime::now();
+        let monotonic = Instant::now();
+        let wall_elapsed = wall.duration_since(last_wall).unwrap_or_default();
+        let monotonic_elapsed = monotonic.duration_since(last_monotonic);
+        last_wall = wall;
+        last_monotonic = monotonic;
+
+        // Wall-clock time ran further than the monotonic clock, so the machine
+        // was asleep in between.
+        if was_suspended(wall_elapsed, monotonic_elapsed) {
+            tracing::info!(
+                "The machine was suspended for about {wall_elapsed:?}; the sync stream is rebuilt on the \
+                 connection that exists now"
+            );
+            // This is not an outage, so it must not read as one.
+            note_sync_received();
+            SYNC_RESUMED.notify_one();
+            continue;
+        }
 
         let last = LAST_SYNC.load(Ordering::Relaxed);
         if last == 0 {
             continue;
         }
 
-        let now = SystemTime::now()
+        let now = wall
             .duration_since(UNIX_EPOCH)
             .map(|since_epoch| since_epoch.as_secs())
             .unwrap_or(0);
@@ -285,6 +362,12 @@ async fn run_sync_stall_watchdog() {
             tracing::warn!("No sync response for {quiet}s, message reception looks stalled");
         }
     }
+}
+
+/// Whether wall-clock time ran further than the monotonic clock, which only
+/// happens when the machine is suspended between two readings.
+fn was_suspended(wall_elapsed: Duration, monotonic_elapsed: Duration) -> bool {
+    wall_elapsed.saturating_sub(monotonic_elapsed) >= RESUME_GAP
 }
 
 fn note_sync_received() {
@@ -324,7 +407,7 @@ async fn handle_sync_result(result: SyncResponse, state: &AppState) {
         .values()
         .map(|room| room.timeline.events.len())
         .sum();
-    tracing::debug!(
+    tracing::trace!(
         "Sync response: next_batch={} joined_updates={} timeline_events={} to_device_events={}",
         result.next_batch,
         result.rooms.joined.len(),
@@ -524,4 +607,32 @@ pub(crate) fn spawn_initial_load(
 
         profile_store.recalculate_all_rooms();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suspension_is_detected_from_the_clock_skew() {
+        // An ordinary tick, both clocks moved together.
+        assert!(!was_suspended(
+            Duration::from_secs(30),
+            Duration::from_secs(30)
+        ));
+
+        // A slow tick or an NTP correction. Wall-clock time on its own is no
+        // reason to tear the stream down.
+        assert!(!was_suspended(
+            Duration::from_secs(45),
+            Duration::from_secs(30)
+        ));
+
+        // Ten minutes of wall-clock time in a 30 s tick, so the machine slept
+        // and the clock the timeouts run on did not advance.
+        assert!(was_suspended(
+            Duration::from_secs(600),
+            Duration::from_secs(30)
+        ));
+    }
 }
