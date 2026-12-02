@@ -759,28 +759,6 @@ impl ChatTimeline {
         })))
     }
 
-    fn fetch_missing_replies<'a>(
-        &self,
-        items: impl IntoIterator<Item = &'a Arc<TimelineItem>>,
-    ) -> Option<Task<()>> {
-        let timeline = self.timeline.clone()?;
-
-        let tasks: Vec<Task<()>> = items
-            .into_iter()
-            .filter_map(|item| item.reply_to_fetch().cloned())
-            .map(|event_id| {
-                let timeline = timeline.clone();
-                Task::future(async move {
-                    if let Err(e) = timeline.fetch_details_for_event(&event_id).await {
-                        tracing::warn!("Failed to fetch reply details for {event_id}: {e}");
-                    }
-                })
-            })
-            .collect();
-
-        (!tasks.is_empty()).then(|| Task::batch(tasks))
-    }
-
     fn pagination_task(
         &mut self,
         direction: PaginationDirection,
@@ -795,9 +773,6 @@ impl ChatTimeline {
             return None;
         }
 
-        // Cloned first: bailing out after setting the flag would leave this
-        // direction marked as loading forever, and it would never paginate
-        // again.
         let timeline = self.timeline.clone()?;
 
         match direction {
@@ -858,12 +833,7 @@ impl ChatTimeline {
         self.messages_version += 1;
 
         self.restored_scroll = true;
-        let fetch_replies = self.fetch_missing_replies(initial.values());
-        Some(TimelineAction::Run(Task::batch(
-            [Some(self.restore_scroll_task()), fetch_replies]
-                .into_iter()
-                .flatten(),
-        )))
+        Some(TimelineAction::Run(self.restore_scroll_task()))
     }
 
     fn find_event(&self, event_id: &EventId) -> Option<(usize, String)> {
@@ -1133,12 +1103,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 self.messages_version += 1;
 
                 self.restored_scroll = true;
-                let fetch_replies = self.fetch_missing_replies(initial.values());
-                Some(TimelineAction::Run(Task::batch(
-                    [Some(self.restore_scroll_task()), fetch_replies]
-                        .into_iter()
-                        .flatten(),
-                )))
+                Some(TimelineAction::Run(self.restore_scroll_task()))
             }
             TimelineMessage::Diffs(diffs) => {
                 tracing::debug!(
@@ -1175,20 +1140,6 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 if prepended || appended {
                     self.pagination_retries = 0;
                 }
-
-                let fetch_replies = self.fetch_missing_replies(diffs.iter().flat_map(|diff| {
-                    let values: Box<dyn Iterator<Item = &Arc<TimelineItem>>> = match diff {
-                        VectorDiff::Append { values } | VectorDiff::Reset { values } => {
-                            Box::new(values.iter().map(|(_, v)| v))
-                        }
-                        VectorDiff::Insert { value: (_, v), .. }
-                        | VectorDiff::PushBack { value: (_, v) }
-                        | VectorDiff::PushFront { value: (_, v) }
-                        | VectorDiff::Set { value: (_, v), .. } => Box::new(std::iter::once(v)),
-                        _ => Box::new(std::iter::empty()),
-                    };
-                    values
-                }));
 
                 for diff in diffs {
                     match diff {
@@ -1295,18 +1246,11 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                 self.messages_version += 1;
 
-                let restore = if !self.restored_scroll && !self.content.is_empty() {
+                if !self.restored_scroll && !self.content.is_empty() {
                     self.restored_scroll = true;
-                    Some(self.restore_scroll_task())
+                    Some(TimelineAction::Run(self.restore_scroll_task()))
                 } else {
                     None
-                };
-
-                match (restore, fetch_replies) {
-                    (None, None) => None,
-                    (restore, fetch) => Some(TimelineAction::Run(Task::batch(
-                        restore.into_iter().chain(fetch),
-                    ))),
                 }
             }
             TimelineMessage::Scroll { position } => {

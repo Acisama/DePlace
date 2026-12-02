@@ -260,17 +260,6 @@ impl TimelineItem {
         }
     }
 
-    pub fn reply_to_fetch(&self) -> Option<&OwnedEventId> {
-        let TimelineItemKind::Message { message: event, .. } = &self.kind else {
-            return None;
-        };
-        let direct_reply = event.in_reply_to.first()?;
-        if !matches!(direct_reply.event, TimelineDetails::Unavailable) {
-            return None;
-        }
-        event.event_id.as_ref()
-    }
-
     pub fn message_event(&self) -> Option<Arc<MessageEvent>> {
         let TimelineItemKind::Message { message: event, .. } = &self.kind else {
             return None;

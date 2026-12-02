@@ -258,7 +258,7 @@ impl MessageEvent {
                         index,
                     },
                     "A message this message directly or indirectly replies to",
-                    w::mouse_area(
+                    animated_button(
                         w::row![
                             w::container(
                                 w::container(Space::new())
@@ -283,11 +283,23 @@ impl MessageEvent {
                     .on_press(TimelineItemMessage::MessageReplyPressed(
                         repl.event_id.clone(),
                     ))
-                    .interaction(Interaction::Pointer),
+                    .style(move |hovered| ButtonStyle {
+                        background: None,
+                        border: Border {
+                            color: if hovered {
+                                color.into()
+                            } else {
+                                Color::TRANSPARENT
+                            },
+                            width: structure.border_thickness,
+                            radius: structure.semi_small_border_radius().into(),
+                        },
+                        ..Default::default()
+                    })
+                    .padding(structure.small_gap / 2.0),
                 )
             },
         ))
-        .spacing(structure.small_gap)
         .padding(padding::top(pill_width));
 
         let reactions = self.reactions.as_ref().map(|reactions| {
@@ -399,7 +411,9 @@ impl MessageEvent {
                     .unwrap_or(Space::new().width(pre_col_width).boxed()),
                 w::column![
                     w::row![
-                        Space::new().width(structure.chat_col_width() - pre_col_width),
+                        Space::new().width(
+                            structure.chat_col_width() - pre_col_width - structure.small_gap / 2.0
+                        ),
                         replies
                     ]
                     .padding(padding::bottom(

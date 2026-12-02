@@ -187,6 +187,9 @@ impl Chat {
             let pinned_timeline = timelines.pinned;
 
             let (initial, updates) = timeline.subscribe().await;
+            for item in &initial {
+                spawn_missing_reply_fetch(&timeline, item);
+            }
             tracing::debug!(
                 "Subscribed to timeline for room {} with {} initial items",
                 room_id_clone,
@@ -244,6 +247,7 @@ impl Chat {
             let pinned_own_user_id = own_user_id.clone();
             let profile_store_clone = profile_store.clone();
             let pinned_profile_store_clone = profile_store.clone();
+            let fetch_timeline = timeline.clone();
             stream::once(future::ready(ChatMessage::TimelinesLoaded {
                 timeline,
                 pinned_timeline,
@@ -257,6 +261,7 @@ impl Chat {
                         .into_iter()
                         .map(|diff| {
                             diff.map(|item| {
+                                spawn_missing_reply_fetch(&fetch_timeline, &item);
                                 (
                                     item.unique_id().0.clone(),
                                     Arc::new(item.convert(
@@ -578,4 +583,35 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             .radius(structure.outer_border_radius)
             .boxed()
     }
+}
+
+/// The SDK only looks for a replied-to event among the items loaded when the
+/// reply arrives, and never revisits it once the original shows up later.
+/// Replies processed before their target (e.g. during back-pagination) thus
+/// stay `Unavailable` until explicitly fetched. The SDK marks the item
+/// `Pending` and emits a `Set` diff with the result, so a reply in flight or
+/// already resolved is never fetched twice.
+fn spawn_missing_reply_fetch(
+    timeline: &Arc<Timeline>,
+    item: &matrix_sdk_ui::timeline::TimelineItem,
+) {
+    let Some(event) = item.as_event() else {
+        return;
+    };
+    let Some(reply) = event.content().as_msglike().and_then(|m| m.in_reply_to.as_ref()) else {
+        return;
+    };
+    if !reply.event.is_unavailable() {
+        return;
+    }
+    let Some(event_id) = event.event_id().map(ToOwned::to_owned) else {
+        return;
+    };
+
+    let timeline = timeline.clone();
+    tokio::spawn(async move {
+        if let Err(e) = timeline.fetch_details_for_event(&event_id).await {
+            tracing::warn!("Failed to fetch reply details for {event_id}: {e}");
+        }
+    });
 }
