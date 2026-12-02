@@ -227,15 +227,15 @@ impl MessageEvent {
         let replies = w::Column::with_children(self.in_reply_to.iter().rev().enumerate().map(
             |(reply_index, repl)| {
                 let (icon, name, color, content) = match &repl.event {
-                    TimelineDetails::Error(_) | TimelineDetails::Unavailable => (
+                    TimelineDetails::Error(_) => (
                         unknown_icon(small_icon_size, small_icon_size / 2.0, theme),
                         render_unknown_name(small_text_size, theme),
                         theme.colors.error,
-                        w::text("Failed to get reply")
+                        w::text("Failed to load reply")
                             .color(theme.colors.error)
                             .boxed(),
                     ),
-                    TimelineDetails::Pending => (
+                    TimelineDetails::Pending | TimelineDetails::Unavailable => (
                         loading_icon(small_icon_size, small_icon_size / 2.0, theme),
                         render_loading_name(small_text_size, theme),
                         theme.colors.offline,
