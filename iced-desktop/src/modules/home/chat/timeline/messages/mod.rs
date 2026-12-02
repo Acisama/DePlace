@@ -82,6 +82,7 @@ pub enum TimelineItemMessage {
         file_name: String,
     },
     CopyText(String),
+    MessageReplyPressed(OwnedEventId),
 }
 
 impl OpenProfileOverlayExt for TimelineItemMessage {
@@ -139,6 +140,7 @@ pub enum TimelineItemAction {
     },
     FocusEditBox,
     CancelEdit,
+    MessageReplyPressed(OwnedEventId),
 }
 
 /// An item in the timeline
@@ -391,6 +393,9 @@ impl TimelineItem {
 
     pub fn update(&mut self, message: TimelineItemMessage) -> Option<TimelineItemAction> {
         match message {
+            TimelineItemMessage::MessageReplyPressed(event_id) => {
+                Some(TimelineItemAction::MessageReplyPressed(event_id))
+            }
             TimelineItemMessage::JoinCall => Some(TimelineItemAction::JoinCall),
             TimelineItemMessage::DownloadFile { source, file_name } => {
                 Some(TimelineItemAction::DownloadFile { source, file_name })

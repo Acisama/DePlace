@@ -258,26 +258,32 @@ impl MessageEvent {
                         index,
                     },
                     "A message this message directly or indirectly replies to",
-                    w::row![
-                        w::container(
-                            w::container(Space::new())
-                                .style(move |_| ContainerStyle {
-                                    background: Some(color.into()),
-                                    border: border::rounded(pill_width / 2.0),
-                                    ..Default::default()
-                                })
-                                .width(pill_width)
-                                .height(Fill)
-                        )
-                        .height(Fill)
-                        .padding(padding::right(pill_width)),
-                        w::column![
-                            w::row![icon, w::text(" ").size(small_text_size), name]
-                                .align_y(Alignment::Center),
-                            content
+                    w::mouse_area(
+                        w::row![
+                            w::container(
+                                w::container(Space::new())
+                                    .style(move |_| ContainerStyle {
+                                        background: Some(color.into()),
+                                        border: border::rounded(pill_width / 2.0),
+                                        ..Default::default()
+                                    })
+                                    .width(pill_width)
+                                    .height(Fill)
+                            )
+                            .height(Fill)
+                            .padding(padding::right(pill_width)),
+                            w::column![
+                                w::row![icon, w::text(" ").size(small_text_size), name]
+                                    .align_y(Alignment::Center),
+                                content
+                            ]
                         ]
-                    ]
-                    .height(Shrink),
+                        .height(Shrink),
+                    )
+                    .on_press(TimelineItemMessage::MessageReplyPressed(
+                        repl.event_id.clone(),
+                    ))
+                    .interaction(Interaction::Pointer),
                 )
             },
         ))

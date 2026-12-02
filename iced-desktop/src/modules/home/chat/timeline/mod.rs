@@ -17,6 +17,7 @@ use iced::{
     widget::operation::{self, scrollable::scroll_to_reveal},
 };
 use macros::iced_cache;
+use matrix_sdk::ruma::EventId;
 use matrix_sdk::ruma::{
     events::{MessageLikeEventType, StateEventType, room::power_levels::RoomPowerLevels},
     room_version_rules::AuthorizationRules,
@@ -837,6 +838,15 @@ impl ChatTimeline {
         self.restored_scroll = true;
         Some(TimelineAction::Run(self.restore_scroll_task()))
     }
+
+    fn find_event(&self, event_id: &EventId) -> Option<(usize, String)> {
+        self.content
+            .index_map()
+            .iter()
+            .enumerate()
+            .find(|(_, (_, item))| item.event_id_ref().is_some_and(|e| e == event_id))
+            .map(|(index, (id, _))| (index, id.clone()))
+    }
 }
 
 impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
@@ -1041,6 +1051,22 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         Arc::make_mut(item).remove_editing();
                         self.editing_row_id = None;
                         None
+                    }
+                    TimelineItemAction::MessageReplyPressed(event_id) => {
+                        let (index, id) = self.find_event(&event_id)?;
+
+                        if let Some(old_id) = self.focused_message_id.take() {
+                            self.content.get_mut(&old_id); // mark for rerender
+                        }
+                        self.content.get_mut(&id);
+                        self.focused_message_id = Some(id);
+
+                        let task = operate(sweeten::widget::list::FindItemBounds::new(
+                            Some(LIST_ID),
+                            index,
+                        ))
+                        .map(TimelineMessage::ScrollTo);
+                        Some(TimelineAction::Perform(task))
                     }
                 };
 
