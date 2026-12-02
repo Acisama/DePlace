@@ -5,7 +5,7 @@ use futures::{StreamExt, future::join_all};
 use matrix_sdk::{Client, Room, RoomState, room::ParentSpace};
 use ruma::{
     MilliSecondsSinceUnixEpoch, OwnedRoomId, RoomId, UserId,
-    events::space::child::SpaceChildEventContent,
+    events::space::child::{OriginalSyncSpaceChildEvent, SpaceChildEventContent},
 };
 use tokio::sync::watch;
 
@@ -320,7 +320,10 @@ impl RoomStore {
             return false;
         }
 
+        // Invites always surface in the home list (even ones that also sit in
+        // a space) so they can't be missed.
         room.is_dm()
+            || room.state() == RoomState::Invited
             || !self
                 .hierarchy
                 .read()
@@ -348,6 +351,14 @@ impl RoomStore {
 
         self.home_rooms
             .set(dms.into_iter().map(|(room, _, _)| room).collect());
+    }
+
+    /// Whether `room_id` is in the cached home list right now.
+    pub(crate) fn is_in_home_list(&self, room_id: &RoomId) -> bool {
+        self.home_rooms
+            .get()
+            .iter()
+            .any(|room| room.room_id() == room_id)
     }
 
     pub fn servers(&self) -> Arc<Vec<OwnedRoomId>> {
@@ -421,6 +432,14 @@ async fn apply_parent_update(hierarchy: &Shared<SpaceHierarchy>, room: &Room) {
 }
 
 async fn fetch_parent_spaces(room: &Room, room_id: &RoomId) -> HashMap<OwnedRoomId, ChildOrder> {
+    // Invites only carry stripped state, which doesn't include
+    // `m.space.parent`, so `parent_spaces()` would come back empty. Fall back
+    // to the other direction: any joined space that lists this room via
+    // `m.space.child`.
+    if room.state() == RoomState::Invited {
+        return fetch_parent_spaces_from_joined(room, room_id).await;
+    }
+
     let stream = match room.parent_spaces().await {
         Ok(stream) => stream,
         Err(e) => {
@@ -459,16 +478,57 @@ async fn fetch_parent_spaces(room: &Room, room_id: &RoomId) -> HashMap<OwnedRoom
         }
         .and_then(|v| v.as_original().cloned());
 
-        let child_order = ChildOrder {
-            order: original_event
-                .as_ref()
-                .and_then(|v| v.content.order.clone())
-                .map(|o| o.to_string()),
-            origin_server_ts: original_event.map(|v| v.origin_server_ts),
-        };
-
-        parents.insert(parent_room.room_id().to_owned(), child_order);
+        parents.insert(parent_room.room_id().to_owned(), child_order(original_event));
     }
 
     parents
+}
+
+/// Finds parents by scanning every joined space for an `m.space.child` event
+/// keyed by `room_id`. Used for rooms whose own state we can't read yet.
+async fn fetch_parent_spaces_from_joined(
+    room: &Room,
+    room_id: &RoomId,
+) -> HashMap<OwnedRoomId, ChildOrder> {
+    let spaces = room.client().joined_space_rooms();
+
+    let results = join_all(spaces.iter().map(|space| async move {
+        let event = match space
+            .get_state_event_static_for_key::<SpaceChildEventContent, _>(room_id)
+            .await
+        {
+            Ok(Some(raw)) => match raw.deserialize() {
+                Ok(ev) => ev.as_sync().and_then(|v| v.as_original().cloned()),
+                Err(e) => {
+                    tracing::error!("Failed to deserialize child event: {e}");
+                    None
+                }
+            },
+            Ok(None) => None,
+            Err(e) => {
+                tracing::error!("Failed to get child event for {room_id}: {e}");
+                None
+            }
+        }?;
+
+        // An `m.space.child` with no `via` means the child was removed.
+        if event.content.via.is_empty() {
+            return None;
+        }
+
+        Some((space.room_id().to_owned(), child_order(Some(event))))
+    }))
+    .await;
+
+    results.into_iter().flatten().collect()
+}
+
+fn child_order(event: Option<OriginalSyncSpaceChildEvent>) -> ChildOrder {
+    ChildOrder {
+        order: event
+            .as_ref()
+            .and_then(|v| v.content.order.clone())
+            .map(|o| o.to_string()),
+        origin_server_ts: event.map(|v| v.origin_server_ts),
+    }
 }

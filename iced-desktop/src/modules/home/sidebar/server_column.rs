@@ -248,8 +248,10 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                         theme.solid_bg,
                         theme.accent,
                     ))
-                } else if is_invite {
-                    badge = badge.br(CornerContent::icon(
+                }
+
+                if is_invite {
+                    badge = badge.bl(CornerContent::icon(
                         INVITE_ICON,
                         theme.solid_bg,
                         theme.accent,
@@ -315,10 +317,6 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
             })
             .spacing(structure.gap);
 
-        // Render the pills as their own layer behind the column, rather than
-        // baking them into each item's row, so that every draggable item's
-        // measured bounds (what sweeten uses for the drag hitbox) stays a
-        // perfect square matching just the icon.
         let server_pills = w::column(server_targets.into_iter().map(|target| {
             Canvas::new(PillCanvas {
                 target,
@@ -387,7 +385,7 @@ fn render_server_icon(
     help_view: &HelpView<ServerColumnMessage>,
 ) -> (f32, Element<'static, ServerColumnMessage>) {
     let id = room.room_id().to_owned();
-    let children = room_store.get_all_children(&id);
+    let all_children = room_store.get_all_children(&id);
 
     let mut call_members = Vec::new();
 
@@ -396,19 +394,24 @@ fn render_server_icon(
 
     let mut has_call = false;
     let mut own_user_in_call = false;
+    let mut has_invite = false;
 
     let mut counts = NotificationCounts::default();
 
-    for child in &children {
+    for child in &all_children {
         let live = child.live();
         counts += live.notification_counts();
 
         if child.has_call() {
             let call = child.call();
 
-            has_call |= true;
+            has_call = true;
             own_user_in_call |= call.own_user_is_in_call();
             call_members.push(call.call_participants());
+        }
+
+        if child.is_invite() {
+            has_invite = true;
         }
 
         let members = child.members_ref();
@@ -496,6 +499,14 @@ fn render_server_icon(
                 theme.colors.offline.into()
             },
         })
+    }
+
+    if has_invite {
+        badge = badge.bl(CornerContent::Icon {
+            svg_content: INVITE_ICON,
+            color: theme.solid_bg.into(),
+            background: theme.accent.into(),
+        });
     }
 
     let target = pill_target(

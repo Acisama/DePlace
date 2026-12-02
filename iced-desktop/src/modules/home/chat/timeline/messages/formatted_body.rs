@@ -36,10 +36,12 @@ fn split_emoji_runs(text: &str) -> Vec<(String, bool)> {
 }
 
 pub trait FormattedBodyView {
+    #[allow(clippy::too_many_arguments)]
     fn view(
         &self,
         theme: Theme,
         structure: Structure,
+        text_size: f32,
         is_local_echo: bool,
         profile_store: &ProfileStore,
         is_edited: bool,
@@ -52,6 +54,7 @@ impl FormattedBodyView for FormattedBody {
         &self,
         theme: Theme,
         structure: Structure,
+        text_size: f32,
         is_local_echo: bool,
         profile_store: &ProfileStore,
         is_edited: bool,
@@ -61,6 +64,7 @@ impl FormattedBodyView for FormattedBody {
             &self.blocks,
             theme,
             structure,
+            text_size,
             is_local_echo,
             true,
             profile_store,
@@ -75,6 +79,7 @@ fn render_blocks(
     blocks: &[Block],
     theme: Theme,
     structure: Structure,
+    text_size: f32,
     is_local_echo: bool,
     is_first: bool,
     profile_store: &ProfileStore,
@@ -92,6 +97,7 @@ fn render_blocks(
                 block,
                 theme,
                 structure,
+                text_size,
                 is_local_echo,
                 i == 0 && is_first,
                 profile_store,
@@ -117,14 +123,13 @@ fn render_block(
     block: &Block,
     theme: Theme,
     structure: Structure,
+    text_size: f32,
     is_local_echo: bool,
     is_first: bool,
     profile_store: &ProfileStore,
     is_edited: bool,
     room_id: &RoomId,
 ) -> Element<'static, TimelineItemMessage> {
-    let text_size = structure.chat.text_size;
-
     match block {
         Block::Paragraph(content) => render_inline(
             content,
@@ -163,6 +168,7 @@ fn render_block(
             blocks,
             theme,
             structure,
+            text_size,
             is_local_echo,
             false,
             profile_store,
@@ -191,6 +197,7 @@ fn render_block(
             items,
             theme,
             structure,
+            text_size,
             is_local_echo,
             profile_store,
             room_id,
@@ -239,11 +246,11 @@ fn render_list(
     items: &[Vec<Block>],
     theme: Theme,
     structure: Structure,
+    text_size: f32,
     is_local_echo: bool,
     profile_store: &ProfileStore,
     room_id: &RoomId,
 ) -> Element<'static, TimelineItemMessage> {
-    let text_size = structure.chat.text_size;
     let start = start.unwrap_or(1);
 
     w::Column::with_children(items.iter().enumerate().map(|(i, item_blocks)| {
@@ -265,6 +272,7 @@ fn render_list(
                 item_blocks,
                 theme,
                 structure,
+                text_size,
                 is_local_echo,
                 false,
                 profile_store,

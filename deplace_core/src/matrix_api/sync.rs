@@ -522,7 +522,11 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
             // RECENCYSTAMP is presumably only set by the new sliding sync
             // which we don't use yet, so until then we have to stay with
             // our old logic
-            if state.room_store_ref().belongs_in_home_list(&room) {
+            // Also recompute if it's currently listed but no longer belongs,
+            // e.g. an accepted invite to a room inside a space.
+            if state.room_store_ref().belongs_in_home_list(&room)
+                || state.room_store_ref().is_in_home_list(&room_id)
+            {
                 state.room_store_ref().recompute_home();
             }
 

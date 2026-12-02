@@ -516,6 +516,7 @@ impl MessageContent {
                 f.view(
                     theme,
                     structure,
+                    text_size,
                     is_local_echo,
                     profile_store,
                     is_edited,
