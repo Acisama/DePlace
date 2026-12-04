@@ -1,5 +1,5 @@
 use deplace_core::{
-    AnyProfile, DePlaceRoom, IntoAny, ProfileLike,
+    AnyProfile, DePlaceRoom, IntoAny, OwnProfile, ProfileLike,
     media::ProfileAvatars,
     member::{Member, user_data::Presence},
     room::{DePlaceRoomType, call::CallMember},
@@ -150,7 +150,7 @@ pub trait MemberRenderExt {
         size: f32,
         theme: Theme,
         structure: Structure,
-        background_color: Color,
+        background_color: impl Into<Color>,
     ) -> Element<'a, T>;
 
     /// Render the name, but open the profile on click.
@@ -162,6 +162,17 @@ pub trait MemberRenderExt {
     /// Renders the banner column for the profile.
     fn render_banner_column<'a, T: CopyTextExt + Clone + OpenMediaOverlayExt + 'a>(
         &self,
+    ) -> Element<'a, T>;
+}
+
+pub trait OwnProfileRenderExt {
+    /// Renders the profile's avatar icon with the user's presence indicator.
+    fn render_icon_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
+        &self,
+        size: f32,
+        theme: Theme,
+        structure: Structure,
+        background_color: impl Into<Color>,
     ) -> Element<'a, T>;
 }
 
@@ -250,20 +261,38 @@ impl<Profile: ProfileLike> ProfileNameExt for Profile {
     }
 }
 
-impl MemberRenderExt for Member {
+impl OwnProfileRenderExt for OwnProfile {
     fn render_icon_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
         &self,
         size: f32,
         theme: Theme,
         structure: Structure,
-        background_color: Color,
+        background_color: impl Into<Color>,
     ) -> Element<'a, T> {
         render_presence_badge(
             self.render_icon(size),
             self.presence(),
             theme,
             structure,
-            background_color,
+            background_color.into(),
+        )
+    }
+}
+
+impl MemberRenderExt for Member {
+    fn render_icon_with_presence<'a, T: 'a + OpenMediaOverlayExt + Clone>(
+        &self,
+        size: f32,
+        theme: Theme,
+        structure: Structure,
+        background_color: impl Into<Color>,
+    ) -> Element<'a, T> {
+        render_presence_badge(
+            self.render_icon(size),
+            self.presence(),
+            theme,
+            structure,
+            background_color.into(),
         )
     }
 
@@ -344,7 +373,7 @@ impl MemberRenderExt for Member {
                                     icon_size,
                                     theme,
                                     structure,
-                                    theme.solid_bg.into()
+                                    theme.solid_bg
                                 )
                             ]
                         ]

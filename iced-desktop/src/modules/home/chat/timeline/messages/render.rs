@@ -1095,17 +1095,25 @@ impl SystemMessage {
                 subject.render_name_with_overlay(text_size),
             ]
             .align_y(Alignment::Center)
+            .wrap()
             .boxed();
         }
 
         let basic_text = move |text: String| {
-            w::row![
-                sender_name(),
-                w::text(" ").size(text_size),
-                w::text(text).size(text_size).color(theme.text.dim)
-            ]
-            .align_y(Alignment::Center)
-            .boxed()
+            let mut children: Vec<Element<'static, TimelineItemMessage>> =
+                vec![sender_name().boxed()];
+
+            for word in text.split(' ') {
+                children.push(w::text(" ").size(text_size).boxed());
+                children.push(
+                    w::text(word.to_string())
+                        .size(text_size)
+                        .color(theme.text.dim)
+                        .boxed(),
+                );
+            }
+
+            w::row(children).align_y(Alignment::Center).wrap().boxed()
         };
 
         match self {

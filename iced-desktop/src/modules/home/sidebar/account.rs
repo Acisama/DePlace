@@ -4,7 +4,11 @@ use macros::{iced_cache, iced_icon};
 
 use crate::{
     common::*,
-    components::{animated_rotate, help_mode::SidebarHelpKey, profile::OpenMediaOverlayExt},
+    components::{
+        animated_rotate,
+        help_mode::SidebarHelpKey,
+        profile::{OpenMediaOverlayExt, OwnProfileRenderExt},
+    },
     modules::home::overlay::OverlayMediaType,
 };
 
@@ -70,7 +74,12 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
             structure,
             w::container(
                 w::row![
-                    self.own_profile.render_icon(button_size),
+                    self.own_profile.render_icon_with_presence(
+                        button_size,
+                        theme,
+                        structure,
+                        theme.solid_bg
+                    ),
                     w::column![
                         self.own_profile.render_name(structure.font_size),
                         w::text(self.own_profile.presence().display_string())

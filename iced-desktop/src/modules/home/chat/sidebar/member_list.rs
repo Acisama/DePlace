@@ -135,9 +135,9 @@ impl IcedWidget<MemberListMessage, MemberListAction> for MemberList {
                                 let is_hovered = self.hovered_member.as_ref() == Some(&id);
 
                                 let bg_color = if is_hovered {
-                                    theme.solid_hover_bg.into()
+                                    theme.solid_hover_bg
                                 } else {
-                                    theme.solid_bg.into()
+                                    theme.solid_bg
                                 };
 
                                 let press_member = member.clone();

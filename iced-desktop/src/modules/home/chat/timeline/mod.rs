@@ -1256,7 +1256,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
             TimelineMessage::Scroll { position } => {
                 self.scroll_position = position;
                 // Relative offset zero is the bottom of a list anchored there.
-                self.at_bottom = !(position.y > 0.001);
+                self.at_bottom = !matches!(
+                    position.y.partial_cmp(&0.001),
+                    Some(std::cmp::Ordering::Greater)
+                );
                 self.pagination_retries = 0;
 
                 None
