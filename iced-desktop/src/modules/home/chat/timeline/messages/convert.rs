@@ -186,7 +186,11 @@ impl TimelineItemKind {
                         error: error.clone(),
                     },
                     TimelineItemContent::MembershipChange(c) => {
-                        system!(SystemMessage::MembershipChange(Box::new(c.clone())))
+                        let subject = get_member(c.user_id());
+                        system!(SystemMessage::MembershipChange(
+                            Box::new(c.clone()),
+                            subject
+                        ))
                     }
                     TimelineItemContent::OtherState(other) => match other.content() {
                         AnyOtherStateEventContentChange::PolicyRuleRoom(_) => {

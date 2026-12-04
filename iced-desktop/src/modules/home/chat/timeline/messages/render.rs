@@ -1027,7 +1027,7 @@ impl SystemMessage {
                 theme.text.dim,
             ),
             // TODO: Add specific join/leave icons
-            SystemMessage::MembershipChange(_) => (icons::users::FILL, theme.text.dim),
+            SystemMessage::MembershipChange(..) => (icons::users::FILL, theme.text.dim),
             SystemMessage::ProfileChange(_) => (icons::user_circle::FILL, theme.text.dim),
             SystemMessage::Custom { .. } => (icons::code::FILL, theme.colors.warning),
             SystemMessage::PolicyRuleRoom => (icons::scales::FILL, theme.text.dim),
@@ -1084,6 +1084,20 @@ impl SystemMessage {
     ) -> Element<'static, TimelineItemMessage> {
         let text_size = structure.chat.text_size;
 
+        if let SystemMessage::MembershipChange(change, subject) = self
+            && matches!(change.change(), Some(MembershipChange::Invited))
+        {
+            return w::row![
+                sender_name(),
+                w::text(" ").size(text_size),
+                w::text("invited").size(text_size).color(theme.text.dim),
+                w::text(" ").size(text_size),
+                subject.render_name_with_overlay(text_size),
+            ]
+            .align_y(Alignment::Center)
+            .boxed();
+        }
+
         let basic_text = move |text: String| {
             w::row![
                 sender_name(),
@@ -1100,7 +1114,7 @@ impl SystemMessage {
             SystemMessage::Custom { event_type } => {
                 basic_text(format!("sent an event of type {}", event_type))
             }
-            SystemMessage::MembershipChange(change) => basic_text(
+            SystemMessage::MembershipChange(change, _) => basic_text(
                 match change.change() {
                     Some(MembershipChange::None) => "had no membership change",
                     Some(MembershipChange::Banned) => "was banned",

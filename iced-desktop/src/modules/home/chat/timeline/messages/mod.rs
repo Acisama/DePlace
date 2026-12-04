@@ -1077,7 +1077,7 @@ impl SystemEvent {
         match *self.content {
             SystemMessage::CallInvite => SystemMessageType::CallInvite,
             SystemMessage::CallMember => SystemMessageType::CallMember,
-            SystemMessage::MembershipChange(_) => SystemMessageType::MembershipChange,
+            SystemMessage::MembershipChange(..) => SystemMessageType::MembershipChange,
             SystemMessage::PolicyRuleRoom => SystemMessageType::PolicyRuleRoom,
             SystemMessage::PolicyRuleServer => SystemMessageType::PolicyRuleServer,
             SystemMessage::PolicyRuleUser => SystemMessageType::PolicyRuleUser,
@@ -1121,12 +1121,15 @@ struct RtcNotification {
 
 #[derive(Debug)]
 enum SystemMessage {
-    MembershipChange(Box<RoomMembershipChange>),
+    /// The membership change, plus the member it is about
+    MembershipChange(Box<RoomMembershipChange>, Member),
     ProfileChange(Box<MemberProfileChange>),
     CallInvite,
     CallMember,
     RtcNotification(RtcNotification),
-    Custom { event_type: String },
+    Custom {
+        event_type: String,
+    },
 
     PolicyRuleRoom,
     PolicyRuleServer,
