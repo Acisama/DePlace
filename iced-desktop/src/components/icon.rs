@@ -1,5 +1,5 @@
 use iced::{
-    Color, Element, Length, Size, Widget as _,
+    Color, Element, Length, Radians, Size, Widget as _,
     advanced::{
         Widget, layout,
         svg::{self, Renderer as SvgRenderer},
@@ -7,10 +7,12 @@ use iced::{
     },
 };
 
+#[derive(Clone)]
 pub struct PhosphorIcon {
     handle: svg::Handle,
     size: Length,
     color: Option<Color>, // explicit override; None = inherit
+    rotation: Radians,
 }
 
 impl PhosphorIcon {
@@ -19,11 +21,17 @@ impl PhosphorIcon {
             handle: svg::Handle::from_memory(svg_content.as_bytes()),
             size: size.into(),
             color: None,
+            rotation: Radians(0.0),
         }
     }
 
     pub fn color(mut self, color: impl Into<Color>) -> Self {
         self.color = Some(color.into());
+        self
+    }
+
+    pub fn rotation(mut self, rotation: impl Into<Radians>) -> Self {
+        self.rotation = rotation.into();
         self
     }
 }
@@ -56,10 +64,17 @@ impl<Message, Theme, R: SvgRenderer> Widget<Message, Theme, R> for PhosphorIcon 
     ) {
         renderer.draw_svg(
             iced::advanced::svg::Svg::new(self.handle.clone())
-                .color(self.color.unwrap_or(style.text_color)),
+                .color(self.color.unwrap_or(style.text_color))
+                .rotation(self.rotation),
             layout.bounds(),
             *viewport,
         );
+    }
+}
+
+impl super::animated_rotate::Rotatable for PhosphorIcon {
+    fn with_rotation(self, radians: Radians) -> Self {
+        self.rotation(radians)
     }
 }
 

@@ -4,7 +4,7 @@ use macros::{iced_cache, iced_icon};
 
 use crate::{
     common::*,
-    components::{help_mode::SidebarHelpKey, profile::OpenMediaOverlayExt},
+    components::{animated_rotate, help_mode::SidebarHelpKey, profile::OpenMediaOverlayExt},
     modules::home::overlay::OverlayMediaType,
 };
 
@@ -73,16 +73,16 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                     self.own_profile.render_icon(button_size),
                     w::column![
                         self.own_profile.render_name(structure.font_size),
-                        // w::text(presence.display_string())
-                        //     .color(theme.text.dim)
-                        //     .size(structure.small_font_size)
+                        w::text(self.own_profile.presence().display_string())
+                            .color(theme.text.dim)
+                            .size(structure.small_font_size)
                     ]
                     .spacing(structure.small_gap / 4.0),
                     Space::new().width(Fill),
                     help_view.call(
                         HelpKey::Sidebar(SidebarHelpKey::SettingsButton),
                         "Settings button, press to open settings",
-                        animated_button(iced_icon!(gear, regular, button_size))
+                        animated_button(animated_rotate(iced_icon!(gear, regular, button_size)))
                             .style(move |hovered| ButtonStyle {
                                 background: None,
                                 text_color: if hovered {
@@ -95,7 +95,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             })
                             .padding(0.0)
                             .on_press(AccountMessage::OpenSettings)
-                    ),
+                    )
                 ]
                 .align_y(Alignment::Center)
                 .spacing(structure.small_gap),

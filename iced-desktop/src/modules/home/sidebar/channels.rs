@@ -13,7 +13,7 @@ use crate::{
     MONO_FONT,
     common::*,
     components::{
-        PushElement,
+        PushElement, animated_rotate,
         help_mode::SidebarHelpKey,
         link::link,
         profile::{
@@ -302,14 +302,12 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                         HelpKey::Sidebar(SidebarHelpKey::QuickselectButton),
                                         "Quickselect button, press to open quickselect",
                                         themed_tooltip_text(
-                                            animated_button(iced_icon!(
+                                            animated_button(animated_rotate(iced_icon!(
                                                 compass,
                                                 fill,
                                                 structure.header.height - structure.small_gap * 3.0
-                                            ))
+                                            )))
                                             .style(move |hovered| ButtonStyle {
-                                                background: hovered
-                                                    .then_some(theme.solid_hover_bg.into()),
                                                 text_color: if hovered {
                                                     theme.text.normal.into()
                                                 } else {

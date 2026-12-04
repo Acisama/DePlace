@@ -260,4 +260,8 @@ impl OwnProfile {
     pub fn polyicon(&self) -> PolyIcon {
         self.user_data.read().custom_data.polyicon
     }
+
+    pub fn presence(&self) -> Presence {
+        self.user_data.read().presence
+    }
 }

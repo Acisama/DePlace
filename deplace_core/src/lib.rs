@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use colors::DePlaceColor;
 use media::ProfileAvatars;
+use member::user_data::Presence;
 use polyicon::PolyIcon;
 use room::call::CallMember;
 use ruma::{OwnedRoomId, OwnedUserId, UInt, uint};

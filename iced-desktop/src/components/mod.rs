@@ -26,6 +26,7 @@ use matrix_sdk::ruma::serde::Base64;
 pub mod animated_background;
 pub mod animated_button;
 pub mod animated_number;
+pub mod animated_rotate;
 pub mod animation_clock;
 pub mod bounds_button;
 pub mod call_grid;
@@ -57,6 +58,7 @@ pub mod video_controls;
 pub mod volume_bar;
 
 pub use animated_number::animated_number;
+pub use animated_rotate::animated_rotate;
 pub use call_grid::call_grid;
 pub use collapsible::{Axis as CollapseAxis, collapsible};
 pub use copy_button::copy_button;
