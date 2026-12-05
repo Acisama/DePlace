@@ -20,6 +20,7 @@ use timeline::messages::{TimelineItem, ToTimelineItem};
 use timeline::{ChatTimeline, TimelineAction};
 
 use crate::common::*;
+use crate::components::CopyTextExt;
 use crate::components::help_mode::ChatHelpKey;
 use crate::components::profile::OpenMediaOverlayExt;
 use crate::components::volume_bar::Direction;
@@ -61,11 +62,15 @@ pub enum ChatMessage {
     JoinCall,
     LeaveCall,
     OpenMediaOverlay(OverlayMediaType),
+    CopyText(String),
+    AcceptInvite,
+    DeclineInvite,
 }
 
 impl std::fmt::Debug for ChatMessage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ChatMessage::CopyText(text) => f.debug_struct("CopyText").field("text", text).finish(),
             ChatMessage::None => f.debug_struct("None").finish(),
             ChatMessage::Header(msg) => f.debug_struct("Header").field("msg", msg).finish(),
             ChatMessage::Timeline(msg) => f.debug_struct("Timeline").field("msg", msg).finish(),
@@ -86,6 +91,8 @@ impl std::fmt::Debug for ChatMessage {
                 .debug_struct("OpenMediaOverlay")
                 .field("msg", msg)
                 .finish(),
+            ChatMessage::AcceptInvite => f.debug_struct("AcceptInvite").finish(),
+            ChatMessage::DeclineInvite => f.debug_struct("DeclineInvite").finish(),
         }
     }
 }
@@ -99,6 +106,12 @@ impl HelpOverMessage for ChatMessage {
 impl OpenMediaOverlayExt for ChatMessage {
     fn open_media_overlay(media: OverlayMediaType) -> Self {
         ChatMessage::OpenMediaOverlay(media)
+    }
+}
+
+impl CopyTextExt for ChatMessage {
+    fn copy_text(text: String) -> Self {
+        ChatMessage::CopyText(text)
     }
 }
 
@@ -125,6 +138,7 @@ pub enum ChatAction {
 #[iced_cache(Clone)]
 pub struct Chat {
     pub room: DePlaceRoom,
+    state: AppState,
     own_device: Arc<UserDevice>,
 
     name_decoration: Receiver<NameDecoration>,
@@ -144,7 +158,7 @@ pub struct Chat {
 
 impl ExtraHash for Chat {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.room.hash_selective(state, false, false, false, true);
+        self.room.hash_selective(state, true, false, false, true);
         self.name_decoration.borrow().hash(state);
     }
 }
@@ -316,6 +330,7 @@ impl Chat {
                 timeline: ChatTimeline::new(state, &room, initial_pinned_event_ids),
                 input: ChatInput::new(state, &room),
                 sidebar: Sidebar::new(&room),
+                state: state.clone(),
                 own_device: state.own_device(),
 
                 name_decoration: state.settings().watch_name_decoration(),
@@ -398,6 +413,11 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
     fn update(&mut self, msg: ChatMessage) -> Option<ChatAction> {
         match msg {
             ChatMessage::JoinCall => Some(ChatAction::JoinCall),
+            ChatMessage::CopyText(text) => Some(ChatAction::Run(
+                iced::clipboard::write(text)
+                    .map_err(|e| tracing::error!("Failed to copy to clipboard: {e:?}"))
+                    .discard(),
+            )),
             ChatMessage::LeaveCall => Some(ChatAction::LeaveCall),
             ChatMessage::None => None,
             ChatMessage::HelpHover(help) => Some(ChatAction::HelpHover(help)),
@@ -444,9 +464,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 HeaderAction::OpenMediaOverlay(media) => Some(ChatAction::OpenMediaOverlay(media)),
             },
             ChatMessage::Sidebar(msg) => match self.sidebar.update(msg)? {
-                SidebarAction::Perform(task) => {
-                    Some(ChatAction::Perform(task.map(ChatMessage::Sidebar)))
-                }
+                SidebarAction::Run(task) => Some(ChatAction::Run(task)),
                 SidebarAction::OpenMediaOverlay(media) => Some(ChatAction::OpenMediaOverlay(media)),
                 SidebarAction::ShowProfile { member, bounds } => {
                     Some(ChatAction::ShowProfile { member, bounds })
@@ -470,6 +488,41 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             },
             ChatMessage::KeyboardEvent(event) => {
                 self.handle_timeline_message(TimelineMessage::KeyboardEvent(event))
+            }
+            ChatMessage::AcceptInvite => {
+                let room = self.room.room.clone();
+                tracing::trace!("Accepting invite for room: {}", room.room_id());
+
+                Some(ChatAction::Run(Task::future(async move {
+                    if let Err(e) = room.join().await {
+                        tracing::error!("Failed to accept invite: {:?}", e);
+                    }
+                })))
+            }
+            ChatMessage::DeclineInvite => {
+                let state = self.state.clone();
+                let room_id = self.room.room_id().to_owned();
+                let sdk_room = self.room.room.clone();
+                tracing::trace!("Declining invite for room: {}", room_id);
+
+                Some(ChatAction::Run(Task::future(async move {
+                    if let Err(e) = sdk_room.leave().await {
+                        tracing::error!("Failed to decline invite: {:?}", e);
+                        return;
+                    }
+
+                    let previous_room = state
+                        .breadcrumbs()
+                        .recent_rooms()
+                        .iter()
+                        .skip_while(|id| *id != &room_id)
+                        .nth(1)
+                        .and_then(|id| state.room_store().get_room(id));
+
+                    state
+                        .set_active_server(state.set_active_room(previous_room).await, false)
+                        .await;
+                })))
             }
         }
     }
@@ -598,7 +651,11 @@ fn spawn_missing_reply_fetch(
     let Some(event) = item.as_event() else {
         return;
     };
-    let Some(reply) = event.content().as_msglike().and_then(|m| m.in_reply_to.as_ref()) else {
+    let Some(reply) = event
+        .content()
+        .as_msglike()
+        .and_then(|m| m.in_reply_to.as_ref())
+    else {
         return;
     };
     if !reply.event.is_unavailable() {

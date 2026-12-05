@@ -33,7 +33,7 @@ pub enum SidebarMessage {
 }
 
 pub enum SidebarAction {
-    Perform(Task<SidebarMessage>),
+    Run(Task<()>),
     ShowProfile { member: Member, bounds: Rectangle },
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
@@ -189,9 +189,7 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
             },
             SidebarMessage::DmProfileCard(message) => {
                 match self.dm_profile_card.update(message)? {
-                    ProfileCardAction::Perform(task) => Some(SidebarAction::Perform(
-                        task.map(SidebarMessage::DmProfileCard),
-                    )),
+                    ProfileCardAction::Run(task) => Some(SidebarAction::Run(task)),
                     ProfileCardAction::OpenMediaOverlay(media) => {
                         Some(SidebarAction::OpenMediaOverlay(media))
                     }

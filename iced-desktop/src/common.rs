@@ -38,7 +38,7 @@ use iced::advanced::Widget;
 use iced::widget::text_editor;
 pub use iced::{
     Border, Color, Element, Font,
-    Length::Fill,
+    Length::{Fill, Shrink},
     Padding, Point, Rectangle, Renderer, Shadow, Size, Subscription, Task, Theme as IcedTheme,
     Widget as _, border,
     font::Weight,

@@ -13,6 +13,7 @@ use crate::member::ProfileStore;
 use crate::member::synth::SignatureEvent;
 use crate::member::user_data::handle_presence_update;
 use crate::room::call::{CallMember, CallMembers};
+use crate::room::info::OwnRoomState;
 use crate::room::notifications::NotificationCounts;
 use crate::state::UserDevice;
 use crate::{
@@ -507,7 +508,15 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
             let avatar_url_changed =
                 dp_room.info.data.load().avatar_url.as_ref() != avatar_url.as_ref();
 
-            if displayname_changed || avatar_url_changed {
+            // Only overwritten on an actual state transition (Invited ->
+            // Joined/Left etc), never while staying Invited, so a
+            // concurrently resolved inviter (see `set_inviter`) isn't
+            // clobbered back to `None`.
+            let new_room_state = OwnRoomState::from(&room);
+            let room_state_changed = std::mem::discriminant(&dp_room.info.data.load().room_state)
+                != std::mem::discriminant(&new_room_state);
+
+            if displayname_changed || avatar_url_changed || room_state_changed {
                 dp_room.update_info(|info| {
                     if displayname_changed {
                         info.display_name = display_name.clone();
@@ -515,6 +524,9 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
                     }
                     if avatar_url_changed {
                         info.update_avatar(avatar_url.clone(), state.image_cache());
+                    }
+                    if room_state_changed {
+                        info.room_state = new_room_state.clone();
                     }
                 });
             }

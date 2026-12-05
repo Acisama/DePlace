@@ -8,7 +8,6 @@ use macros::iced_cache;
 #[derive(Debug, Clone)]
 pub enum ProfileCardMessage {
     CopyUserId(String),
-    UserIdCopied,
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -25,7 +24,7 @@ impl CopyTextExt for ProfileCardMessage {
 }
 
 pub enum ProfileCardAction {
-    Perform(Task<ProfileCardMessage>),
+    Run(Task<()>),
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -57,11 +56,10 @@ impl ProfileCard {
 impl IcedWidget<ProfileCardMessage, ProfileCardAction> for ProfileCard {
     fn update(&mut self, message: ProfileCardMessage) -> Option<ProfileCardAction> {
         match message {
-            ProfileCardMessage::UserIdCopied => None,
-            ProfileCardMessage::CopyUserId(user_id) => Some(ProfileCardAction::Perform(
+            ProfileCardMessage::CopyUserId(user_id) => Some(ProfileCardAction::Run(
                 iced::clipboard::write(user_id.to_string())
                     .map_err(|_| tracing::error!("Failed to copy to clipboard"))
-                    .map(|_| ProfileCardMessage::UserIdCopied),
+                    .discard(),
             )),
             ProfileCardMessage::OpenMediaOverlay(media_type) => {
                 Some(ProfileCardAction::OpenMediaOverlay(media_type))

@@ -29,7 +29,7 @@ pub mod timelines;
 use info::{OwnRoomState, RoomInfo};
 use timelines::RoomTimelines;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DePlaceRoomType {
     Direct,
     Space,
@@ -138,6 +138,7 @@ impl DePlaceRoom {
         call: bool,
     ) {
         self.room_id.hash(state);
+        self.room_type.read().hash(state);
 
         if members {
             self.members.hash(state);
@@ -150,9 +151,6 @@ impl DePlaceRoom {
         }
         if call {
             self.call.members.read().hash(state);
-            // The join progress never touches the members while the join
-            // is on its way through the early steps, but progress
-            // widgets render it, so it must invalidate their caches
             self.call.join_progress.get().hash(state);
             self.call
                 .active
