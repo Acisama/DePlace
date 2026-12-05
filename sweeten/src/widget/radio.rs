@@ -21,6 +21,8 @@ pub mod group;
 pub mod single;
 mod style;
 
+use std::sync::Arc;
+
 pub use content::Content;
 pub use group::Group;
 pub use single::Single;
@@ -40,7 +42,7 @@ use crate::core::text;
 /// [`single`].
 pub fn radio<'a, V, T, Message, Theme, Renderer>(
     selected: Option<V>,
-    options: impl IntoIterator<Item = V>,
+    options: Arc<Vec<V>>,
     view: impl Fn(&V) -> T,
 ) -> Group<'a, V, Message, Theme, Renderer>
 where

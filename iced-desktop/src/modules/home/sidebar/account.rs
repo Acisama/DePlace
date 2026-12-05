@@ -1,9 +1,10 @@
 use deplace_core::{
     OwnProfile,
-    audio::{AudioThread, SharedAudioDevices},
+    audio::{AudioDeviceDescription, AudioThread},
 };
 use iced::{Alignment, border::Radius, widget::popover};
 use macros::iced_cache;
+use sweeten::widget::radio;
 
 use crate::{
     common::*,
@@ -26,6 +27,7 @@ pub enum AccountMessage {
     ToggleOutputPopup,
     InputDevicesOpen(bool),
     OutputDevicesOpen(bool),
+    InputDeviceSelected(String),
 }
 
 impl HelpOverMessage for AccountMessage {
@@ -66,6 +68,12 @@ pub struct AccountView {
     #[hash]
     output_devices_open: bool,
 
+    #[hash]
+    selected_input_device: Option<String>,
+
+    #[hash]
+    selected_output_device: Option<String>,
+
     audio_thread: Option<AudioThread>,
 }
 
@@ -94,6 +102,9 @@ impl AccountView {
 
             input_devices_open: false,
             output_devices_open: false,
+
+            selected_input_device: None,
+            selected_output_device: None,
 
             audio_thread: state.audio(),
         }
@@ -130,6 +141,10 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                 self.output_devices_open = open;
                 None
             }
+            AccountMessage::InputDeviceSelected(name) => {
+                self.selected_input_device = Some(name);
+                None
+            }
         }
     }
 
@@ -143,8 +158,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
         let button_size = structure.header.button_size - structure.small_gap / 2.0;
 
         let audio_buttons = self.audio_thread.clone().map(|thread| {
-            let input_devices = thread.input_devices();
-            let output_devices = thread.output_devices();
+            let input_devices = thread.input_devices().get();
+            let output_devices = thread.output_devices().get();
 
             w::row![
                 help_view
@@ -159,6 +174,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             self.input_popup_open,
                             self.input_devices_open,
                             input_devices,
+                            self.selected_input_device.clone(),
                             theme,
                             structure
                         )
@@ -176,6 +192,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             self.output_popup_open,
                             self.output_devices_open,
                             output_devices,
+                            self.selected_output_device.clone(),
                             theme,
                             structure
                         ),
@@ -258,7 +275,8 @@ fn render_audio_buttons(
     is_hovered: bool,
     is_popup_open: bool,
     is_devices_open: bool,
-    devices: SharedAudioDevices,
+    devices: Arc<Vec<AudioDeviceDescription>>,
+    selected_device: Option<String>,
     theme: Theme,
     structure: Structure,
 ) -> impl DePlaceWidget<AccountMessage> {
@@ -290,16 +308,112 @@ fn render_audio_buttons(
     };
 
     let popup = is_popup_open.then(move || {
-        w::column![floating_tile(
-            theme,
-            structure,
-            w::column![popover(
-                animated_button(w::text("Input device")),
-                Some(w::text("test"))
-            )]
-            .padding(structure.small_gap)
-            .spacing(structure.small_gap)
-        )]
+        w::mouse_area(
+            w::container(
+                w::column![
+                    popover(
+                        animated_button(w::text(if is_input {
+                            "Input device"
+                        } else {
+                            "Output device"
+                        }))
+                        .on_enter(if is_input {
+                            AccountMessage::InputDevicesOpen(true)
+                        } else {
+                            AccountMessage::OutputDevicesOpen(true)
+                        })
+                        .always_hoverable(true)
+                        .padding(structure.small_gap)
+                        .style(move |hovered| ButtonStyle {
+                            background: hovered.then_some(theme.solid_hover_bg.into()),
+                            text_color: if hovered {
+                                theme.text.normal.into()
+                            } else {
+                                theme.text.dim.into()
+                            },
+                            border: Border {
+                                color: Color::TRANSPARENT,
+                                width: 0.0,
+                                radius: structure.semi_small_border_radius().into()
+                            },
+                            ..Default::default()
+                        }),
+                        is_devices_open.then(|| {
+                            w::mouse_area(w::row![
+                                Space::new().width(structure.small_gap),
+                                w::container({
+                                    radio(
+                                        selected_device
+                                            .and_then(|name| {
+                                                devices.iter().find(|d| d.name == name)
+                                            })
+                                            .cloned(),
+                                        devices,
+                                        move |d| d.name.clone(),
+                                    )
+                                    .on_select(move |d| {
+                                        AccountMessage::InputDeviceSelected(d.name.clone())
+                                    })
+                                    .style(move |_, status| {
+                                        let hovered = matches!(
+                                            status,
+                                            sweeten::radio::Status::Hovered { .. }
+                                        );
+                                        let selected = matches!(
+                                            status,
+                                            sweeten::radio::Status::Active { is_selected: true }
+                                                | sweeten::radio::Status::Hovered {
+                                                    is_selected: true
+                                                }
+                                        );
+                                        sweeten::radio::Style {
+                                            background: if selected {
+                                                theme.accent.into()
+                                            } else if hovered {
+                                                theme.solid_hover_bg.into()
+                                            } else {
+                                                theme.solid_bg.into()
+                                            },
+                                            border_color: Color::TRANSPARENT,
+                                            border_width: 0.0,
+                                            dot_color: theme.colors.error.into(),
+                                            text_color: Some(theme.text.normal.into()),
+                                        }
+                                    })
+                                    .gap(structure.small_gap)
+                                })
+                                .padding(structure.small_gap)
+                                .colored_rounded_with_border(
+                                    theme.solid_bg,
+                                    structure.inner_border_radius,
+                                    structure.border_thickness,
+                                    theme.border,
+                                )
+                            ])
+                            .on_enter(if is_input {
+                                AccountMessage::InputDevicesOpen(true)
+                            } else {
+                                AccountMessage::OutputDevicesOpen(true)
+                            })
+                            .on_exit(if is_input {
+                                AccountMessage::InputDevicesOpen(false)
+                            } else {
+                                AccountMessage::OutputDevicesOpen(false)
+                            })
+                        })
+                    )
+                    .position(popover::Position::Right)
+                ]
+                .padding(structure.small_gap)
+                .spacing(structure.small_gap),
+            )
+            .colored_rounded_with_border(
+                theme.solid_bg,
+                structure.inner_border_radius,
+                structure.border_thickness,
+                theme.border,
+            ),
+        )
     });
 
     w::mouse_area(
@@ -340,7 +454,12 @@ fn render_audio_buttons(
             .spacing(structure.divider_width),
             popup,
         )
-        .position(popover::Position::Top),
+        .position(popover::Position::Top)
+        .on_close(if is_input {
+            AccountMessage::ToggleInputPopup
+        } else {
+            AccountMessage::ToggleOutputPopup
+        }),
     )
     .on_enter(if is_input {
         AccountMessage::InputHovered(true)

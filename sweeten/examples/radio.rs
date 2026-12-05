@@ -17,6 +17,8 @@ use iced::{
     Center, Element, Fill, Subscription, Theme, keyboard, keyboard::key,
 };
 
+use std::sync::Arc;
+
 use sweeten::widget::operation::{focus_next, focus_previous};
 use sweeten::widget::{button, checkbox, column, radio, row};
 
@@ -99,7 +101,10 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let choices = radio(self.selection, Choice::ALL, |c| c.label())
+        let choices =
+            radio(self.selection, Arc::new(Choice::ALL.to_vec()), |c| {
+                c.label()
+            })
             .on_select(Message::Selected)
             .on_focus(Message::Focused)
             .on_blur(Message::Blurred)

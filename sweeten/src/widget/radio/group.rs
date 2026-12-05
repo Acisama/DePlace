@@ -49,6 +49,8 @@
 //!         .into()
 //! }
 //! ```
+use std::sync::Arc;
+
 use iced_core::text::paragraph;
 use iced_core::widget::Meta;
 
@@ -106,7 +108,7 @@ pub struct Group<
     Renderer: text::Renderer,
 {
     selected: Option<V>,
-    options: Vec<V>,
+    options: Arc<Vec<V>>,
     content: Vec<Content<'a, Theme, Renderer>>,
     on_select: Option<SelectFn<'a, V, Message>>,
     is_disabled: Option<DisabledFn<'a, V>>,
@@ -156,13 +158,12 @@ where
     /// on init.
     pub fn new<T>(
         selected: Option<V>,
-        options: impl IntoIterator<Item = V>,
+        options: Arc<Vec<V>>,
         view: impl Fn(&V) -> T,
     ) -> Self
     where
         T: Into<Content<'a, Theme, Renderer>>,
     {
-        let options: Vec<V> = options.into_iter().collect();
         let content = options.iter().map(|value| view(value).into()).collect();
 
         Group {

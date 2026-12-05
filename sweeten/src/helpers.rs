@@ -174,6 +174,7 @@ where
 
 use std::hash::Hash;
 use std::rc::Rc;
+use std::sync::Arc;
 /// Creates a new virtualized [`List`] backed by `content`.
 ///
 /// Only items visible in the current viewport are materialized into
@@ -222,7 +223,7 @@ where
 /// [`on_select`]: Group::on_select
 pub fn radio<'a, V, T, Message, Theme, Renderer>(
     selected: Option<V>,
-    options: impl IntoIterator<Item = V>,
+    options: Arc<Vec<V>>,
     view: impl Fn(&V) -> T,
 ) -> Group<'a, V, Message, Theme, Renderer>
 where

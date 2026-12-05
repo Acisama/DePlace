@@ -90,7 +90,7 @@ impl MessageContextMenu {
         if let Some(event_id) = &self.can_edit {
             buttons.push(render_context_menu_button(
                 structure,
-                theme.text.dim,
+                theme.text.normal,
                 theme.text.normal,
                 theme.solid_hover_bg,
                 EDIT_ICON,
@@ -102,7 +102,7 @@ impl MessageContextMenu {
         if let Some(event_id) = &self.can_reply {
             buttons.push(render_context_menu_button(
                 structure,
-                theme.text.dim,
+                theme.text.normal,
                 theme.text.normal,
                 theme.solid_hover_bg,
                 REPLY_ICON,
@@ -114,7 +114,7 @@ impl MessageContextMenu {
         if let Some(text) = &self.copy_text {
             buttons.push(render_context_menu_button(
                 structure,
-                theme.text.dim,
+                theme.text.normal,
                 theme.text.normal,
                 theme.solid_hover_bg,
                 COPY_ICON,
@@ -126,7 +126,7 @@ impl MessageContextMenu {
         if let Some(source) = &self.source {
             buttons.push(render_context_menu_button(
                 structure,
-                theme.text.dim,
+                theme.text.normal,
                 theme.text.normal,
                 theme.solid_hover_bg,
                 SOURCE_ICON,

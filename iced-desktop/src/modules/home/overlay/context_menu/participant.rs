@@ -140,11 +140,7 @@ impl ParticipantContextMenu {
                 w::container(
                     w::column![
                         w::text(format!("Volume: {}%", percent as u32))
-                            .color(if self.volume_hovered {
-                                theme.text.normal
-                            } else {
-                                theme.text.dim
-                            })
+                            .color(theme.text.normal)
                             .size(structure.font_size),
                         w::mouse_area(
                             w::slider(0.0..=400.0, percent, move |value| {
@@ -193,11 +189,7 @@ impl ParticipantContextMenu {
                     w::row![
                         w::text("Mute")
                             .size(structure.font_size)
-                            .color(if self.muted_hovered {
-                                theme.text.normal
-                            } else {
-                                theme.text.dim
-                            }),
+                            .color(theme.text.normal),
                         Space::new().width(Fill),
                         static_checkbox(
                             muted,

@@ -124,7 +124,7 @@ impl OutputConn {
     }
 }
 
-pub type SharedAudioDevices = Arc<Shared<Arc<Vec<DeviceDescription>>>>;
+pub type SharedAudioDevices = Arc<Shared<Vec<AudioDeviceDescription>>>;
 
 /// Connection to the sound device.
 ///
@@ -535,9 +535,9 @@ impl Audio {
 /// [`Audio::report_devices`] so the dedup logic is testable without a real
 /// sound device.
 fn update_device_cell(
-    cell: &Shared<Arc<Vec<DeviceDescription>>>,
+    cell: &Shared<Vec<AudioDeviceDescription>>,
     reported: &mut Vec<String>,
-    fresh: Arc<Vec<DeviceDescription>>,
+    fresh: Vec<AudioDeviceDescription>,
 ) -> bool {
     let names = names_of(&fresh);
     if *reported == names {
@@ -919,13 +919,13 @@ impl AudioThread {
 /// A sound device as a settings menu sees it. The name is shown, the
 /// device is handed back when switching devices.
 #[derive(Clone)]
-pub struct DeviceDescription {
+pub struct AudioDeviceDescription {
     pub name: String,
     /// `None` means "use the system default".
     pub device: Option<cpal::Device>,
 }
 
-impl std::fmt::Debug for DeviceDescription {
+impl std::fmt::Debug for AudioDeviceDescription {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceDescription")
             .field("name", &self.name)
@@ -933,13 +933,21 @@ impl std::fmt::Debug for DeviceDescription {
     }
 }
 
-impl std::hash::Hash for DeviceDescription {
+impl PartialEq for AudioDeviceDescription {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for AudioDeviceDescription {}
+
+impl std::hash::Hash for AudioDeviceDescription {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.name.hash(state);
     }
 }
 
-impl DeviceDescription {
+impl AudioDeviceDescription {
     /// The "follow the system default" choice for a device list.
     pub fn default_choice() -> Self {
         Self {
@@ -950,12 +958,12 @@ impl DeviceDescription {
 }
 
 /// Every output device that exists right now, plus the default choice.
-pub fn output_devices() -> Arc<Vec<DeviceDescription>> {
+pub fn output_devices() -> Vec<AudioDeviceDescription> {
     devices(DeviceKind::Output)
 }
 
 /// Every input device that exists right now, plus the default choice.
-pub fn input_devices() -> Arc<Vec<DeviceDescription>> {
+pub fn input_devices() -> Vec<AudioDeviceDescription> {
     devices(DeviceKind::Input)
 }
 
@@ -977,13 +985,13 @@ pub enum DeviceKind {
 
 /// The device list of one direction, as it is right now, under the names
 /// the desktop shows.
-fn devices(kind: DeviceKind) -> Arc<Vec<DeviceDescription>> {
+fn devices(kind: DeviceKind) -> Vec<AudioDeviceDescription> {
     let output = kind == DeviceKind::Output;
-    let mut list = vec![DeviceDescription::default_choice()];
+    let mut list = vec![AudioDeviceDescription::default_choice()];
 
     // The host has to outlive the devices it hands out.
     let Ok(found) = host().devices() else {
-        return Arc::new(list);
+        return list;
     };
 
     for device in found {
@@ -1003,17 +1011,17 @@ fn devices(kind: DeviceKind) -> Arc<Vec<DeviceDescription>> {
             continue;
         }
 
-        list.push(DeviceDescription {
+        list.push(AudioDeviceDescription {
             name,
             device: Some(device),
         });
     }
 
-    Arc::new(list)
+    list
 }
 
 /// The names of a device list, which is what a change is judged by.
-fn names_of(devices: &[DeviceDescription]) -> Vec<String> {
+fn names_of(devices: &[AudioDeviceDescription]) -> Vec<String> {
     devices.iter().map(|device| device.name.clone()).collect()
 }
 
@@ -1692,23 +1700,21 @@ mod tests {
     }
 
     /// A device list as the frontend would see it, without needing hardware.
-    fn fake_devices(names: &[&str]) -> Arc<Vec<DeviceDescription>> {
-        Arc::new(
-            names
-                .iter()
-                .map(|name| DeviceDescription {
-                    name: (*name).into(),
-                    device: None,
-                })
-                .collect(),
-        )
+    fn fake_devices(names: &[&str]) -> Vec<AudioDeviceDescription> {
+        names
+            .iter()
+            .map(|name| AudioDeviceDescription {
+                name: (*name).into(),
+                device: None,
+            })
+            .collect()
     }
 
     /// The very first update always counts as a change, since there is
     /// nothing to compare it against yet.
     #[test]
     fn the_first_update_fills_the_cell_and_counts_as_a_change() {
-        let cell = Shared::new(Arc::new(Vec::new()));
+        let cell = Shared::new(Vec::new());
         let mut reported = Vec::new();
 
         let changed = update_device_cell(
@@ -1728,7 +1734,7 @@ mod tests {
     /// poll for no reason.
     #[test]
     fn an_update_only_changes_when_a_device_actually_changed() {
-        let cell = Shared::new(Arc::new(Vec::new()));
+        let cell = Shared::new(Vec::new());
         let mut reported = Vec::new();
         update_device_cell(
             &cell,
