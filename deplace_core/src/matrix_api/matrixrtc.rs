@@ -833,6 +833,8 @@ async fn finish_joining_call(
     let call_registry_loop = call_registry.clone();
     let room_call_loop = dp_room.call.clone();
     let room_manager_loop = livekit_room_manager.clone();
+    let membership_room = room.clone();
+    let membership_device = own_device.clone();
     tokio::spawn(async move {
         // One pump per remote audio track, so their audio and measured
         // volume go away again when the track does
@@ -847,6 +849,7 @@ async fn finish_joining_call(
             tokio::select! {
                 _ = cancellationtoken_clone.cancelled() => {
                     event!(Level::INFO, "Background room LiveKit event receiver stopped for room: {}", room_id_str);
+                    end_reason = CallEndReason::Left;
                     break;
                 }
 
@@ -941,6 +944,19 @@ async fn finish_joining_call(
 
         // We're out of the call: nobody's LiveKit state is known anymore
         call_loop.reset_participants();
+
+        // The connection is dead, but the manager may still hold the room so a
+        // later leave would try to close it a second time and fail
+        room_manager_loop.lock().await.remove(&room_id_str);
+
+        if end_reason == CallEndReason::Disconnected
+            && let Err(e) = withdraw_call_membership(&membership_room, &membership_device).await
+        {
+            event!(
+                Level::WARN,
+                "Could not withdraw the call membership in {room_id_str} after the connection died: {e:#}"
+            );
+        }
 
         // Signal the end of the call and retire the frontend's handle
         call_loop.change_own_connection(CallConnectionState::Ended);
@@ -1647,7 +1663,15 @@ pub async fn leave_matrixrtc_call(
     let mut data_guard = livekit_room_manager.lock().await;
     if let Some(room_data) = data_guard.remove(&room_id) {
         room_data.close_event_stream().await;
-        room_data.livekit_room.close().await?;
+        // A room whose connection already died is closed already, which
+        // fails here, but the membership still has to be withdrawn below or
+        // we stay in the call for everyone else.
+        if let Err(e) = room_data.livekit_room.close().await {
+            event!(
+                Level::WARN,
+                "Could not close the LiveKit room in {room_id}, withdrawing the membership anyway: {e}"
+            );
+        }
     } else {
         // No connected call on this device: our leftover membership is
         // still flagging us into the call, so withdraw it.
@@ -1656,6 +1680,9 @@ pub async fn leave_matrixrtc_call(
             "No connected call in {room_id} to close, withdrawing the membership anyway"
         );
     }
+
+    // Not held any longer: withdrawing goes over the network
+    drop(data_guard);
 
     withdraw_call_membership(room, own_device).await
 }
