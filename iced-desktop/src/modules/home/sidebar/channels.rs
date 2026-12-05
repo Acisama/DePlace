@@ -7,7 +7,7 @@ use deplace_core::{
     state::ActiveServer,
 };
 use iced::{Alignment, border::Radius};
-use macros::{iced_cache, iced_icon};
+use macros::iced_cache;
 
 use crate::{
     MONO_FONT,
@@ -302,11 +302,13 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                         HelpKey::Sidebar(SidebarHelpKey::QuickselectButton),
                                         "Quickselect button, press to open quickselect",
                                         themed_tooltip_text(
-                                            animated_button(animated_rotate(iced_icon!(
-                                                compass,
-                                                fill,
-                                                structure.header.height - structure.small_gap * 3.0
-                                            )))
+                                            animated_button(animated_rotate(
+                                                phosphor_icon(phosphor_svgs::icon::compass::FILL)
+                                                    .size(
+                                                        structure.header.height
+                                                            - structure.small_gap * 3.0
+                                                    )
+                                            ))
                                             .style(move |hovered| ButtonStyle {
                                                 text_color: if hovered {
                                                     theme.text.normal.into()
@@ -421,11 +423,13 @@ fn render_channel(
 
     let name_row = w::row![
         if is_space {
-            if expanded {
-                iced_icon!(caret_down, bold, icon_size).into()
+            phosphor_icon(if expanded {
+                phosphor_svgs::icon::caret_down::BOLD
             } else {
-                iced_icon!(caret_right, bold, icon_size).into()
-            }
+                phosphor_svgs::icon::caret_right::BOLD
+            })
+            .size(icon_size)
+            .into()
         } else if in_server {
             room.render_simple_icon(icon_size, theme, structure, bg)
         } else {
@@ -434,7 +438,8 @@ fn render_channel(
         w::row![
             room.render_name_decorated(structure.font_size, name_decoration, text_color),
             (room.is_dm() && has_call).then(|| {
-                phosphor_icon(SPEAKER_ICON, structure.sidebar.channel_icon_height)
+                phosphor_icon(SPEAKER_ICON)
+                    .size(structure.sidebar.channel_icon_height)
                     .color(theme.colors.success)
             }),
         ]
@@ -449,14 +454,18 @@ fn render_channel(
         }),
         room.call_connection().map(|con| {
             themed_tooltip_text(
-                phosphor_icon(con.icon(), structure.font_size).color(con.color(theme)),
+                phosphor_icon(con.icon())
+                    .size(structure.font_size)
+                    .color(con.color(theme)),
                 con.tooltip(),
                 structure,
                 theme,
             )
         }),
         is_invite.then(|| themed_tooltip_text(
-            phosphor_icon(INVITE_ICON, structure.font_size * 1.3).color(room_color),
+            phosphor_icon(INVITE_ICON)
+                .size(structure.font_size * 1.3)
+                .color(room_color),
             "This is an invite",
             structure,
             theme,
@@ -799,7 +808,8 @@ fn render_call_participant(
     if user_in_call && member.is_muted() {
         view_row.push(
             themed_tooltip_text(
-                phosphor_icon(MUTE_ICON, icon_size * 0.9)
+                phosphor_icon(MUTE_ICON)
+                    .size(icon_size * 0.9)
                     .color(theme.colors.error)
                     .boxed(),
                 "This member is muted",

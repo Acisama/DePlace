@@ -402,14 +402,12 @@ impl RoomRenderExt for DePlaceRoom {
 
         match self.room_type() {
             DePlaceRoomType::Call => {
-                let icon = phosphor_icon(
-                    if self.any_is_screensharing() {
-                        SCREENSHARING_ICON
-                    } else {
-                        SPEAKER_ICON
-                    },
-                    size,
-                );
+                let icon = phosphor_icon(if self.any_is_screensharing() {
+                    SCREENSHARING_ICON
+                } else {
+                    SPEAKER_ICON
+                })
+                .size(size);
 
                 if self.has_call() {
                     icon.color(theme.colors.success).into()
@@ -417,9 +415,9 @@ impl RoomRenderExt for DePlaceRoom {
                     icon.into()
                 }
             }
-            DePlaceRoomType::Space => phosphor_icon(SPACE_ICON, size).into(),
+            DePlaceRoomType::Space => phosphor_icon(SPACE_ICON).size(size).into(),
             DePlaceRoomType::Standard | DePlaceRoomType::Direct => {
-                phosphor_icon(DEFAULT_ROOM_ICON, size).into()
+                phosphor_icon(DEFAULT_ROOM_ICON).size(size).into()
             }
         }
     }
@@ -453,6 +451,7 @@ pub fn render_span<'a, T: 'a>(span: Span<'a>, size: f32) -> Element<'a, T> {
     w::rich_text![span]
         .size(size)
         .align_y(Alignment::Center)
+        .line_height(LineHeight::Relative(1.0))
         .boxed()
 }
 

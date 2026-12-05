@@ -249,7 +249,7 @@ fn render_section(
 
     animated_button(
         w::row![
-            phosphor_icon(icon, structure.font_size * 1.2),
+            phosphor_icon(icon).size(structure.font_size * 1.2),
             w::text(section.display_name())
         ]
         .spacing(structure.small_gap)

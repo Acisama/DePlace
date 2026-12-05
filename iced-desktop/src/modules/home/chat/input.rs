@@ -11,7 +11,7 @@ use iced::{
     widget::{Id, operation, text::LineHeight, text_editor},
 };
 use image::ImageReader;
-use macros::{iced_cache, iced_icon};
+use macros::iced_cache;
 use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk_ui::Timeline;
 use std::{
@@ -181,7 +181,7 @@ fn image_paste_task(fallback: Option<Arc<String>>) -> Task<InputMessage> {
                         id,
                         thumbnail,
                         attachment: MatrixAttachment::from_bytes(
-                            "pasted-image.png",
+                            "image.png",
                             mime::IMAGE_PNG,
                             Vec::new(),
                         ),
@@ -194,7 +194,7 @@ fn image_paste_task(fallback: Option<Arc<String>>) -> Task<InputMessage> {
             let encode = Task::future(async move {
                 match tokio::task::spawn_blocking(move || {
                     MatrixAttachment::from_rgba(
-                        "pasted-image.png",
+                        "image.png",
                         image.size.width,
                         image.size.height,
                         &image.rgba,
@@ -864,7 +864,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         key,
                         help,
                         themed_tooltip_text(
-                            animated_button(phosphor_icon(svg, line_height))
+                            animated_button(phosphor_icon(svg).size(line_height))
                                 .style(move |hovered| ButtonStyle {
                                     text_color: if hovered {
                                         theme.text.normal.into()
@@ -1232,11 +1232,10 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 content,
                 w::container(
                     w::column![
-                        iced_icon!(
-                            upload_simple,
-                            BOLD,
-                            structure.chat.text_size * 2.0,
-                            theme.accent
+                        animated_button(
+                            phosphor_icon(phosphor_svgs::icon::upload_simple::BOLD)
+                                .size(structure.chat.text_size * 2.0)
+                                .color(theme.accent)
                         ),
                         weighted_text("Drop to upload", Weight::Bold)
                             .size(structure.chat.text_size * 1.3)

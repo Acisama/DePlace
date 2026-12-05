@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::alignment::{self, Alignment};
 use iced::widget::button::{Catalog, Status, Style, StyleFn};
 use iced::{
     Background, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Vector,
@@ -29,6 +30,8 @@ where
     width: Length,
     height: Length,
     padding: Padding,
+    horizontal_alignment: alignment::Horizontal,
+    vertical_alignment: alignment::Vertical,
     duration: Duration,
     class: StyleFn<'static, iced::Theme>,
     always_hoverable: bool,
@@ -45,6 +48,8 @@ where
             width: Length::Fit,
             height: Length::Fit,
             padding: 0.0.into(),
+            horizontal_alignment: alignment::Horizontal::Left,
+            vertical_alignment: alignment::Vertical::Top,
             duration: Duration::from_millis(100),
             class: Box::new(iced::widget::button::text),
             always_hoverable: false,
@@ -79,6 +84,33 @@ where
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
         self.padding = padding.into();
         self
+    }
+
+    pub fn align_x(mut self, alignment: impl Into<alignment::Horizontal>) -> Self {
+        self.horizontal_alignment = alignment.into();
+        self
+    }
+
+    pub fn align_y(mut self, alignment: impl Into<alignment::Vertical>) -> Self {
+        self.vertical_alignment = alignment.into();
+        self
+    }
+
+    /// Sets the width of the [`AnimatedButton`] and centers its contents horizontally.
+    pub fn center_x(self, width: impl Into<Length>) -> Self {
+        self.width(width).align_x(alignment::Horizontal::Center)
+    }
+
+    /// Sets the height of the [`AnimatedButton`] and centers its contents vertically.
+    pub fn center_y(self, height: impl Into<Length>) -> Self {
+        self.height(height).align_y(alignment::Vertical::Center)
+    }
+
+    /// Sets the width and height of the [`AnimatedButton`] and centers its contents in
+    /// both the horizontal and vertical axes.
+    pub fn center(self, length: impl Into<Length>) -> Self {
+        let length = length.into();
+        self.center_x(length).center_y(length)
     }
 
     /// How long a transition between two [`Status`]es takes.
@@ -147,7 +179,7 @@ where
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
-        layout::padded(
+        layout::positioned(
             tree,
             limits,
             self.width,
@@ -157,6 +189,13 @@ where
                 self.content.layout(tree, renderer, limits);
 
                 tree.size
+            },
+            |content, container| {
+                content.align(
+                    container,
+                    Alignment::from(self.horizontal_alignment),
+                    Alignment::from(self.vertical_alignment),
+                )
             },
         );
     }
@@ -332,17 +371,22 @@ where
 
     fn mouse_interaction(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         layout: Layout,
         cursor: mouse::Cursor,
-        _viewport: &Rectangle,
-        _renderer: &Renderer,
+        viewport: &Rectangle,
+        renderer: &Renderer,
     ) -> mouse::Interaction {
-        if cursor.is_over(layout.bounds()) && self.on_press.is_some() {
-            mouse::Interaction::Pointer
-        } else {
-            mouse::Interaction::default()
+        if self.on_press.is_some() && cursor.is_over(layout.bounds()) {
+            return mouse::Interaction::Pointer;
         }
+
+        let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {
+            return mouse::Interaction::default();
+        };
+
+        self.content
+            .mouse_interaction(content_tree, content_layout, cursor, viewport, renderer)
     }
 
     fn overlay<'b>(

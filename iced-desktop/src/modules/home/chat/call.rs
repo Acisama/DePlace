@@ -221,7 +221,9 @@ fn render_call_member(
 
     if own_in_call && is_muted {
         name_row = name_row.push_element(
-            phosphor_icon(MUTE_ICON, structure.font_size * 0.9).color(theme.colors.error),
+            phosphor_icon(MUTE_ICON)
+                .size(structure.font_size * 0.9)
+                .color(theme.colors.error),
         );
     }
 

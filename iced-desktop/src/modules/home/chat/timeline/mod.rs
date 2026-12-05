@@ -1829,7 +1829,7 @@ fn render_timeline_item_buttons(
                        hover_bg: DePlaceColor,
                        color: DePlaceColor,
                        hover_color: DePlaceColor| {
-        animated_button(phosphor_icon(icon, button_size))
+        animated_button(phosphor_icon(icon).size(button_size))
             .padding(structure.small_gap / 2.0)
             .on_press(convert_message(message))
             .style(move |hovered| ButtonStyle {

@@ -124,7 +124,8 @@ fn corner_glyph<'a, T: 'a>(content: &CornerContent, diameter: f32) -> Element<'a
             .boxed(),
         CornerContent::Icon {
             svg_content, color, ..
-        } => phosphor_icon(svg_content, diameter * 0.8)
+        } => phosphor_icon(svg_content)
+            .size(diameter * 0.8)
             .color(*color)
             .into(),
     }

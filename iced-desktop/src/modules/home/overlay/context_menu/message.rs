@@ -188,7 +188,7 @@ fn render_context_menu_button(
 ) -> AnimatedButton<MessageMessage, Row<Element<'static, MessageMessage>>> {
     animated_button(
         w::row![
-            phosphor_icon(icon, structure.font_size),
+            phosphor_icon(icon).size(structure.font_size),
             w::text(label).size(structure.font_size)
         ]
         .spacing(structure.small_gap)

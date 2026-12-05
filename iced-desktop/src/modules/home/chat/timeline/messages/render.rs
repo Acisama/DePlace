@@ -18,7 +18,6 @@ use iced::{
         text_editor,
     },
 };
-use macros::iced_icon;
 use matrix_sdk::ruma::{
     events::{
         room::{guest_access::GuestAccess, history_visibility::HistoryVisibility},
@@ -564,10 +563,8 @@ impl MessageContent {
                     Some(
                         w::container(
                             w::row![
-                                phosphor_icon(
-                                    phosphor_svgs::icon::file::FILL,
-                                    structure.chat.icon_size
-                                ),
+                                phosphor_icon(phosphor_svgs::icon::file::FILL)
+                                    .size(structure.chat.icon_size),
                                 w::column![
                                     link(
                                         w::text(filename.clone()).color(theme.accent),
@@ -1002,7 +999,7 @@ impl SystemEvent {
         };
 
         w::row![
-            w::container(phosphor_icon(icon, structure.chat.text_size))
+            w::container(phosphor_icon(icon).size(structure.chat.text_size))
                 .style(move |_| ContainerStyle::default().color(icon_color))
                 .width(col_width)
                 .center_x(col_width),
@@ -1254,9 +1251,13 @@ impl SystemMessage {
 
         let icon_size = structure.chat.small_icon_size;
         let icon = if *declined_by_user && !user_joined {
-            iced_icon!(phone_x, fill, icon_size, icon_color)
+            phosphor_icon(icons::phone_x::FILL)
+                .size(icon_size)
+                .color(icon_color)
         } else {
-            iced_icon!(phone, fill, icon_size, icon_color)
+            phosphor_icon(icons::phone::FILL)
+                .size(icon_size)
+                .color(icon_color)
         };
 
         let mut row = w::row![icon, w::text(text)]
@@ -1370,7 +1371,7 @@ impl ReplyContent {
 
         if let Some(icon) = self.icon() {
             w::row![
-                phosphor_icon(icon, text_size).color(color),
+                phosphor_icon(icon).size(text_size).color(color),
                 w::text(" ").size(text_size),
                 text_view
             ]

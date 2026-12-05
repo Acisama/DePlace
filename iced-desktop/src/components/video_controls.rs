@@ -73,11 +73,9 @@ impl VideoStatus {
             .align_x(Alignment::Center)
             .boxed(),
             VideoStatus::Decrypting => w::column![
-                phosphor_icon(
-                    phosphor_svgs::icon::key::FILL,
-                    structure.large_font_size * 2.0
-                )
-                .color(theme.text.normal.to_iced().scale_alpha(opacity)),
+                phosphor_icon(phosphor_svgs::icon::key::FILL)
+                    .size(structure.large_font_size * 2.0)
+                    .color(theme.text.normal.to_iced().scale_alpha(opacity)),
                 w::text("Decrypting...".to_string())
                     .size(structure.font_size)
                     .font(MONO_FONT)
@@ -88,11 +86,9 @@ impl VideoStatus {
             .align_x(Alignment::Center)
             .boxed(),
             VideoStatus::Preparing => w::column![
-                phosphor_icon(
-                    phosphor_svgs::icon::speedometer::FILL,
-                    structure.large_font_size * 2.0
-                )
-                .color(theme.text.normal.to_iced().scale_alpha(opacity)),
+                phosphor_icon(phosphor_svgs::icon::speedometer::FILL)
+                    .size(structure.large_font_size * 2.0)
+                    .color(theme.text.normal.to_iced().scale_alpha(opacity)),
                 w::text("Preparing...".to_string())
                     .size(structure.font_size)
                     .font(MONO_FONT)
@@ -103,11 +99,9 @@ impl VideoStatus {
             .align_x(Alignment::Center)
             .boxed(),
             VideoStatus::Failed => w::column![
-                phosphor_icon(
-                    phosphor_svgs::icon::warning::FILL,
-                    structure.large_font_size * 2.0
-                )
-                .color(theme.colors.error.to_iced().scale_alpha(opacity)),
+                phosphor_icon(phosphor_svgs::icon::warning::FILL)
+                    .size(structure.large_font_size * 2.0)
+                    .color(theme.colors.error.to_iced().scale_alpha(opacity)),
                 w::text("Failed...".to_string())
                     .size(structure.font_size)
                     .font(MONO_FONT)
@@ -208,7 +202,7 @@ fn build_not_started(phase: Phase, cached: bool) -> Element<'static, Local> {
         Phase::NotStarted => w::container(
             animated_button(
                 w::row![
-                    phosphor_icon(DOWNLOAD_ICON, structure.font_size * 1.1),
+                    phosphor_icon(DOWNLOAD_ICON).size(structure.font_size * 1.1),
                     w::text("Download video").size(structure.font_size),
                 ]
                 .align_y(Alignment::Center)
@@ -281,10 +275,10 @@ fn build_bar(
 
     let content = w::column![
         w::row![
-            default_button(phosphor_icon(play_icon, icon_size).color(icon_color))
+            default_button(phosphor_icon(play_icon).size(icon_size).color(icon_color))
                 .on_press(Local::TogglePause),
             Space::new().width(Fill),
-            default_button(phosphor_icon(volume_icon, icon_size).color(icon_color))
+            default_button(phosphor_icon(volume_icon).size(icon_size).color(icon_color))
                 .on_press(Local::ToggleMute),
             w::slider(0.0..=1.0, volume, Local::SetVolume)
                 .step(0.01)
@@ -328,14 +322,12 @@ fn build_bar(
                     },
                 }),
             default_button(
-                phosphor_icon(
-                    if is_fullscreen {
-                        EXIT_FULLSCREEN_ICON
-                    } else {
-                        FULLSCREEN_ICON
-                    },
-                    icon_size
-                )
+                phosphor_icon(if is_fullscreen {
+                    EXIT_FULLSCREEN_ICON
+                } else {
+                    FULLSCREEN_ICON
+                })
+                .size(icon_size)
                 .color(icon_color)
             )
             .on_press(Local::ToggleFullscreen)
@@ -376,14 +368,18 @@ fn play_overlay(icon: &'static str, message: Local) -> Element<'static, Local> {
 
     w::container(
         default_button(
-            w::container(phosphor_icon(icon, icon_size * 2.0).color(theme.text.normal))
-                .padding(structure.gap)
-                .colored_rounded_with_border(
-                    theme.solid_bg,
-                    icon_size + structure.gap,
-                    structure.border_thickness,
-                    theme.border,
-                ),
+            w::container(
+                phosphor_icon(icon)
+                    .size(icon_size * 2.0)
+                    .color(theme.text.normal),
+            )
+            .padding(structure.gap)
+            .colored_rounded_with_border(
+                theme.solid_bg,
+                icon_size + structure.gap,
+                structure.border_thickness,
+                theme.border,
+            ),
         )
         .on_press(message),
     )

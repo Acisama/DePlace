@@ -2,7 +2,6 @@ use crate::{common::*, components::PushElement};
 use deplace_core::settings::{EnumSetPresets, EnumVariants, MatrixSettingField};
 use enumset::{EnumSet, EnumSetType};
 use iced::{Alignment, Length};
-use macros::iced_icon;
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::watch;
 
@@ -105,18 +104,14 @@ where
     })
     .menu_style(move |_| w::overlay::menu::Style {
         background: theme.solid_bg.into(),
-        // disabled_background: theme.solid_bg.into(),
         border: Border {
             color: theme.border.into(),
             width: structure.border_thickness,
             radius: structure.semi_large_border_radius().into(),
         },
         text_color: theme.text.dim.into(),
-        // disabled_text_color: theme.text.muted.into(),
         selected_text_color: theme.text.normal.into(),
         selected_background: theme.solid_hover_bg.into(),
-        // label_text_color: theme.text.normal.into(),
-        // separator_color: theme.border.into(),
         shadow: Default::default(),
     });
 
@@ -292,7 +287,7 @@ fn cloud_button<Message: 'static + Clone + ToggleCloudExt>(
     };
 
     themed_tooltip_text(
-        animated_button(phosphor_icon(icon, structure.font_size * 1.2))
+        animated_button(phosphor_icon(icon).size(structure.font_size * 1.2))
             .style(move |hovered| ButtonStyle {
                 text_color: if hovered && let Some(hover_color) = hover_color {
                     hover_color
@@ -367,11 +362,12 @@ pub fn render_subsection<Message: Clone + 'static>(
                     border: border::rounded(structure.divider_width / 2.0),
                     ..Default::default()
                 }),
-            iced_icon!(
-                expanded ? caret_down : caret_right,
-                bold,
-                structure.font_size * 1.2
-            ),
+            phosphor_icon(if expanded {
+                phosphor_svgs::icon::caret_down::BOLD
+            } else {
+                phosphor_svgs::icon::caret_right::BOLD
+            },)
+            .size(structure.font_size * 1.2),
         ]
         .align_y(Alignment::Center)
         .spacing(structure.small_gap),

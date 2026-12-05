@@ -1,5 +1,6 @@
 use iced::{
-    Background, Color, Event, Length, Padding, Rectangle, Renderer, Size, Theme, Vector,
+    Alignment, Background, Color, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
+    Vector,
     advanced::{
         Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer,
         widget::{Meta, Operation, Tree, tree},
@@ -48,11 +49,11 @@ impl<Message, Content: DePlaceWidget<Message>> BoundsButton<Message, Content> {
             on_enter: None,
             on_exit: None,
             on_press: None,
-            width: Length::Shrink,
-            height: Length::Shrink,
+            width: Length::Fit,
+            height: Length::Fit,
             always_pointer: false,
             padding: 0.0.into(),
-            class: Box::new(|_theme, _status| Style::default()),
+            class: Box::new(iced::widget::button::text),
         }
     }
 
@@ -114,15 +115,31 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
     }
     fn diff(&mut self, tree: &mut Tree) {
         tree.diff_children(std::slice::from_mut(&mut self.content));
+
+        let size = self.content.size();
+        self.width = self.width.stack(size.width);
+        self.height = self.height.stack(size.height);
     }
     fn size(&self) -> Size<Length> {
-        self.content.size()
+        Size {
+            width: self.width,
+            height: self.height,
+        }
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
-        self.content.layout(&mut tree.children[0], renderer, limits);
-
-        tree.size = tree.children[0].size;
+        layout::positioned(
+            tree,
+            limits,
+            self.width,
+            self.height,
+            self.padding,
+            |tree, limits| {
+                self.content.layout(tree, renderer, limits);
+                tree.size
+            },
+            |content, container| content.align(container, Alignment::Center, Alignment::Center),
+        );
     }
 
     fn update(
@@ -215,7 +232,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         tree: &Tree,
         renderer: &mut Renderer,
         theme: &Theme,
-        _style: &renderer::Style,
+        inherited_style: &renderer::Style,
         layout: Layout,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
@@ -239,13 +256,14 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             );
         }
 
+        // Text color is left up to whatever styled the content from the
+        // outside (e.g. `AnimatedButton`'s hover-aware color), not this
+        // widget's own hover tracking, which exists only to report bounds.
         self.content.draw(
             &tree.children[0],
             renderer,
             theme,
-            &renderer::Style {
-                text_color: style.text_color,
-            },
+            inherited_style,
             layout,
             cursor,
             viewport,

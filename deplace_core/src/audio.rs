@@ -52,9 +52,11 @@ use rodio::mixer::Mixer;
 use rodio::stream::play;
 use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
 use rtrb::{Consumer, Producer, RingBuffer};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 use tracing::{Level, event};
+
+use crate::Shared;
 
 /// The sample rate LiveKit sends and the sound device wants
 const OUTPUT_SAMPLE_RATE: u32 = 48_000;
@@ -122,6 +124,8 @@ impl OutputConn {
     }
 }
 
+pub type SharedAudioDevices = Arc<Shared<Arc<Vec<DeviceDescription>>>>;
+
 /// Connection to the sound device.
 ///
 /// Create one `Audio` when the app starts and keep it alive until the app
@@ -153,10 +157,20 @@ pub struct Audio {
     last_default_input: Option<String>,
     /// Id the next microphone gets.
     next_mic_id: u64,
-    /// Everything that asked to hear about the output devices.
-    output_watchers: DeviceWatchers,
-    /// Everything that asked to hear about the input devices.
-    input_watchers: DeviceWatchers,
+    /// The output device list as of the last poll, for anyone to read
+    /// synchronously. Always populated: [`AudioThread::start`] fetches the
+    /// first list before the thread spawns.
+    output_devices: SharedAudioDevices,
+    /// Same as `output_devices`, for input.
+    input_devices: SharedAudioDevices,
+    /// The names last stored in `output_devices`, so an unchanged list
+    /// costs a comparison and neither a store nor a ping.
+    output_reported: Vec<String>,
+    /// Same as `output_reported`, for input.
+    input_reported: Vec<String>,
+    /// Bumped whenever either device list changes, so the frontend knows
+    /// to come and read the fresh list instead of being handed it.
+    devices_changed: watch::Sender<()>,
 }
 
 /// One live frame player, as the audio thread sees it.
@@ -191,7 +205,17 @@ fn open_default_output() -> Result<MixerDeviceSink> {
 impl Audio {
     /// Does not connect yet, the output device opens on first use so the
     /// app can start with no sound device at all.
-    fn new() -> Self {
+    fn new(
+        output_devices: SharedAudioDevices,
+        input_devices: SharedAudioDevices,
+        devices_changed: watch::Sender<()>,
+    ) -> Self {
+        // Both cells already hold the first fetch, made before the thread
+        // spawned; prime the dedup trackers from it so the first idle poll
+        // doesn't mistake "the same list again" for a change.
+        let output_reported = names_of(&output_devices.get());
+        let input_reported = names_of(&input_devices.get());
+
         Self {
             output: None,
             output_device: None,
@@ -206,8 +230,11 @@ impl Audio {
             input_device: None,
             last_default_input: default_input_name(),
             next_mic_id: 0,
-            output_watchers: DeviceWatchers::default(),
-            input_watchers: DeviceWatchers::default(),
+            output_devices,
+            input_devices,
+            output_reported,
+            input_reported,
+            devices_changed,
         }
     }
 
@@ -482,34 +509,44 @@ impl Audio {
         self.frame_players.remove(&id);
     }
 
-    /// Hands out a receiver that gets the device list now and every later
-    /// change of it, so a menu can fill itself and then stay current.
-    fn subscribe_devices(&mut self, kind: DeviceKind) -> UnboundedReceiver<Vec<DeviceDescription>> {
-        let devices = devices(kind);
-        self.watchers(kind).subscribe(devices)
-    }
-
-    /// Everything that watches one direction, to report to.
-    fn watchers(&mut self, kind: DeviceKind) -> &mut DeviceWatchers {
-        match kind {
-            DeviceKind::Output => &mut self.output_watchers,
-            DeviceKind::Input => &mut self.input_watchers,
-        }
-    }
-
-    /// Tells everyone watching a device list about a new one, so plugging a
-    /// headset in shows up in the menu without asking for it. With nobody
-    /// left listening the list is not even enumerated.
+    /// Refreshes both device lists for synchronous readers, pinging
+    /// `devices_changed` only if a device actually joined or left one of
+    /// them, so a quiet system doesn't wake the frontend up every poll.
     fn report_devices(&mut self) {
-        for kind in [DeviceKind::Output, DeviceKind::Input] {
-            if self.watchers(kind).subscribers.is_empty() {
-                continue;
-            }
+        let output_changed = update_device_cell(
+            &self.output_devices,
+            &mut self.output_reported,
+            devices(DeviceKind::Output),
+        );
+        let input_changed = update_device_cell(
+            &self.input_devices,
+            &mut self.input_reported,
+            devices(DeviceKind::Input),
+        );
 
-            let devices = devices(kind);
-            self.watchers(kind).report(devices);
+        if output_changed || input_changed {
+            self.devices_changed.send_replace(());
         }
     }
+}
+
+/// Stores `fresh` into `cell` and returns whether it differs (by name) from
+/// what `reported` last held, updating `reported` either way. Pulled out of
+/// [`Audio::report_devices`] so the dedup logic is testable without a real
+/// sound device.
+fn update_device_cell(
+    cell: &Shared<Arc<Vec<DeviceDescription>>>,
+    reported: &mut Vec<String>,
+    fresh: Arc<Vec<DeviceDescription>>,
+) -> bool {
+    let names = names_of(&fresh);
+    if *reported == names {
+        return false;
+    }
+
+    *reported = names;
+    cell.set(fresh);
+    true
 }
 
 /// A sound that is playing right now. It keeps playing until the handle
@@ -561,6 +598,20 @@ pub struct AudioThread {
     /// The end of the channel the audio thread listens to. As long as
     /// this lives, the thread lives.
     cmd_tx: std::sync::mpsc::Sender<Command>,
+    /// The output device list as of the last poll. Read it synchronously
+    /// with [`Self::output_devices`] instead of asking for it.
+    output_devices: SharedAudioDevices,
+    /// Same as `output_devices`, for input.
+    input_devices: SharedAudioDevices,
+    /// Ticks whenever either device list changed, so a long-idle UI knows
+    /// to wake up and re-read them.
+    devices_changed: watch::Receiver<()>,
+}
+
+impl std::fmt::Debug for AudioThread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AudioThread")
+    }
 }
 
 /// The requests that can be sent to the little audio thread.
@@ -598,11 +649,6 @@ enum Command {
         device: Option<cpal::Device>,
         reply: oneshot::Sender<Result<()>>,
     },
-    /// Ask to be told the devices of one direction whenever they change.
-    SubscribeDevices {
-        kind: DeviceKind,
-        reply: oneshot::Sender<UnboundedReceiver<Vec<DeviceDescription>>>,
-    },
 }
 
 impl AudioThread {
@@ -616,13 +662,23 @@ impl AudioThread {
         // Cloned into every Microphone so it can announce its own death.
         let stop_tx = cmd_tx.clone();
 
+        // Enumerating devices needs no open connection, so this runs here
+        // on the caller's thread: by the time `start` returns, a reader
+        // already has a real list instead of a placeholder.
+        let output_devices = Arc::new(Shared::new(devices(DeviceKind::Output)));
+        let input_devices = Arc::new(Shared::new(devices(DeviceKind::Input)));
+        let (devices_changed_tx, devices_changed_rx) = watch::channel(());
+
+        let output_devices_bg = output_devices.clone();
+        let input_devices_bg = input_devices.clone();
+
         std::thread::Builder::new()
             .name("deplace-audio".into())
             .spawn(move || {
                 // No device is opened here: the audio thread always starts,
                 // even on a machine with no sound device at all, and opens
                 // (and reopens) the device lazily as sounds are requested.
-                let mut audio = Audio::new();
+                let mut audio = Audio::new(output_devices_bg, input_devices_bg, devices_changed_tx);
 
                 drop(init_tx.send(Ok(())));
 
@@ -663,9 +719,6 @@ impl AudioThread {
                             Command::SetInputDevice { device, reply } => {
                                 audio.set_input_device(device);
                                 drop(reply.send(Ok(())));
-                            }
-                            Command::SubscribeDevices { kind, reply } => {
-                                drop(reply.send(audio.subscribe_devices(kind)));
                             }
                         },
                         // Idle: check whether the world of sound changed.
@@ -708,7 +761,12 @@ impl AudioThread {
             .context("Could not spawn the audio thread")?;
 
         match init_rx.recv() {
-            Ok(Ok(())) => Ok(Self { cmd_tx }),
+            Ok(Ok(())) => Ok(Self {
+                cmd_tx,
+                output_devices,
+                input_devices,
+                devices_changed: devices_changed_rx,
+            }),
             Ok(Err(error)) => Err(anyhow!("Could not connect to the sound device: {error}")),
             Err(_) => Err(anyhow!("The audio thread died before it could start")),
         }
@@ -837,63 +895,25 @@ impl AudioThread {
             .context("The audio thread died mid-request")?
     }
 
-    /// A receiver that gets the devices of one direction now, and again
-    /// whenever they change
-    ///
-    /// The first message arrives immediately with the current list, and
-    /// after that it stays quiet until something actually changed. Dropping
-    /// the receiver stops the reports, and with none left the list is not
-    /// enumerated any more.
-    async fn subscribe_devices(
-        &self,
-        kind: DeviceKind,
-    ) -> Result<UnboundedReceiver<Vec<DeviceDescription>>> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-
-        self.cmd_tx
-            .send(Command::SubscribeDevices {
-                kind,
-                reply: reply_tx,
-            })
-            .context("The audio thread is gone")?;
-
-        reply_rx.await.context("The audio thread died mid-request")
+    /// The cell holding the output device list, read synchronously with no
+    /// request to the audio thread. Cheap to clone and keep around; reading
+    /// it later always sees the latest list.
+    pub fn output_devices(&self) -> SharedAudioDevices {
+        self.output_devices.clone()
     }
-}
 
-/// A task that turns the device list into frontend messages, one message
-/// per list the audio thread sends.
-#[cfg(feature = "iced_desktop")]
-pub fn device_list_task<M, F>(
-    audio: AudioThread,
-    kind: DeviceKind,
-    into_message: F,
-) -> iced::Task<M>
-where
-    M: Send + 'static,
-    F: FnMut(Vec<DeviceDescription>) -> M + Send + 'static,
-{
-    iced::Task::stream(iced::stream::channel(
-        16,
-        move |mut output: iced::futures::channel::mpsc::Sender<M>| async move {
-            use iced::futures::SinkExt;
+    /// Same as [`Self::output_devices`], for input.
+    pub fn input_devices(&self) -> SharedAudioDevices {
+        self.input_devices.clone()
+    }
 
-            let mut lists = match audio.subscribe_devices(kind).await {
-                Ok(lists) => lists,
-                Err(error) => {
-                    event!(Level::WARN, "Could not watch the sound devices: {error:#}");
-                    return;
-                }
-            };
-
-            let mut into_message = into_message;
-            while let Some(devices) = lists.recv().await {
-                if output.send(into_message(devices)).await.is_err() {
-                    break;
-                }
-            }
-        },
-    ))
+    /// Ticks whenever [`Self::output_devices`] or [`Self::input_devices`]
+    /// changed, so a UI that is otherwise idle knows to wake up and go read
+    /// them again. Carries no payload; the point is to be cheap to ignore
+    /// almost always and cheap to subscribe to more than once.
+    pub fn devices_changed(&self) -> watch::Receiver<()> {
+        self.devices_changed.clone()
+    }
 }
 
 /// A sound device as a settings menu sees it. The name is shown, the
@@ -913,6 +933,12 @@ impl std::fmt::Debug for DeviceDescription {
     }
 }
 
+impl std::hash::Hash for DeviceDescription {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.name.hash(state);
+    }
+}
+
 impl DeviceDescription {
     /// The "follow the system default" choice for a device list.
     pub fn default_choice() -> Self {
@@ -924,12 +950,12 @@ impl DeviceDescription {
 }
 
 /// Every output device that exists right now, plus the default choice.
-pub fn output_devices() -> Vec<DeviceDescription> {
+pub fn output_devices() -> Arc<Vec<DeviceDescription>> {
     devices(DeviceKind::Output)
 }
 
 /// Every input device that exists right now, plus the default choice.
-pub fn input_devices() -> Vec<DeviceDescription> {
+pub fn input_devices() -> Arc<Vec<DeviceDescription>> {
     devices(DeviceKind::Input)
 }
 
@@ -951,13 +977,13 @@ pub enum DeviceKind {
 
 /// The device list of one direction, as it is right now, under the names
 /// the desktop shows.
-fn devices(kind: DeviceKind) -> Vec<DeviceDescription> {
+fn devices(kind: DeviceKind) -> Arc<Vec<DeviceDescription>> {
     let output = kind == DeviceKind::Output;
     let mut list = vec![DeviceDescription::default_choice()];
 
     // The host has to outlive the devices it hands out.
     let Ok(found) = host().devices() else {
-        return list;
+        return Arc::new(list);
     };
 
     for device in found {
@@ -983,56 +1009,7 @@ fn devices(kind: DeviceKind) -> Vec<DeviceDescription> {
         });
     }
 
-    list
-}
-
-/// Everything that asked to hear about one device list, and what it was
-/// last told.
-#[derive(Default)]
-struct DeviceWatchers {
-    /// One channel per subscriber, every one of them fed the same list.
-    subscribers: Vec<UnboundedSender<Vec<DeviceDescription>>>,
-    /// The names last reported, so an unchanged list stays quiet.
-    reported: Vec<String>,
-}
-
-impl DeviceWatchers {
-    /// Hands out a receiver that gets the list as it is right now, and every
-    /// later change of it.
-    fn subscribe(
-        &mut self,
-        devices: Vec<DeviceDescription>,
-    ) -> UnboundedReceiver<Vec<DeviceDescription>> {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-
-        // The one asking gets the list it asked for, everyone else already
-        // has it, so this is not a report to all.
-        drop(sender.send(devices.clone()));
-
-        self.reported = names_of(&devices);
-        self.subscribers.push(sender);
-
-        receiver
-    }
-
-    /// Sends the list to everyone listening, but only when a name actually
-    /// changed, so a list that stays the same costs a comparison and no
-    /// messages. Watchers that went away are forgotten on the way.
-    fn report(&mut self, devices: Vec<DeviceDescription>) {
-        self.subscribers.retain(|sender| !sender.is_closed());
-
-        let names = names_of(&devices);
-        if self.subscribers.is_empty() || self.reported == names {
-            return;
-        }
-        self.reported = names;
-
-        for sender in &self.subscribers {
-            // A send that fails only means that one is gone, the next
-            // report forgets it.
-            drop(sender.send(devices.clone()));
-        }
-    }
+    Arc::new(list)
 }
 
 /// The names of a device list, which is what a change is judged by.
@@ -1715,67 +1692,66 @@ mod tests {
     }
 
     /// A device list as the frontend would see it, without needing hardware.
-    fn fake_devices(names: &[&str]) -> Vec<DeviceDescription> {
-        names
-            .iter()
-            .map(|name| DeviceDescription {
-                name: (*name).into(),
-                device: None,
-            })
-            .collect()
+    fn fake_devices(names: &[&str]) -> Arc<Vec<DeviceDescription>> {
+        Arc::new(
+            names
+                .iter()
+                .map(|name| DeviceDescription {
+                    name: (*name).into(),
+                    device: None,
+                })
+                .collect(),
+        )
     }
 
-    /// Subscribing hands over the list as it is, so a menu fills itself
-    /// without having to ask for it separately.
+    /// The very first update always counts as a change, since there is
+    /// nothing to compare it against yet.
     #[test]
-    fn subscribing_starts_with_the_current_devices() {
-        let mut watchers = DeviceWatchers::default();
-        let mut receiver = watchers.subscribe(fake_devices(&["System default", "MOMENTUM 4"]));
+    fn the_first_update_fills_the_cell_and_counts_as_a_change() {
+        let cell = Shared::new(Arc::new(Vec::new()));
+        let mut reported = Vec::new();
 
-        let list = receiver.try_recv().expect("the list right away");
+        let changed = update_device_cell(
+            &cell,
+            &mut reported,
+            fake_devices(&["System default", "MOMENTUM 4"]),
+        );
+
+        assert!(changed);
+        let list = cell.get();
         let names: Vec<&str> = list.iter().map(|device| device.name.as_str()).collect();
         assert_eq!(names, ["System default", "MOMENTUM 4"]);
-        assert!(receiver.try_recv().is_err(), "and nothing more yet");
     }
 
-    /// A report only goes out when a name changed, so a quiet menu stays
-    /// quiet instead of redrawing every second.
+    /// An update only counts as a change when a name actually joined or
+    /// left the list, so a quiet system doesn't ping the frontend every
+    /// poll for no reason.
     #[test]
-    fn a_report_only_arrives_when_a_device_changed() {
-        let mut watchers = DeviceWatchers::default();
-        let mut receiver = watchers.subscribe(fake_devices(&["System default", "MOMENTUM 4"]));
-        let _first = receiver.try_recv().expect("the list right away");
-
-        watchers.report(fake_devices(&["System default", "MOMENTUM 4"]));
-        assert!(
-            receiver.try_recv().is_err(),
-            "the same list again is not worth a message"
+    fn an_update_only_changes_when_a_device_actually_changed() {
+        let cell = Shared::new(Arc::new(Vec::new()));
+        let mut reported = Vec::new();
+        update_device_cell(
+            &cell,
+            &mut reported,
+            fake_devices(&["System default", "MOMENTUM 4"]),
         );
 
-        watchers.report(fake_devices(&["System default", "MOMENTUM 4", "Navi HDMI"]));
-        let list = receiver.try_recv().expect("the changed list");
+        let changed = update_device_cell(
+            &cell,
+            &mut reported,
+            fake_devices(&["System default", "MOMENTUM 4"]),
+        );
+        assert!(!changed, "the same list again is not a change");
+
+        let changed = update_device_cell(
+            &cell,
+            &mut reported,
+            fake_devices(&["System default", "MOMENTUM 4", "Navi HDMI"]),
+        );
+        assert!(changed, "a new device is a change");
+
+        let list = cell.get();
         let names: Vec<&str> = list.iter().map(|device| device.name.as_str()).collect();
         assert_eq!(names, ["System default", "MOMENTUM 4", "Navi HDMI"]);
-    }
-
-    /// Everyone watching gets the same list, and one that walked away is
-    /// forgotten instead of being reported to forever.
-    #[test]
-    fn every_watcher_hears_about_a_change_and_gone_ones_are_dropped() {
-        let mut watchers = DeviceWatchers::default();
-        let mut one = watchers.subscribe(fake_devices(&["System default"]));
-        let mut two = watchers.subscribe(fake_devices(&["System default"]));
-        let _ = one.try_recv();
-        let _ = two.try_recv();
-
-        drop(two);
-        watchers.report(fake_devices(&["System default", "MOMENTUM 4"]));
-
-        assert!(one.try_recv().is_ok(), "the remaining watcher hears it");
-        assert_eq!(
-            watchers.subscribers.len(),
-            1,
-            "the dropped one does not linger"
-        );
     }
 }

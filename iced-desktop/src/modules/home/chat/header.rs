@@ -149,7 +149,7 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
 
         let render_icon = |color, active_color, active, icon, message, tooltip| {
             themed_tooltip_text(
-                animated_button(phosphor_icon(icon, button_size))
+                animated_button(phosphor_icon(icon).size(button_size))
                     .on_press(message)
                     .style(move |hovered| ButtonStyle {
                         background: None,

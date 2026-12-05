@@ -117,14 +117,12 @@ impl<'a, Message: CopyTextExt + 'a> CopyButton<Message> {
         link(
             w::row![
                 text,
-                phosphor_icon(
-                    if copied {
-                        phosphor_svgs::icon::check::BOLD
-                    } else {
-                        phosphor_svgs::icon::clipboard_text::BOLD
-                    },
-                    text_size
-                )
+                phosphor_icon(if copied {
+                    phosphor_svgs::icon::check::BOLD
+                } else {
+                    phosphor_svgs::icon::clipboard_text::BOLD
+                },)
+                .size(text_size)
                 .color(text_color)
             ],
             text_color,

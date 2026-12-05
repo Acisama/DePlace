@@ -65,7 +65,7 @@ pub enum OverlayMessage {
     Media(MediaOverlayMessage),
 }
 
-#[derive(Clone, PartialEq, Hash)]
+#[derive(Clone)]
 enum OverlayState {
     QuickSelect,
     Settings,
@@ -73,6 +73,33 @@ enum OverlayState {
     ContextMenu(ContextMenu),
     ModifyItem(ModifyItem),
     Media(MediaOverlay),
+}
+
+impl Hash for OverlayState {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            OverlayState::QuickSelect => state.write_u8(0),
+            OverlayState::Settings => state.write_u8(1),
+            OverlayState::Profile => state.write_u8(2),
+            OverlayState::ContextMenu(_) => state.write_u8(3),
+            OverlayState::ModifyItem(_) => state.write_u8(4),
+            OverlayState::Media(_) => state.write_u8(5),
+        }
+    }
+}
+
+impl PartialEq for OverlayState {
+    fn eq(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (OverlayState::QuickSelect, OverlayState::QuickSelect)
+                | (OverlayState::Settings, OverlayState::Settings)
+                | (OverlayState::Profile, OverlayState::Profile)
+                | (OverlayState::ContextMenu(_), OverlayState::ContextMenu(_))
+                | (OverlayState::ModifyItem(_), OverlayState::ModifyItem(_))
+                | (OverlayState::Media(_), OverlayState::Media(_))
+        )
+    }
 }
 
 impl Overlay {

@@ -41,6 +41,8 @@ pub const DEFAULT_ROOM_ICON: &str = icons::hash::BOLD;
 pub const MIC_ICON: &str = icons::microphone::FILL;
 pub const MUTE_ICON: &str = icons::microphone_slash::FILL;
 
+pub const HEADPHONES_ICON: &str = icons::headphones::FILL;
+
 pub const SCREENSHARING_ICON: &str = icons::monitor::BOLD;
 
 pub const CHECKMARK_ICON: &str = icons::check::BOLD;
@@ -249,6 +251,20 @@ impl Home {
             },
         ));
 
+        // Pings when the sound device lists change; nothing reads the
+        // payload, widgets just re-read `AudioThread::output_devices`/
+        // `input_devices` on the next view() this causes.
+        let device_tick_task = match state.audio() {
+            Some(audio) => Task::stream(iced::futures::stream::unfold(
+                audio.devices_changed(),
+                |mut rx| async move {
+                    rx.changed().await.ok()?;
+                    Some((HomeMessage::SyncTick, rx))
+                },
+            )),
+            None => Task::none(),
+        };
+
         // Fires when a call is joined or left (per-call changes arrive
         // through each call's own state channel on top of this)
         let call_registry = state.call_registry();
@@ -272,6 +288,7 @@ impl Home {
                 room_update_task,
                 call_watch_task,
                 calls_tick_task,
+                device_tick_task,
             ]),
         )
     }

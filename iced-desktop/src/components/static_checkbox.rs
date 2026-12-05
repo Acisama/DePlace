@@ -14,7 +14,11 @@ pub fn static_checkbox<'a, T: 'a>(
     let theme = theme();
     let structure = structure();
 
-    let content = toggled.then(|| phosphor_icon(CHECKMARK_ICON, size * 0.8).color(theme.solid_bg));
+    let content = toggled.then(|| {
+        phosphor_icon(CHECKMARK_ICON)
+            .size(size * 0.8)
+            .color(theme.solid_bg)
+    });
     let color = color.into();
 
     w::container(content)

@@ -1,5 +1,5 @@
 use iced::{Alignment, Length};
-use macros::{iced_cache, iced_icon};
+use macros::iced_cache;
 
 use crate::{
     common::*,
@@ -86,7 +86,8 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
                         animated_button(
                             w::row![
                                 w::text("Write Message").size(structure.font_size),
-                                iced_icon!(envelope, BOLD, structure.font_size * 1.3)
+                                phosphor_icon(phosphor_svgs::icon::envelope::BOLD)
+                                    .size(structure.font_size * 1.3)
                             ]
                             .align_y(Alignment::Center)
                             .spacing(structure.small_gap)

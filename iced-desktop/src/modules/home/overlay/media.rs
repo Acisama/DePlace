@@ -298,7 +298,7 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                     w::row![
                         Space::new().width(Fill),
                         w::container(
-                            animated_button(phosphor_icon(DOWNLOAD_ICON, Fill))
+                            animated_button(phosphor_icon(DOWNLOAD_ICON))
                                 .padding(structure.small_gap / 2.0)
                                 .style(move |hovered| ButtonStyle {
                                     background: hovered.then_some(theme.solid_hover_bg.into()),

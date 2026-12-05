@@ -31,7 +31,7 @@ pub enum ContextMenuAction {
     },
 }
 
-#[iced_cache(Clone, Debug, PartialEq)]
+#[iced_cache(Clone, Debug)]
 pub struct ContextMenu {
     pub position: Point,
     #[hash]
@@ -45,7 +45,7 @@ impl ExtraHash for ContextMenu {
     }
 }
 
-#[derive(Clone, Debug, Hash, PartialEq)]
+#[derive(Clone, Debug, Hash)]
 pub enum ContextMenuKind {
     Message(MessageContextMenu),
     /// One call participant: their playback volume and mute state.

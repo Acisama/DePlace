@@ -785,6 +785,7 @@ impl<Message: Clone, Content: DePlaceWidget<Message>> Widget<Message, Theme, Ren
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct HelpView<T> {
     help_state: HelpState<HelpKey>,
     theme: deplace_core::theme::Theme,
@@ -920,6 +921,8 @@ pub enum SidebarHelpKey {
 
     Account,
     SettingsButton,
+    InputButton,
+    OutputButton,
     AccountIcon,
     AccountName,
 

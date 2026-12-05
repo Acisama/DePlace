@@ -11,18 +11,23 @@ use iced::{
 pub struct PhosphorIcon {
     handle: svg::Handle,
     size: Length,
-    color: Option<Color>, // explicit override; None = inherit
+    color: Option<Color>,
     rotation: Radians,
 }
 
 impl PhosphorIcon {
-    pub fn new(svg_content: &'static str, size: impl Into<Length>) -> Self {
+    pub fn new(svg_content: &'static str) -> Self {
         Self {
             handle: svg::Handle::from_memory(svg_content.as_bytes()),
-            size: size.into(),
+            size: Length::Fill,
             color: None,
             rotation: Radians(0.0),
         }
+    }
+
+    pub fn size(mut self, size: impl Into<Length>) -> Self {
+        self.size = size.into();
+        self
     }
 
     pub fn color(mut self, color: impl Into<Color>) -> Self {
@@ -49,7 +54,9 @@ impl<Message, Theme, R: SvgRenderer> Widget<Message, Theme, R> for PhosphorIcon 
         _renderer: &R,
         limits: &iced::advanced::layout::Limits,
     ) {
-        tree.size = limits.resolve(self.size, self.size, Size::ZERO);
+        let resolved = limits.resolve(self.size, self.size, Size::ZERO);
+        let side = resolved.width.min(resolved.height);
+        tree.size = Size::new(side, side);
     }
 
     fn draw(
@@ -89,6 +96,6 @@ where
     }
 }
 
-pub fn phosphor_icon(svg_content: &'static str, size: impl Into<Length>) -> PhosphorIcon {
-    PhosphorIcon::new(svg_content, size)
+pub fn phosphor_icon(svg_content: &'static str) -> PhosphorIcon {
+    PhosphorIcon::new(svg_content)
 }

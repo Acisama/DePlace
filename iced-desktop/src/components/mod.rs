@@ -425,10 +425,9 @@ pub fn close_button<'a, T: Clone + 'a>(
 
     w::container(
         w::container(
-            animated_button(phosphor_icon(
-                phosphor_svgs::icon::x::BOLD,
-                structure.chat.text_size,
-            ))
+            animated_button(
+                phosphor_icon(phosphor_svgs::icon::x::BOLD).size(structure.chat.text_size),
+            )
             .padding(structure.small_gap / 2.0)
             .style(move |hovered| w::button::Style {
                 background: if hovered {
