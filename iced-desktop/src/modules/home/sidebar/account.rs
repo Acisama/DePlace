@@ -157,6 +157,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             true,
                             self.input_hovered,
                             self.input_popup_open,
+                            self.input_devices_open,
                             input_devices,
                             theme,
                             structure
@@ -173,6 +174,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             false,
                             self.output_hovered,
                             self.output_popup_open,
+                            self.output_devices_open,
                             output_devices,
                             theme,
                             structure
@@ -255,6 +257,7 @@ fn render_audio_buttons(
     is_input: bool,
     is_hovered: bool,
     is_popup_open: bool,
+    is_devices_open: bool,
     devices: SharedAudioDevices,
     theme: Theme,
     structure: Structure,
@@ -286,8 +289,18 @@ fn render_audio_buttons(
         }
     };
 
-    let popup =
-        is_popup_open.then(move || w::column![floating_tile(theme, structure, w::text("test"))]);
+    let popup = is_popup_open.then(move || {
+        w::column![floating_tile(
+            theme,
+            structure,
+            w::column![popover(
+                animated_button(w::text("Input device")),
+                Some(w::text("test"))
+            )]
+            .padding(structure.small_gap)
+            .spacing(structure.small_gap)
+        )]
+    });
 
     w::mouse_area(
         popover(
@@ -323,17 +336,18 @@ fn render_audio_buttons(
                 })
                 .always_hoverable(true)
                 .align_y(Alignment::Center),
-            ],
+            ]
+            .spacing(structure.divider_width),
             popup,
         )
         .position(popover::Position::Top),
     )
-    .on_enter(if is_hovered {
+    .on_enter(if is_input {
         AccountMessage::InputHovered(true)
     } else {
         AccountMessage::OutputHovered(true)
     })
-    .on_exit(if is_hovered {
+    .on_exit(if is_input {
         AccountMessage::InputHovered(false)
     } else {
         AccountMessage::OutputHovered(false)

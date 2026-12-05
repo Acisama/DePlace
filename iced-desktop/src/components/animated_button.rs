@@ -27,6 +27,8 @@ where
 {
     content: Content,
     on_press: Option<Message>,
+    on_enter: Option<Message>,
+    on_exit: Option<Message>,
     width: Length,
     height: Length,
     padding: Padding,
@@ -45,6 +47,8 @@ where
         Self {
             content,
             on_press: None,
+            on_enter: None,
+            on_exit: None,
             width: Length::Fit,
             height: Length::Fit,
             padding: 0.0.into(),
@@ -68,6 +72,16 @@ where
 
     pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
         self.on_press = message;
+        self
+    }
+
+    pub fn on_enter(mut self, message: Message) -> Self {
+        self.on_enter = Some(message);
+        self
+    }
+
+    pub fn on_exit(mut self, message: Message) -> Self {
+        self.on_exit = Some(message);
         self
     }
 
@@ -135,6 +149,11 @@ where
 #[derive(Debug, Clone, Copy)]
 struct State {
     is_pressed: bool,
+    // Raw cursor-over-bounds, independent of `status`: unlike `status`, this
+    // isn't forced to `Disabled` when the button has no `on_press` and isn't
+    // `always_hoverable`, so `on_enter`/`on_exit` still fire for a plain
+    // hover target with no press behavior at all.
+    is_hovered: bool,
     // The status we last committed to (and are drawing towards).
     status: Status,
     // The status we're easing away from, and when that transition started.
@@ -158,6 +177,7 @@ where
     fn state(&self) -> tree::State {
         tree::State::new(State {
             is_pressed: false,
+            is_hovered: false,
             status: Status::Active,
             transition: None,
         })
@@ -250,6 +270,19 @@ where
 
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
+
+        let is_hovered = cursor.is_over(bounds);
+        if is_hovered != state.is_hovered {
+            state.is_hovered = is_hovered;
+
+            if is_hovered {
+                if let Some(message) = self.on_enter.clone() {
+                    shell.publish(message);
+                }
+            } else if let Some(message) = self.on_exit.clone() {
+                shell.publish(message);
+            }
+        }
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
