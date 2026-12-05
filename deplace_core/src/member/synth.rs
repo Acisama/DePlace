@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rodio::buffer::SamplesBuffer;
+use rodio::{ChannelCount, SampleRate};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -617,15 +618,19 @@ impl SonicSignature {
     }
 
     /// Render the whole schedule straight to a rodio [`SamplesBuffer`], ready to
-    /// hand to a [`rodio::Sink`] (and from there cpal) with no byte round-trip.
-    pub fn render_samples(&self, event: SignatureEvent) -> SamplesBuffer<f32> {
+    /// hand to a [`rodio::Player`] (and from there cpal) with no byte round-trip.
+    pub fn render_samples(&self, event: SignatureEvent) -> SamplesBuffer {
         let (left, right) = self.render_stereo(event);
         let mut interleaved = Vec::with_capacity(left.len() * 2);
         for (l, r) in left.iter().zip(&right) {
             interleaved.push(*l);
             interleaved.push(*r);
         }
-        SamplesBuffer::new(2, SAMPLE_RATE, interleaved)
+        SamplesBuffer::new(
+            ChannelCount::new(2).expect("two channels are never zero"),
+            SampleRate::new(SAMPLE_RATE).expect("the sample rate is never zero"),
+            interleaved,
+        )
     }
 }
 

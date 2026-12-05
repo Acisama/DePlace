@@ -506,7 +506,7 @@ impl Hash for LivekitCall {
 /// fire-and-forget. `event` is only used for logging if playback fails.
 pub(crate) fn play_signature_samples(
     audio: &AudioThread,
-    samples: SamplesBuffer<f32>,
+    samples: SamplesBuffer,
     event: SignatureEvent,
 ) {
     let audio = audio.clone();
@@ -620,7 +620,7 @@ impl LivekitCall {
 
     /// Plays an already-rendered signature sound, fire-and-forget. `event`
     /// is only used for logging if playback fails.
-    pub(crate) fn play_samples(&self, samples: SamplesBuffer<f32>, event: SignatureEvent) {
+    pub(crate) fn play_samples(&self, samples: SamplesBuffer, event: SignatureEvent) {
         play_signature_samples(&self.audio, samples, event);
     }
 

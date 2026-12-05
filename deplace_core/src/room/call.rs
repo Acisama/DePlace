@@ -201,7 +201,7 @@ impl CallMember {
         &self.handle
     }
 
-    pub fn calc_synth_sound(&self, event: SignatureEvent) -> SamplesBuffer<f32> {
+    pub fn calc_synth_sound(&self, event: SignatureEvent) -> SamplesBuffer {
         self.member.calc_synth_sound(event)
     }
 

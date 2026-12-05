@@ -137,7 +137,7 @@ impl Member {
         self.user_data.read().last_active_ago
     }
 
-    pub fn calc_synth_sound(&self, event: SignatureEvent) -> SamplesBuffer<f32> {
+    pub fn calc_synth_sound(&self, event: SignatureEvent) -> SamplesBuffer {
         self.user_data
             .read()
             .custom_data

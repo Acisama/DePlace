@@ -38,7 +38,7 @@ use std::{
     io::{BufReader, Cursor},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::RecvTimeoutError,
     },
@@ -48,8 +48,11 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use livekit::webrtc::prelude::AudioFrame;
-use rodio::{OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::mixer::Mixer;
+use rodio::stream::play;
+use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
 use rtrb::{Consumer, Producer, RingBuffer};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 use tracing::{Level, event};
 
@@ -67,27 +70,56 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Let me try setting this to something low and we will see if we hate that.
 const OUTPUT_IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
 
+/// The one connection to the sound system everything goes through.
+///
+/// cpal keeps the sound server initialized for as long as the host it was
+/// enumerated from lives, and shuts it down once the last host goes away,
+/// taking every device it ever handed out with it. So there is exactly one
+/// of these, made on first use and kept until the process ends, and every
+/// name, device and stream comes from it.
+fn host() -> &'static cpal::Host {
+    static HOST: OnceLock<cpal::Host> = OnceLock::new();
+
+    HOST.get_or_init(cpal::default_host)
+}
+
+/// The name the desktop shows for a device, the one a settings menu puts
+/// on screen.
+fn device_name(device: &cpal::Device) -> String {
+    device
+        .description()
+        .map(|description| description.name().to_string())
+        .unwrap_or_else(|_| "Unknown sound device".into())
+}
+
 /// Name of the current default output device, if there is one.
 fn default_output_name() -> Option<String> {
-    cpal::default_host()
+    host()
         .default_output_device()
-        .and_then(|device| device.name().ok())
+        .map(|device| device_name(&device))
 }
 
 /// Name of the current default input device, if there is one.
 fn default_input_name() -> Option<String> {
-    cpal::default_host()
+    host()
         .default_input_device()
-        .and_then(|device| device.name().ok())
+        .map(|device| device_name(&device))
 }
 
-/// The currently open output device, plus the handle everything plays
+/// The currently open output device, plus the mixer everything plays
 /// through combined into a connection which is rebuilt whenever the device
 /// is switched or lost, so nothing
 /// else may hold on to it.
 struct OutputConn {
-    _stream: OutputStream,
-    mixer: OutputStreamHandle,
+    /// Dropping this closes the sound device again.
+    device_sink: MixerDeviceSink,
+}
+
+impl OutputConn {
+    /// The mixer every sound of this connection is played through.
+    fn mixer(&self) -> &Mixer {
+        self.device_sink.mixer()
+    }
 }
 
 /// Connection to the sound device.
@@ -121,13 +153,17 @@ pub struct Audio {
     last_default_input: Option<String>,
     /// Id the next microphone gets.
     next_mic_id: u64,
+    /// Everything that asked to hear about the output devices.
+    output_watchers: DeviceWatchers,
+    /// Everything that asked to hear about the input devices.
+    input_watchers: DeviceWatchers,
 }
 
 /// One live frame player, as the audio thread sees it.
 struct FramePlayerSlot {
     /// The sink pumping the samples into the current output device.
     /// Recreated on every device switch.
-    sink: Sink,
+    sink: Player,
     /// The buffer frames from LiveKit land in. Kept across switches.
     samples: Arc<SharedSamples>,
 }
@@ -140,6 +176,16 @@ struct MicSlot {
     /// The buffer the microphone fills. Kept so the handle stays valid
     /// across device switches and retry gaps.
     samples: Arc<MicSamples>,
+}
+
+/// Opens the output the system default points at right now.
+fn open_default_output() -> Result<MixerDeviceSink> {
+    let device = host()
+        .default_output_device()
+        .context("There is no default sound output device")?;
+    DeviceSinkBuilder::from_device(device)
+        .and_then(|builder| builder.open_stream())
+        .context("Could not open the default sound output device")
 }
 
 impl Audio {
@@ -160,6 +206,8 @@ impl Audio {
             input_device: None,
             last_default_input: default_input_name(),
             next_mic_id: 0,
+            output_watchers: DeviceWatchers::default(),
+            input_watchers: DeviceWatchers::default(),
         }
     }
 
@@ -190,30 +238,23 @@ impl Audio {
     /// Opens a connection, honoring the device choice, with a fallback
     /// to the default if the chosen one has vanished.
     fn build_output(&self) -> Result<OutputConn> {
-        let (stream, mixer) = match &self.output_device {
-            Some(device) => OutputStream::try_from_device(device)
+        let device_sink = match &self.output_device {
+            Some(device) => DeviceSinkBuilder::from_device(device.clone())
+                .and_then(|builder| builder.open_stream())
                 .with_context(|| {
-                    format!(
-                        "Could not open the output device {}",
-                        device.name().unwrap_or_else(|_| "unknown".into())
-                    )
+                    format!("Could not open the output device {}", device_name(device))
                 })
                 .or_else(|first_err| {
                     event!(
                         Level::WARN,
                         "The chosen output device is gone, trying the default: {first_err:#}"
                     );
-                    OutputStream::try_default()
-                        .context("Could not open the default sound output device")
+                    open_default_output()
                 })?,
-            None => OutputStream::try_default()
-                .context("Could not open the default sound output device")?,
+            None => open_default_output()?,
         };
 
-        Ok(OutputConn {
-            _stream: stream,
-            mixer,
-        })
+        Ok(OutputConn { device_sink })
     }
 
     /// Rebuilds the output connection. Live frame players keep their
@@ -239,18 +280,11 @@ impl Audio {
         }
 
         // Rewire live call players to the new device.
-        let mixer = &self.output.as_ref().expect("just set").mixer;
+        let mixer = self.output.as_ref().expect("just set").mixer();
         for slot in self.frame_players.values_mut() {
-            match Sink::try_new(mixer) {
-                Ok(sink) => {
-                    sink.append(FrameSource::new(Arc::clone(&slot.samples)));
-                    slot.sink = sink;
-                }
-                Err(error) => event!(
-                    Level::ERROR,
-                    "Could not rewire a call player to the new device: {error}"
-                ),
-            }
+            let player = Player::connect_new(mixer);
+            player.append(FrameSource::new(Arc::clone(&slot.samples)));
+            slot.sink = player;
         }
     }
 
@@ -274,7 +308,7 @@ impl Audio {
             let restored = || -> Result<cpal::Stream> {
                 let device = match &self.input_device {
                     Some(device) => device.clone(),
-                    None => cpal::default_host()
+                    None => host()
                         .default_input_device()
                         .context("There is no default microphone")?,
                 };
@@ -339,13 +373,11 @@ impl Audio {
         self.open()?;
         let file = std::fs::File::open(path).context("Could not open the audio file")?;
 
-        let sink = self
-            .output
-            .as_ref()
-            .expect("just opened")
-            .mixer
-            .play_once(BufReader::new(file))
-            .context("Could not decode/play the audio file")?;
+        let sink = play(
+            self.output.as_ref().expect("just opened").mixer(),
+            BufReader::new(file),
+        )
+        .context("Could not decode/play the audio file")?;
 
         Ok(Sound { sink })
     }
@@ -353,13 +385,11 @@ impl Audio {
     /// Plays audio data that is already in memory.
     pub fn play_data(&mut self, data: impl Into<Vec<u8>>) -> Result<Sound> {
         self.open()?;
-        let sink = self
-            .output
-            .as_ref()
-            .expect("just opened")
-            .mixer
-            .play_once(Cursor::new(data.into()))
-            .context("Could not decode/play the audio data")?;
+        let sink = play(
+            self.output.as_ref().expect("just opened").mixer(),
+            Cursor::new(data.into()),
+        )
+        .context("Could not decode/play the audio data")?;
 
         Ok(Sound { sink })
     }
@@ -370,8 +400,7 @@ impl Audio {
         S: Source<Item = f32> + Send + 'static,
     {
         self.open()?;
-        let sink = Sink::try_new(&self.output.as_ref().expect("just opened").mixer)
-            .context("Could not create a sink")?;
+        let sink = Player::connect_new(self.output.as_ref().expect("just opened").mixer());
         sink.append(source);
         Ok(Sound { sink })
     }
@@ -382,8 +411,7 @@ impl Audio {
     fn frame_player(&mut self, cmd_tx: &std::sync::mpsc::Sender<Command>) -> Result<FramePlayer> {
         self.open()?;
         let samples = Arc::new(SharedSamples::new(MAX_BUFFERED_SAMPLES));
-        let sink = Sink::try_new(&self.output.as_ref().expect("just opened").mixer)
-            .context("Could not create a frame player")?;
+        let sink = Player::connect_new(self.output.as_ref().expect("just opened").mixer());
         sink.append(FrameSource::new(Arc::clone(&samples)));
 
         let id = self.next_player_id;
@@ -408,7 +436,7 @@ impl Audio {
     fn microphone(&mut self, cmd_tx: &std::sync::mpsc::Sender<Command>) -> Result<Microphone> {
         let device = match &self.input_device {
             Some(device) => device.clone(),
-            None => cpal::default_host()
+            None => host()
                 .default_input_device()
                 .context("There is no default microphone")?,
         };
@@ -453,12 +481,41 @@ impl Audio {
     fn stop_frame_player(&mut self, id: u64) {
         self.frame_players.remove(&id);
     }
+
+    /// Hands out a receiver that gets the device list now and every later
+    /// change of it, so a menu can fill itself and then stay current.
+    fn subscribe_devices(&mut self, kind: DeviceKind) -> UnboundedReceiver<Vec<DeviceDescription>> {
+        let devices = devices(kind);
+        self.watchers(kind).subscribe(devices)
+    }
+
+    /// Everything that watches one direction, to report to.
+    fn watchers(&mut self, kind: DeviceKind) -> &mut DeviceWatchers {
+        match kind {
+            DeviceKind::Output => &mut self.output_watchers,
+            DeviceKind::Input => &mut self.input_watchers,
+        }
+    }
+
+    /// Tells everyone watching a device list about a new one, so plugging a
+    /// headset in shows up in the menu without asking for it. With nobody
+    /// left listening the list is not even enumerated.
+    fn report_devices(&mut self) {
+        for kind in [DeviceKind::Output, DeviceKind::Input] {
+            if self.watchers(kind).subscribers.is_empty() {
+                continue;
+            }
+
+            let devices = devices(kind);
+            self.watchers(kind).report(devices);
+        }
+    }
 }
 
 /// A sound that is playing right now. It keeps playing until the handle
 /// is dropped or the sound ends.
 pub struct Sound {
-    sink: Sink,
+    sink: Player,
 }
 
 impl Sound {
@@ -541,6 +598,11 @@ enum Command {
         device: Option<cpal::Device>,
         reply: oneshot::Sender<Result<()>>,
     },
+    /// Ask to be told the devices of one direction whenever they change.
+    SubscribeDevices {
+        kind: DeviceKind,
+        reply: oneshot::Sender<UnboundedReceiver<Vec<DeviceDescription>>>,
+    },
 }
 
 impl AudioThread {
@@ -602,9 +664,13 @@ impl AudioThread {
                                 audio.set_input_device(device);
                                 drop(reply.send(Ok(())));
                             }
+                            Command::SubscribeDevices { kind, reply } => {
+                                drop(reply.send(audio.subscribe_devices(kind)));
+                            }
                         },
                         // Idle: check whether the world of sound changed.
                         Err(RecvTimeoutError::Timeout) => {
+                            audio.report_devices();
                             if audio.default_output_changed() {
                                 audio.rebuild_output();
                             }
@@ -770,10 +836,69 @@ impl AudioThread {
             .await
             .context("The audio thread died mid-request")?
     }
+
+    /// A receiver that gets the devices of one direction now, and again
+    /// whenever they change
+    ///
+    /// The first message arrives immediately with the current list, and
+    /// after that it stays quiet until something actually changed. Dropping
+    /// the receiver stops the reports, and with none left the list is not
+    /// enumerated any more.
+    async fn subscribe_devices(
+        &self,
+        kind: DeviceKind,
+    ) -> Result<UnboundedReceiver<Vec<DeviceDescription>>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+
+        self.cmd_tx
+            .send(Command::SubscribeDevices {
+                kind,
+                reply: reply_tx,
+            })
+            .context("The audio thread is gone")?;
+
+        reply_rx.await.context("The audio thread died mid-request")
+    }
+}
+
+/// A task that turns the device list into frontend messages, one message
+/// per list the audio thread sends.
+#[cfg(feature = "iced_desktop")]
+pub fn device_list_task<M, F>(
+    audio: AudioThread,
+    kind: DeviceKind,
+    into_message: F,
+) -> iced::Task<M>
+where
+    M: Send + 'static,
+    F: FnMut(Vec<DeviceDescription>) -> M + Send + 'static,
+{
+    iced::Task::stream(iced::stream::channel(
+        16,
+        move |mut output: iced::futures::channel::mpsc::Sender<M>| async move {
+            use iced::futures::SinkExt;
+
+            let mut lists = match audio.subscribe_devices(kind).await {
+                Ok(lists) => lists,
+                Err(error) => {
+                    event!(Level::WARN, "Could not watch the sound devices: {error:#}");
+                    return;
+                }
+            };
+
+            let mut into_message = into_message;
+            while let Some(devices) = lists.recv().await {
+                if output.send(into_message(devices)).await.is_err() {
+                    break;
+                }
+            }
+        },
+    ))
 }
 
 /// A sound device as a settings menu sees it. The name is shown, the
 /// device is handed back when switching devices.
+#[derive(Clone)]
 pub struct DeviceDescription {
     pub name: String,
     /// `None` means "use the system default".
@@ -800,33 +925,121 @@ impl DeviceDescription {
 
 /// Every output device that exists right now, plus the default choice.
 pub fn output_devices() -> Vec<DeviceDescription> {
-    let mut list = vec![DeviceDescription::default_choice()];
-    if let Ok(devices) = cpal::default_host().output_devices() {
-        list.extend(devices.filter_map(|device| {
-            let name = device.name().ok()?;
-            Some(DeviceDescription {
-                name,
-                device: Some(device),
-            })
-        }));
-    }
-    list
+    devices(DeviceKind::Output)
 }
 
 /// Every input device that exists right now, plus the default choice.
 pub fn input_devices() -> Vec<DeviceDescription> {
+    devices(DeviceKind::Input)
+}
+
+/// How the sound server names the loopback that records whatever is being
+/// played into a device, `Monitor of MOMENTUM 4` for instance.
+const MONITOR_PREFIX: &str = "Monitor of ";
+/// The PipeWire host's own devices for "whatever the system picked", one
+/// per role.
+const DEFAULT_DEVICE_NAMES: [&str; 3] = ["default_sink", "default_input", "default_output"];
+
+/// Which direction a device list is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceKind {
+    /// The devices that make sound.
+    Output,
+    /// The devices that record it.
+    Input,
+}
+
+/// The device list of one direction, as it is right now, under the names
+/// the desktop shows.
+fn devices(kind: DeviceKind) -> Vec<DeviceDescription> {
+    let output = kind == DeviceKind::Output;
     let mut list = vec![DeviceDescription::default_choice()];
-    if let Ok(devices) = cpal::default_host().input_devices() {
-        list.extend(devices.filter_map(|device| {
-            let name = device.name().ok()?;
-            Some(DeviceDescription {
-                name,
-                device: Some(device),
-            })
-        }));
+
+    // The host has to outlive the devices it hands out.
+    let Ok(found) = host().devices() else {
+        return list;
+    };
+
+    for device in found {
+        let usable = match output {
+            true => device.supports_output(),
+            false => device.supports_input(),
+        };
+        if !usable {
+            continue;
+        }
+
+        let name = device_name(&device);
+        if name.starts_with(MONITOR_PREFIX)
+            || DEFAULT_DEVICE_NAMES.contains(&name.as_str())
+            || list.iter().any(|listed| listed.name == name)
+        {
+            continue;
+        }
+
+        list.push(DeviceDescription {
+            name,
+            device: Some(device),
+        });
     }
+
     list
 }
+
+/// Everything that asked to hear about one device list, and what it was
+/// last told.
+#[derive(Default)]
+struct DeviceWatchers {
+    /// One channel per subscriber, every one of them fed the same list.
+    subscribers: Vec<UnboundedSender<Vec<DeviceDescription>>>,
+    /// The names last reported, so an unchanged list stays quiet.
+    reported: Vec<String>,
+}
+
+impl DeviceWatchers {
+    /// Hands out a receiver that gets the list as it is right now, and every
+    /// later change of it.
+    fn subscribe(
+        &mut self,
+        devices: Vec<DeviceDescription>,
+    ) -> UnboundedReceiver<Vec<DeviceDescription>> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+
+        // The one asking gets the list it asked for, everyone else already
+        // has it, so this is not a report to all.
+        drop(sender.send(devices.clone()));
+
+        self.reported = names_of(&devices);
+        self.subscribers.push(sender);
+
+        receiver
+    }
+
+    /// Sends the list to everyone listening, but only when a name actually
+    /// changed, so a list that stays the same costs a comparison and no
+    /// messages. Watchers that went away are forgotten on the way.
+    fn report(&mut self, devices: Vec<DeviceDescription>) {
+        self.subscribers.retain(|sender| !sender.is_closed());
+
+        let names = names_of(&devices);
+        if self.subscribers.is_empty() || self.reported == names {
+            return;
+        }
+        self.reported = names;
+
+        for sender in &self.subscribers {
+            // A send that fails only means that one is gone, the next
+            // report forgets it.
+            drop(sender.send(devices.clone()));
+        }
+    }
+}
+
+/// The names of a device list, which is what a change is judged by.
+fn names_of(devices: &[DeviceDescription]) -> Vec<String> {
+    devices.iter().map(|device| device.name.clone()).collect()
+}
+
 /// A running microphone recording, drop the handle to stop it.
 pub struct Microphone {
     /// Which stream this handle belongs to.
@@ -892,26 +1105,32 @@ struct MicSamples {
     overflows: AtomicU64,
 }
 
+/// How much the microphone buffers before it hands samples over, 10 ms of
+/// 48 kHz, which is also the frame size the call sends in.
+const MIC_BUFFER_FRAMES: u32 = 480;
+
 /// Builds the cpal capture stream that fills the buffer with whatever the device says.
 fn build_mic_stream(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
     samples: Arc<MicSamples>,
 ) -> Result<cpal::Stream> {
-    let channels = config.channels().max(1) as usize;
-    let sample_rate = config.sample_rate().0;
+    let channels = usize::from(config.channels()).max(1);
+    let sample_rate = config.sample_rate();
+    let mut stream_config = config.config();
+    stream_config.buffer_size = cpal::BufferSize::Fixed(MIC_BUFFER_FRAMES);
     let error = move |error| event!(Level::WARN, "The microphone misbehaved: {error}");
 
     // One closure per sample format, all ending up in the same mono f32 queue.
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => device.build_input_stream(
-            &config.config(),
+            stream_config,
             move |data: &[f32], _| push_mic_chunk(data, channels, sample_rate, &samples),
             error,
             None,
         ),
         cpal::SampleFormat::I16 => device.build_input_stream(
-            &config.config(),
+            stream_config,
             move |data: &[i16], _| {
                 let chunk: Vec<f32> = data
                     .iter()
@@ -923,7 +1142,7 @@ fn build_mic_stream(
             None,
         ),
         cpal::SampleFormat::U16 => device.build_input_stream(
-            &config.config(),
+            stream_config,
             move |data: &[u16], _| {
                 let chunk: Vec<f32> = data
                     .iter()
@@ -1313,16 +1532,16 @@ impl Iterator for FrameSource {
 }
 
 impl Source for FrameSource {
-    fn current_frame_len(&self) -> Option<usize> {
+    fn current_span_len(&self) -> Option<usize> {
         None
     }
 
-    fn channels(&self) -> u16 {
-        OUTPUT_CHANNELS
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(OUTPUT_CHANNELS).expect("the output channel count is never zero")
     }
 
-    fn sample_rate(&self) -> u32 {
-        OUTPUT_SAMPLE_RATE
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(OUTPUT_SAMPLE_RATE).expect("the output sample rate is never zero")
     }
 
     fn total_duration(&self) -> Option<Duration> {
@@ -1493,5 +1712,70 @@ mod tests {
     fn panic_command_channel() -> std::sync::mpsc::Sender<Command> {
         let (tx, _rx) = std::sync::mpsc::channel();
         tx
+    }
+
+    /// A device list as the frontend would see it, without needing hardware.
+    fn fake_devices(names: &[&str]) -> Vec<DeviceDescription> {
+        names
+            .iter()
+            .map(|name| DeviceDescription {
+                name: (*name).into(),
+                device: None,
+            })
+            .collect()
+    }
+
+    /// Subscribing hands over the list as it is, so a menu fills itself
+    /// without having to ask for it separately.
+    #[test]
+    fn subscribing_starts_with_the_current_devices() {
+        let mut watchers = DeviceWatchers::default();
+        let mut receiver = watchers.subscribe(fake_devices(&["System default", "MOMENTUM 4"]));
+
+        let list = receiver.try_recv().expect("the list right away");
+        let names: Vec<&str> = list.iter().map(|device| device.name.as_str()).collect();
+        assert_eq!(names, ["System default", "MOMENTUM 4"]);
+        assert!(receiver.try_recv().is_err(), "and nothing more yet");
+    }
+
+    /// A report only goes out when a name changed, so a quiet menu stays
+    /// quiet instead of redrawing every second.
+    #[test]
+    fn a_report_only_arrives_when_a_device_changed() {
+        let mut watchers = DeviceWatchers::default();
+        let mut receiver = watchers.subscribe(fake_devices(&["System default", "MOMENTUM 4"]));
+        let _first = receiver.try_recv().expect("the list right away");
+
+        watchers.report(fake_devices(&["System default", "MOMENTUM 4"]));
+        assert!(
+            receiver.try_recv().is_err(),
+            "the same list again is not worth a message"
+        );
+
+        watchers.report(fake_devices(&["System default", "MOMENTUM 4", "Navi HDMI"]));
+        let list = receiver.try_recv().expect("the changed list");
+        let names: Vec<&str> = list.iter().map(|device| device.name.as_str()).collect();
+        assert_eq!(names, ["System default", "MOMENTUM 4", "Navi HDMI"]);
+    }
+
+    /// Everyone watching gets the same list, and one that walked away is
+    /// forgotten instead of being reported to forever.
+    #[test]
+    fn every_watcher_hears_about_a_change_and_gone_ones_are_dropped() {
+        let mut watchers = DeviceWatchers::default();
+        let mut one = watchers.subscribe(fake_devices(&["System default"]));
+        let mut two = watchers.subscribe(fake_devices(&["System default"]));
+        let _ = one.try_recv();
+        let _ = two.try_recv();
+
+        drop(two);
+        watchers.report(fake_devices(&["System default", "MOMENTUM 4"]));
+
+        assert!(one.try_recv().is_ok(), "the remaining watcher hears it");
+        assert_eq!(
+            watchers.subscribers.len(),
+            1,
+            "the dropped one does not linger"
+        );
     }
 }
