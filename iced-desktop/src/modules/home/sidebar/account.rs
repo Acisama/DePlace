@@ -5,6 +5,7 @@ use deplace_core::{
 use iced::{Alignment, border::Radius, widget::popover};
 use macros::iced_cache;
 use sweeten::widget::radio;
+use tracing::{Level, event};
 
 use crate::{
     common::*,
@@ -27,7 +28,10 @@ pub enum AccountMessage {
     ToggleOutputPopup,
     InputDevicesOpen(bool),
     OutputDevicesOpen(bool),
+    /// A device of the input list was clicked.
     InputDeviceSelected(String),
+    /// A device of the output list was clicked.
+    OutputDeviceSelected(String),
 }
 
 impl HelpOverMessage for AccountMessage {
@@ -68,12 +72,6 @@ pub struct AccountView {
     #[hash]
     output_devices_open: bool,
 
-    #[hash]
-    selected_input_device: Option<String>,
-
-    #[hash]
-    selected_output_device: Option<String>,
-
     audio_thread: Option<AudioThread>,
 }
 
@@ -82,9 +80,11 @@ impl ExtraHash for AccountView {
         if let Some(thread) = &self.audio_thread {
             if self.input_popup_open && self.input_devices_open {
                 thread.input_devices().hash(state);
+                thread.input_choice().hash(state);
             }
             if self.output_popup_open && self.output_devices_open {
                 thread.output_devices().hash(state);
+                thread.output_choice().hash(state);
             }
         }
     }
@@ -103,11 +103,60 @@ impl AccountView {
             input_devices_open: false,
             output_devices_open: false,
 
-            selected_input_device: None,
-            selected_output_device: None,
-
             audio_thread: state.audio(),
         }
+    }
+
+    /// Hands the picked device to the audio thread, which switches right
+    /// away and reports back through the choice cells and the tick that the
+    /// next view already listens to.
+    fn select_device(&self, name: &str, is_input: bool) {
+        let direction = match is_input {
+            true => "input",
+            false => "output",
+        };
+
+        let (Some(thread), Some(list)) = (&self.audio_thread, self.device_list(is_input)) else {
+            event!(
+                Level::WARN,
+                "There is no audio thread yet, ignoring the {direction} device {name}. Actually,
+                how did you even get here?"
+            );
+
+            return;
+        };
+
+        let Some(device) = list.iter().find(|device| device.name == name) else {
+            event!(
+                Level::WARN,
+                "The {direction} device {name} is not in the list anymore, ignoring the pick"
+            );
+
+            return;
+        };
+
+        event!(Level::DEBUG, "Switching the {direction} device to {name}");
+
+        let outcome = match is_input {
+            true => thread.set_input_device(device.device.clone()),
+            false => thread.set_output_device(device.device.clone()),
+        };
+
+        if let Err(error) = outcome {
+            event!(
+                Level::WARN,
+                "Could not switch the {direction} device to {name}: {error:#}"
+            );
+        }
+    }
+
+    /// The device list of one direction, as it is right now.
+    fn device_list(&self, is_input: bool) -> Option<Arc<Vec<AudioDeviceDescription>>> {
+        let thread = self.audio_thread.as_ref()?;
+        Some(match is_input {
+            true => thread.input_devices().get(),
+            false => thread.output_devices().get(),
+        })
     }
 }
 
@@ -142,7 +191,11 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                 None
             }
             AccountMessage::InputDeviceSelected(name) => {
-                self.selected_input_device = Some(name);
+                self.select_device(&name, true);
+                None
+            }
+            AccountMessage::OutputDeviceSelected(name) => {
+                self.select_device(&name, false);
                 None
             }
         }
@@ -160,6 +213,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
         let audio_buttons = self.audio_thread.clone().map(|thread| {
             let input_devices = thread.input_devices().get();
             let output_devices = thread.output_devices().get();
+            let input_choice = thread.input_choice().get();
+            let output_choice = thread.output_choice().get();
 
             w::row![
                 help_view
@@ -174,7 +229,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             self.input_popup_open,
                             self.input_devices_open,
                             input_devices,
-                            self.selected_input_device.clone(),
+                            input_choice.to_string(),
+                            AccountMessage::InputDeviceSelected,
                             theme,
                             structure
                         )
@@ -192,7 +248,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                             self.output_popup_open,
                             self.output_devices_open,
                             output_devices,
-                            self.selected_output_device.clone(),
+                            output_choice.to_string(),
+                            AccountMessage::OutputDeviceSelected,
                             theme,
                             structure
                         ),
@@ -276,7 +333,8 @@ fn render_audio_buttons(
     is_popup_open: bool,
     is_devices_open: bool,
     devices: Arc<Vec<AudioDeviceDescription>>,
-    selected_device: Option<String>,
+    selected_device: String,
+    on_select: fn(String) -> AccountMessage,
     theme: Theme,
     structure: Structure,
 ) -> impl DePlaceWidget<AccountMessage> {
@@ -343,17 +401,11 @@ fn render_audio_buttons(
                                 Space::new().width(structure.small_gap),
                                 w::container({
                                     radio(
-                                        selected_device
-                                            .and_then(|name| {
-                                                devices.iter().find(|d| d.name == name)
-                                            })
-                                            .cloned(),
+                                        devices.iter().find(|d| d.name == selected_device).cloned(),
                                         devices,
                                         move |d| d.name.clone(),
                                     )
-                                    .on_select(move |d| {
-                                        AccountMessage::InputDeviceSelected(d.name.clone())
-                                    })
+                                    .on_select(move |d| on_select(d.name.clone()))
                                     .style(move |_, status| {
                                         let hovered = matches!(
                                             status,
