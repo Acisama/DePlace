@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use deplace_core::{
     OwnProfile,
     audio::{AudioDeviceDescription, AudioThread},
@@ -419,20 +421,30 @@ fn render_audio_buttons(
                                                 }
                                         );
                                         sweeten::radio::Style {
-                                            background: if selected {
-                                                theme.accent.into()
-                                            } else if hovered {
+                                            background: if hovered {
                                                 theme.solid_hover_bg.into()
                                             } else {
                                                 theme.solid_bg.into()
                                             },
-                                            border_color: Color::TRANSPARENT,
-                                            border_width: 0.0,
-                                            dot_color: theme.colors.error.into(),
+                                            dot_background: if selected {
+                                                theme.accent.into()
+                                            } else {
+                                                theme.solid_bg.into()
+                                            },
+                                            border_radius: structure
+                                                .semi_small_border_radius()
+                                                .into(),
+                                            border_color: theme.border.into(),
+                                            border_width: structure.border_thickness,
+                                            dot_color: theme.solid_bg.into(),
                                             text_color: Some(theme.text.normal.into()),
                                         }
                                     })
                                     .gap(structure.small_gap)
+                                    .padding(one_and_half_padding(structure.small_gap))
+                                    .text_size(structure.font_size)
+                                    .spacing(structure.divider_width)
+                                    .animation_duration(Duration::from_millis(150))
                                 })
                                 .padding(structure.small_gap)
                                 .colored_rounded_with_border(

@@ -563,6 +563,7 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
             dp_room.update_live_if_modified(|live| {
                 live.notification_counts = notifications;
             });
+
             let old_members = dp_room.call.members.get();
             let new_members =
                 CallMembers::new(&room, profile_store, &dp_room.call, &own_device).await;

@@ -490,11 +490,11 @@ where
         };
 
         {
-            let (layout, _) = children.next().unwrap();
+            let (dot_layout, _) = children.next().unwrap();
             let progress =
                 dot::progress(&state.animation, state.now, self.is_selected);
 
-            dot::draw(renderer, layout.bounds(), &style, progress);
+            dot::draw(renderer, layout.bounds(), dot_layout.bounds(), &style, progress);
         }
 
         if self.label.is_none() {

@@ -1,5 +1,7 @@
 //! Theming shared by the single [`Single`](super::single::Single) radio
 //! button and the [`Group`](super::group::Group).
+use iced_core::border::Radius;
+
 use crate::core::theme::palette;
 use crate::core::{Background, Color, Theme};
 
@@ -38,7 +40,11 @@ impl Status {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
     /// The [`Background`] of the radio button.
+    pub dot_background: Background,
+    /// The [`Background`] of the whole button.
     pub background: Background,
+    /// The border [`Radius`] of the radio button.
+    pub border_radius: Radius,
     /// The [`Color`] of the dot of the radio button.
     pub dot_color: Color,
     /// The border width of the radio button.
@@ -134,7 +140,9 @@ pub fn legacy(theme: &Theme, status: Status) -> Style {
     let palette = theme.palette();
 
     let active = Style {
+        dot_background: Color::TRANSPARENT.into(),
         background: Color::TRANSPARENT.into(),
+        border_radius: Radius::default(),
         dot_color: palette.primary.strong.color,
         border_width: 1.0,
         border_color: palette.primary.strong.color,
@@ -145,7 +153,7 @@ pub fn legacy(theme: &Theme, status: Status) -> Style {
         Status::Active { .. } => active,
         Status::Hovered { .. } => Style {
             dot_color: palette.primary.strong.color,
-            background: palette.primary.weak.color.into(),
+            dot_background: palette.primary.weak.color.into(),
             ..active
         },
         Status::Disabled { .. } => {
@@ -185,7 +193,9 @@ fn styled(
     };
 
     Style {
-        background: Background::Color(background),
+        dot_background: Background::Color(background),
+        background: Color::TRANSPARENT.into(),
+        border_radius: Radius::default(),
         dot_color: accent.text,
         border_width: 1.0,
         border_color,

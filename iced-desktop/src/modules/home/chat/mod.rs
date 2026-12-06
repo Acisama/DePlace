@@ -556,23 +556,24 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             || self.room.call_started_at().is_some();
 
         // The call area keeps its slot in the layout whether it is shown or not
-        let call_panel: Element<'static, ChatMessage> = if show_call {
-            render_call_members(
-                self.room.clone(),
-                self.room.call().call_participants(),
-                &self.own_device,
-                theme,
-                structure,
-                if self.room.room_type().is_call() {
-                    Direction::Right
-                } else {
-                    Direction::Bottom
-                },
-                *self.name_decoration.borrow(),
-            )
-        } else {
-            w::container(w::Space::new()).width(0).height(0).boxed()
-        };
+        let call_panel: Element<'static, ChatMessage> =
+            if show_call || self.room.room_type().is_call() {
+                render_call_members(
+                    self.room.clone(),
+                    self.room.call().call_participants(),
+                    &self.own_device,
+                    theme,
+                    structure,
+                    if self.room.room_type().is_call() {
+                        Direction::Right
+                    } else {
+                        Direction::Bottom
+                    },
+                    *self.name_decoration.borrow(),
+                )
+            } else {
+                w::container(w::Space::new()).width(0).height(0).boxed()
+            };
 
         let main_content = floating_tile(
             theme,

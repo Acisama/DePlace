@@ -24,6 +24,11 @@ pub(super) fn blend(
         _ => Color::TRANSPARENT,
     };
 
+    let dot_background = Background::Color(animation.interpolate(
+        bg_color(off.dot_background),
+        bg_color(on.dot_background),
+        now,
+    ));
     let background = Background::Color(animation.interpolate(
         bg_color(off.background),
         bg_color(on.background),
@@ -36,6 +41,7 @@ pub(super) fn blend(
     let target = if animation.value() { *on } else { *off };
 
     Style {
+        dot_background,
         background,
         border_color,
         dot_color,
@@ -64,19 +70,30 @@ pub(super) fn progress(
     }
 }
 
-/// Draws the ring into `bounds` and, when `progress > 0`, the center dot
-/// scaled and faded by `progress` so it pops in rather than snapping.
+/// Draws the whole-button background into `bounds`, the ring into
+/// `dot_bounds`, and, when `progress > 0`, the center dot scaled and faded
+/// by `progress` so it pops in rather than snapping.
 pub(super) fn draw<R: Renderer>(
     renderer: &mut R,
     bounds: Rectangle,
+    dot_bounds: Rectangle,
     style: &Style,
     progress: f32,
 ) {
-    let size = bounds.width;
-
     renderer.fill_quad(
         renderer::Quad {
             bounds,
+            border: border::rounded(style.border_radius),
+            ..renderer::Quad::default()
+        },
+        style.background,
+    );
+
+    let size = dot_bounds.width;
+
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds: dot_bounds,
             border: Border {
                 radius: (size / 2.0).into(),
                 width: style.border_width,
@@ -84,7 +101,7 @@ pub(super) fn draw<R: Renderer>(
             },
             ..renderer::Quad::default()
         },
-        style.background,
+        style.dot_background,
     );
 
     if progress > 0.0 {
@@ -97,8 +114,8 @@ pub(super) fn draw<R: Renderer>(
         renderer.fill_quad(
             renderer::Quad {
                 bounds: Rectangle {
-                    x: bounds.x + (bounds.width - scaled) / 2.0,
-                    y: bounds.y + (bounds.height - scaled) / 2.0,
+                    x: dot_bounds.x + (dot_bounds.width - scaled) / 2.0,
+                    y: dot_bounds.y + (dot_bounds.height - scaled) / 2.0,
                     width: scaled,
                     height: scaled,
                 },

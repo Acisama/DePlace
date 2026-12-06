@@ -63,15 +63,15 @@ use crate::core::layout;
 use crate::core::mouse;
 use crate::core::renderer;
 use crate::core::text;
-use crate::core::time::Instant;
+use crate::core::time::{Duration, Instant};
 use crate::core::touch;
 use crate::core::widget;
 use crate::core::widget::operation;
 use crate::core::widget::tree::{self, Tree};
 use crate::core::window;
 use crate::core::{
-    Animation, Color, Element, Event, Font, Layout, Length, Pixels, Rectangle,
-    Shell, Size, Vector, Widget,
+    Animation, Color, Element, Event, Font, Layout, Length, Padding, Pixels,
+    Rectangle, Shell, Size, Vector, Widget,
 };
 use crate::widget::focus;
 
@@ -120,10 +120,12 @@ pub struct Group<
     size: f32,
     spacing: Option<f32>,
     gap: f32,
+    padding: Padding,
     text_size: Option<Pixels>,
     line_height: Option<text::LineHeight>,
     shaping: text::Shaping,
     font: Option<Font>,
+    animation_duration: Duration,
     class: Theme::Class<'a>,
     renderer_: std::marker::PhantomData<Renderer>,
 }
@@ -148,6 +150,10 @@ where
     /// The default gap between a button and its label. Tighter than the
     /// inter-option spacing so the circle and its label read as one unit.
     pub const DEFAULT_GAP: f32 = 6.0;
+
+    /// The default duration of the dot's fade/scale animation when the
+    /// selection changes.
+    pub const DEFAULT_ANIMATION_DURATION: Duration = Duration::from_millis(100);
 
     /// Creates a new [`Group`] from the current `selected` value, the set of
     /// `options`, and a `view` function producing each option's label
@@ -180,10 +186,12 @@ where
             size: Self::DEFAULT_SIZE,
             spacing: None,
             gap: Self::DEFAULT_GAP,
+            padding: Padding::ZERO,
             text_size: None,
             line_height: None,
             shaping: text::Shaping::default(),
             font: None,
+            animation_duration: Self::DEFAULT_ANIMATION_DURATION,
             class: Theme::default(),
             renderer_: std::marker::PhantomData,
         }
@@ -279,6 +287,22 @@ where
     /// [`DEFAULT_GAP`](Self::DEFAULT_GAP).
     pub fn gap(mut self, gap: impl Into<Pixels>) -> Self {
         self.gap = gap.into().0;
+        self
+    }
+
+    /// Sets the padding around each option's dot and label. The
+    /// background still covers the padding, so it reads as part of the
+    /// button rather than empty space around it.
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.padding = padding.into();
+        self
+    }
+
+    /// Sets the duration of the dot's fade/scale animation when the
+    /// selection changes, defaulting to
+    /// [`DEFAULT_ANIMATION_DURATION`](Self::DEFAULT_ANIMATION_DURATION).
+    pub fn animation_duration(mut self, duration: impl Into<Duration>) -> Self {
+        self.animation_duration = duration.into();
         self
     }
 
@@ -401,7 +425,9 @@ where
 
         while state.items.len() < n {
             let i = state.items.len();
-            state.items.push(ItemState::new(self.is_selected(i)));
+            state
+                .items
+                .push(ItemState::new(self.is_selected(i), self.animation_duration));
         }
 
         if state.focused.is_some_and(|i| i >= n) {
@@ -418,11 +444,11 @@ struct ItemState<P: text::Paragraph> {
 }
 
 impl<P: text::Paragraph> ItemState<P> {
-    fn new(is_selected: bool) -> Self {
+    fn new(is_selected: bool, animation_duration: Duration) -> Self {
         ItemState {
             paragraph: paragraph::Plain::default(),
             animation: Animation::new(is_selected)
-                .very_quick()
+                .duration(animation_duration)
                 // cubic-bezier(0, 0, 0.2, 1) — Tailwind v4's `--ease-out`,
                 // the same curve the single radio and checkbox use.
                 .easing(Easing::Custom(|t| {
@@ -483,7 +509,7 @@ where
     fn state(&self) -> tree::State {
         tree::State::new(State::<Renderer::Paragraph> {
             items: (0..self.options.len())
-                .map(|i| ItemState::new(self.is_selected(i)))
+                .map(|i| ItemState::new(self.is_selected(i), self.animation_duration))
                 .collect(),
             now: None,
             focus: None,
@@ -545,6 +571,7 @@ where
 
         let size = self.size;
         let gap = self.gap;
+        let padding = self.padding;
         let spacing = self.spacing.unwrap_or(if self.horizontal {
             Self::DEFAULT_HORIZONTAL_SPACING
         } else {
@@ -557,7 +584,10 @@ where
 
         let limits = limits.width(self.width);
         let dot = Size::new(size, size);
-        let label_limits = limits.shrink(Size::new(dot.width + gap, 0.0));
+        let label_limits = limits.shrink(Size::new(
+            dot.width + gap + padding.left + padding.right,
+            padding.top + padding.bottom,
+        ));
 
         let horizontal = self.horizontal;
         // `main` advances along the layout axis (down for a column, across
@@ -603,6 +633,16 @@ where
 
             layout::next_to_each_other(option_tree, dot, label, gap);
 
+            // Inset the dot and label by the padding, then grow the row to
+            // cover it, so the background still spans the padded area.
+            let inset = Vector::new(padding.left, padding.top);
+            option_tree.children[0].translation += inset;
+            option_tree.children[1].translation += inset;
+            option_tree.size = Size::new(
+                option_tree.size.width + padding.left + padding.right,
+                option_tree.size.height + padding.top + padding.bottom,
+            );
+
             let row_size = option_tree.size;
 
             if horizontal {
@@ -613,6 +653,17 @@ where
                 cross = cross.max(row_size.width);
                 option_tree.translation = Vector::new(0.0, main);
                 main += row_size.height + spacing;
+            }
+        }
+
+        // Stretch every row to the widest (or, horizontally, tallest)
+        // option, so they all share one width and their backgrounds line
+        // up instead of hugging their own content.
+        for option_tree in children.iter_mut().take(state.items.len()) {
+            if horizontal {
+                option_tree.size.height = cross;
+            } else {
+                option_tree.size.width = cross;
             }
         }
 
@@ -882,7 +933,7 @@ where
             let progress =
                 dot::progress(&item.animation, state.now, is_selected);
 
-            dot::draw(renderer, dot_layout.bounds(), &style, progress);
+            dot::draw(renderer, row.bounds(), dot_layout.bounds(), &style, progress);
 
             match &self.content[i] {
                 Content::Text(_) => {
