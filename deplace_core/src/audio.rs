@@ -141,6 +141,9 @@ pub struct Audio {
     /// When the output was last needed, so an unused connection can be
     /// closed after [`OUTPUT_IDLE_CLOSE_AFTER`].
     last_output_use: Instant,
+    /// How many polls in a row the output took no audio at all, so a
+    /// device that is only slow to start is not yanked back and forth.
+    stalled_polls: u8,
     /// Name of the default output device last seen, to notice changes.
     last_default_output: Option<String>,
     /// Live frame players for call audio, so their sinks can be recreated
@@ -176,10 +179,14 @@ pub struct Audio {
 /// One live frame player, as the audio thread sees it.
 struct FramePlayerSlot {
     /// The sink pumping the samples into the current output device.
-    /// Recreated on every device switch.
-    sink: Player,
+    /// Recreated on every device switch, `None` only for the moment it
+    /// takes to replace it, so nothing else can ever read the same buffer.
+    sink: Option<Player>,
     /// The buffer frames from LiveKit land in. Kept across switches.
     samples: Arc<SharedSamples>,
+    /// Overflows seen on the last poll, so a buffer that keeps overflowing
+    /// while nobody reads it can be spotted.
+    overflows: u64,
 }
 
 /// One microphone capture, as the audio thread sees it.
@@ -197,9 +204,23 @@ fn open_default_output() -> Result<MixerDeviceSink> {
     let device = host()
         .default_output_device()
         .context("There is no default sound output device")?;
-    DeviceSinkBuilder::from_device(device)
+    open_output(&device).context("Could not open the default sound output device")
+}
+
+/// Opens one output device, naming what got opened in the log, because a
+/// sound that goes nowhere is blamed on the wrong device otherwise.
+fn open_output(device: &cpal::Device) -> Result<MixerDeviceSink> {
+    let device_sink = DeviceSinkBuilder::from_device(device.clone())
         .and_then(|builder| builder.open_stream())
-        .context("Could not open the default sound output device")
+        .with_context(|| format!("Could not open the output device {}", device_name(device)))?;
+
+    event!(
+        Level::DEBUG,
+        "The sound output runs on {}",
+        device_name(device)
+    );
+
+    Ok(device_sink)
 }
 
 impl Audio {
@@ -220,6 +241,7 @@ impl Audio {
             output: None,
             output_device: None,
             last_output_use: Instant::now(),
+            stalled_polls: 0,
             // Prime the names so the first idle poll doesn't reopen a
             // perfectly fine device just because there was nothing to
             // compare against yet.
@@ -266,18 +288,13 @@ impl Audio {
     /// to the default if the chosen one has vanished.
     fn build_output(&self) -> Result<OutputConn> {
         let device_sink = match &self.output_device {
-            Some(device) => DeviceSinkBuilder::from_device(device.clone())
-                .and_then(|builder| builder.open_stream())
-                .with_context(|| {
-                    format!("Could not open the output device {}", device_name(device))
-                })
-                .or_else(|first_err| {
-                    event!(
-                        Level::WARN,
-                        "The chosen output device is gone, trying the default: {first_err:#}"
-                    );
-                    open_default_output()
-                })?,
+            Some(device) => open_output(device).or_else(|first_err| {
+                event!(
+                    Level::WARN,
+                    "The chosen output device is gone, trying the default: {first_err:#}"
+                );
+                open_default_output()
+            })?,
             None => open_default_output()?,
         };
 
@@ -306,13 +323,38 @@ impl Audio {
             event!(Level::INFO, "Switched the sound output device");
         }
 
-        // Rewire live call players to the new device.
+        // Rewire live call players to the new device. The old sink goes
+        // first: two sinks on one buffer would eat each other's samples.
         let mixer = self.output.as_ref().expect("just set").mixer();
         for slot in self.frame_players.values_mut() {
+            slot.sink = None;
+
             let player = Player::connect_new(mixer);
             player.append(FrameSource::new(Arc::clone(&slot.samples)));
-            slot.sink = player;
+            slot.sink = Some(player);
         }
+
+        self.stalled_polls = 0;
+    }
+
+    /// Whether the output stopped taking audio while frames keep coming,
+    /// which is what a stream whose device vanished underneath it looks
+    /// like: the buffer fills up and every new frame is dropped.
+    fn output_stalled(&mut self) -> bool {
+        let mut stalled = false;
+
+        for slot in self.frame_players.values_mut() {
+            // A paused player is supposed to sit on a full buffer.
+            if slot.samples.paused.load(Ordering::Relaxed) {
+                continue;
+            }
+
+            let overflows = slot.samples.overflows.load(Ordering::Relaxed);
+            stalled |= overflows > slot.overflows;
+            slot.overflows = overflows;
+        }
+
+        stalled
     }
 
     /// Changes the output device, or back to following the default.
@@ -446,8 +488,9 @@ impl Audio {
         self.frame_players.insert(
             id,
             FramePlayerSlot {
-                sink,
+                sink: Some(sink),
                 samples: Arc::clone(&samples),
+                overflows: 0,
             },
         );
 
@@ -737,6 +780,21 @@ impl AudioThread {
                             }
                             if audio.output.is_none() && audio.frame_players_open() {
                                 audio.rebuild_output();
+                            }
+                            // A stream can stay open and still play nothing
+                            if audio.output.is_some() && audio.output_stalled() {
+                                audio.stalled_polls += 1;
+
+                                if audio.stalled_polls >= 2 {
+                                    audio.stalled_polls = 0;
+                                    event!(
+                                        Level::WARN,
+                                        "The sound output stopped playing, reopening it"
+                                    );
+                                    audio.rebuild_output();
+                                }
+                            } else {
+                                audio.stalled_polls = 0;
                             }
                             // Sitting on a sound device while nothing is
                             // happening keeps its cpal worker thread around,
