@@ -71,7 +71,11 @@ impl Frame {
     pub fn stride(&self) -> Option<u32> {
         self.0
             .buffer()
-            .and_then(|buffer| buffer.meta::<VideoMeta>().map(|meta| meta.stride()[0] as u32))
+            .and_then(|buffer| {
+                buffer
+                    .meta::<VideoMeta>()
+                    .map(|meta| meta.stride()[0] as u32)
+            })
             .or_else(|| {
                 let caps = self.0.caps()?;
                 gstreamer_video::VideoInfo::from_caps(&caps)
@@ -281,7 +285,11 @@ impl VolumeState {
 
     /// The multiplier a playback chain should apply right now: `0.0` if muted.
     pub fn effective(&self) -> f64 {
-        if self.muted() { 0.0 } else { f64::from(self.volume()) }
+        if self.muted() {
+            0.0
+        } else {
+            f64::from(self.volume())
+        }
     }
 }
 
@@ -338,7 +346,12 @@ impl Video {
         let text_sink: gst::Element = pipeline.property("text-sink");
         let text_sink = text_sink.downcast::<gst_app::AppSink>().unwrap();
 
-        Self::from_gst_pipeline(pipeline, video_sink, Some(text_sink), VolumeState::default())
+        Self::from_gst_pipeline(
+            pipeline,
+            video_sink,
+            Some(text_sink),
+            VolumeState::default(),
+        )
     }
 
     /// Creates a new video based on an existing GStreamer pipeline and appsink.
@@ -395,7 +408,9 @@ impl Video {
                 break;
             }
 
-            if let Some(message) = bus.pop() && let gst::MessageView::Error(error) = message.view() {
+            if let Some(message) = bus.pop()
+                && let gst::MessageView::Error(error) = message.view()
+            {
                 cleanup!(Err(error.error()))?;
             }
 
@@ -764,10 +779,8 @@ impl Video {
                     let frame_guard = inner.frame.lock().map_err(|_| Error::Lock)?;
                     let frame = frame_guard.readable().ok_or(Error::Lock)?;
                     let stride = frame_guard.stride();
-                    let chroma_offset = frame_guard.uv_offset(
-                        stride.unwrap_or(width as u32),
-                        height as u32,
-                    );
+                    let chroma_offset =
+                        frame_guard.uv_offset(stride.unwrap_or(width as u32), height as u32);
 
                     Ok(img::Handle::from_rgba(
                         inner.width as u32 / downscale,

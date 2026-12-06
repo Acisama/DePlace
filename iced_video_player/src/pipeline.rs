@@ -484,8 +484,7 @@ impl Primitive for VideoPrimitive {
         if self.upload_frame || pipeline.needs_upload(self.video_id) {
             let frame_guard = self.frame.lock().expect("lock frame mutex");
             let stride = frame_guard.stride();
-            let chroma_offset =
-                frame_guard.uv_offset(stride.unwrap_or(self.size.0), self.size.1);
+            let chroma_offset = frame_guard.uv_offset(stride.unwrap_or(self.size.0), self.size.1);
             if let Some(readable) = frame_guard.readable() {
                 pipeline.upload(
                     device,

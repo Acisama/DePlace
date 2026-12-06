@@ -118,12 +118,11 @@ impl RoomSendingExt for Room {
                 (AttachmentInfo::Image(info), None)
             }
             mime::VIDEO => {
-                let metadata =
-                    super::video_info::probe_video(
-                        &data,
-                        source_path.as_deref(),
-                        &format!(".{}", mime_type.subtype()),
-                    );
+                let metadata = super::video_info::probe_video(
+                    &data,
+                    source_path.as_deref(),
+                    &format!(".{}", mime_type.subtype()),
+                );
 
                 let thumbnail = metadata.thumbnail_jpeg.map(|jpeg| {
                     (
@@ -289,12 +288,11 @@ impl RoomSendingExt for Timeline {
                 (AttachmentInfo::Image(info), None)
             }
             mime::VIDEO => {
-                let metadata =
-                    super::video_info::probe_video(
-                        &data,
-                        source_path.as_deref(),
-                        &format!(".{}", mime_type.subtype()),
-                    );
+                let metadata = super::video_info::probe_video(
+                    &data,
+                    source_path.as_deref(),
+                    &format!(".{}", mime_type.subtype()),
+                );
 
                 let thumbnail = metadata.thumbnail_jpeg.map(|jpeg| {
                     (

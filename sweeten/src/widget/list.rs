@@ -512,7 +512,8 @@ where
 
                             // Appending a row changes who is last, so queue
                             // an update to re-measure the previous row.
-                            if current >= 1 && current + 1 == self.content.len() {
+                            if current >= 1 && current + 1 == self.content.len()
+                            {
                                 changes.push_front(Change::Updated {
                                     original: current - 1,
                                     current: current - 1,
@@ -769,8 +770,8 @@ where
                     element.diff(&mut tree);
 
                     element.layout(&mut tree, renderer, &state.last_limits);
-                    let layout =
-                        Layout::new(tree.size).move_to((0.0, offsets[start + i]));
+                    let layout = Layout::new(tree.size)
+                        .move_to((0.0, offsets[start + i]));
 
                     state.visible_layouts.insert(i, (start + i, layout, tree));
                     self.visible_elements.insert(i, element);
@@ -797,8 +798,8 @@ where
                     element.diff(&mut tree);
 
                     element.layout(&mut tree, renderer, &state.last_limits);
-                    let layout =
-                        Layout::new(tree.size).move_to((0.0, offsets[last_visible + i]));
+                    let layout = Layout::new(tree.size)
+                        .move_to((0.0, offsets[last_visible + i]));
 
                     state.visible_layouts.push((
                         last_visible + i,
@@ -1742,7 +1743,12 @@ mod tests {
         fn size(&self) -> Size<Length> {
             Size::new(Length::Fill, Length::Shrink)
         }
-        fn layout(&mut self, tree: &mut Tree, _renderer: &(), limits: &layout::Limits) {
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            _renderer: &(),
+            limits: &layout::Limits,
+        ) {
             let height = if limits.max.width > 600.0 { 20.0 } else { 60.0 };
             tree.size = Size::new(limits.max.width.min(1000.0), height);
         }
@@ -1781,7 +1787,10 @@ mod tests {
         // Regression where rows materialized during a batched re-measure
         // after a large resize never moved to their new offsets.
         const SPACING: f32 = 8.0;
-        let view = |_index: usize, _key: u8, _item: Rc<u8>| -> Element<'static, Never, Theme, ()> {
+        let view = |_index: usize,
+                    _key: u8,
+                    _item: Rc<u8>|
+         -> Element<'static, Never, Theme, ()> {
             WidthSensitiveRow.into()
         };
 
@@ -1806,7 +1815,8 @@ mod tests {
             height: 500.0,
         };
 
-        let content = Content::with_items((0..100u8).map(|i| (i, 0u8)).collect());
+        let content =
+            Content::with_items((0..100u8).map(|i| (i, 0u8)).collect());
         let mut shared = content.clone();
         let mut element: Element<'static, Never, Theme, ()> =
             List::new(content, view).spacing(SPACING).into();
@@ -1820,7 +1830,8 @@ mod tests {
                 std::time::Instant::now(),
             ));
             let mut bus: shell::Bus<Never> = shell::Bus::new();
-            let mut shell = Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
+            let mut shell =
+                Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
             let frame_layout = Layout::new(tree.size);
             element.update(
                 &mut tree,
@@ -1847,7 +1858,8 @@ mod tests {
                 std::time::Instant::now(),
             ));
             let mut bus: shell::Bus<Never> = shell::Bus::new();
-            let mut shell = Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
+            let mut shell =
+                Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
             let frame_layout = Layout::new(tree.size);
             element.update(
                 &mut tree,
@@ -1890,13 +1902,15 @@ mod tests {
     fn update_of_last_item_is_folded_into_total_height() {
         // Regression where updating the last item skipped folding its
         // new height into the total, hiding the row's bottom on scroll.
-        let height_item =
-            |_index: usize, _key: u8, item: Rc<u8>| -> Element<'static, Never, Theme, ()> {
-                iced_widget::Space::new()
-                    .width(100)
-                    .height(*item as f32 * 20.0)
-                    .boxed()
-            };
+        let height_item = |_index: usize,
+                           _key: u8,
+                           item: Rc<u8>|
+         -> Element<'static, Never, Theme, ()> {
+            iced_widget::Space::new()
+                .width(100)
+                .height(*item as f32 * 20.0)
+                .boxed()
+        };
 
         let content = Content::with_items((0..5u8).map(|i| (i, 1u8)).collect());
         let mut shared = content.clone();
@@ -1933,7 +1947,8 @@ mod tests {
             std::time::Instant::now(),
         ));
         let mut bus: shell::Bus<Never> = shell::Bus::new();
-        let mut shell = Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
+        let mut shell =
+            Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
         element.update(
             tree,
             &redraw,
@@ -1974,11 +1989,7 @@ mod tests {
         rows.sort_by_key(|(i, _)| *i);
         assert!(!rows.is_empty());
         for w in rows.windows(2) {
-            assert_ne!(
-                w[0].0, w[1].0,
-                "row {} materialized twice",
-                w[0].0
-            );
+            assert_ne!(w[0].0, w[1].0, "row {} materialized twice", w[0].0);
             assert!(
                 w[1].0 > w[0].0,
                 "visible rows not sorted: {} then {}",
@@ -2000,7 +2011,11 @@ mod tests {
     }
 
     // assert_rows_in_order for lists of uniform-height rows.
-    fn assert_uniform_rows_in_order(state: &State, spacing: f32, row_height: f32) {
+    fn assert_uniform_rows_in_order(
+        state: &State,
+        spacing: f32,
+        row_height: f32,
+    ) {
         for (i, layout, _) in &state.visible_layouts {
             assert_eq!(layout.bounds().height, row_height, "row {i} height");
         }
@@ -2029,7 +2044,9 @@ mod tests {
         // bottom, rebuilding the view every frame like the app does.
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         assert!(matches!(state_of(&tree).task, Task::Idle));
@@ -2044,7 +2061,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
 
@@ -2056,7 +2075,10 @@ mod tests {
         // Offsets must be contiguous since they are pure cumulative row
         // heights, with spacing added per-row at draw time.
         assert_eq!(state.offsets.len(), ROWS as usize + 2);
-        assert_eq!(state.offsets.last(), Some(&(total_after - ROWS as f32 * SPACING)));
+        assert_eq!(
+            state.offsets.last(),
+            Some(&(total_after - ROWS as f32 * SPACING))
+        );
         for i in 0..=ROWS as usize {
             let expected = i as f32 * 20.0;
             assert!(
@@ -2086,15 +2108,18 @@ mod tests {
         const ROWS: u8 = 10;
         const VIEWPORT: f32 = 100.0;
 
-        let height_item =
-            |_index: usize, _key: u8, item: Rc<u8>| -> Element<'static, Never, Theme, ()> {
-                iced_widget::Space::new()
-                    .width(100)
-                    .height(*item as f32 * 20.0)
-                    .boxed()
-            };
+        let height_item = |_index: usize,
+                           _key: u8,
+                           item: Rc<u8>|
+         -> Element<'static, Never, Theme, ()> {
+            iced_widget::Space::new()
+                .width(100)
+                .height(*item as f32 * 20.0)
+                .boxed()
+        };
 
-        let content = Content::with_items((0..ROWS).map(|i| (i, 1u8)).collect());
+        let content =
+            Content::with_items((0..ROWS).map(|i| (i, 1u8)).collect());
         let mut shared = content.clone();
         let mut tree = {
             let mut element: Element<'static, Never, Theme, ()> =
@@ -2106,7 +2131,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), height_item).spacing(SPACING).into();
+                List::new(shared.clone(), height_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         assert!(matches!(state_of(&tree).task, Task::Idle));
@@ -2117,13 +2144,17 @@ mod tests {
         let _ = shared.get_index_mut(ROWS as usize);
         for _ in 0..2 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), height_item).spacing(SPACING).into();
+                List::new(shared.clone(), height_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         *shared.get_index_mut(ROWS as usize).unwrap() = 2;
         for _ in 0..2 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), height_item).spacing(SPACING).into();
+                List::new(shared.clone(), height_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
 
@@ -2131,7 +2162,10 @@ mod tests {
         assert!(matches!(state.task, Task::Idle));
         assert_eq!(
             tree.size,
-            Size::new(100.0, (ROWS as f32 * 20.0 + 40.0) + ROWS as f32 * SPACING)
+            Size::new(
+                100.0,
+                (ROWS as f32 * 20.0 + 40.0) + ROWS as f32 * SPACING
+            )
         );
         // The previously-last row keeps its original height and offset.
         let prev = state
@@ -2165,7 +2199,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         assert!(matches!(state_of(&tree).task, Task::Idle));
@@ -2177,7 +2213,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
 
@@ -2192,9 +2230,14 @@ mod tests {
                 state.offsets[i]
             );
         }
-        let mut rows: Vec<usize> = state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
+        let mut rows: Vec<usize> =
+            state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
         rows.sort_unstable();
-        assert_eq!(rows.last(), Some(&(ROWS as usize + 2)), "newest row visible");
+        assert_eq!(
+            rows.last(),
+            Some(&(ROWS as usize + 2)),
+            "newest row visible"
+        );
         assert_uniform_rows_in_order(state, SPACING, 20.0);
     }
 
@@ -2224,11 +2267,16 @@ mod tests {
         };
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
         assert!(matches!(state_of(&tree).task, Task::Idle));
-        assert_eq!(tree.size, Size::new(100.0, ROWS as f32 * 20.0 + (ROWS - 1) as f32 * SPACING));
+        assert_eq!(
+            tree.size,
+            Size::new(100.0, ROWS as f32 * 20.0 + (ROWS - 1) as f32 * SPACING)
+        );
 
         // Older messages arrive at the front, keyed to sort before the
         // existing ones in the index map.
@@ -2238,7 +2286,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
 
@@ -2286,7 +2336,9 @@ mod tests {
         };
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
         assert_eq!(state_of(&tree).visible_layouts.len(), ROWS as usize);
@@ -2296,7 +2348,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
 
@@ -2313,7 +2367,8 @@ mod tests {
         // Nine rows remain, reindexed contiguously so the former index 5
         // row now sits at index 4.
         assert_eq!(state.visible_layouts.len(), 9);
-        let mut indices: Vec<usize> = state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
+        let mut indices: Vec<usize> =
+            state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
         indices.sort_unstable();
         assert_eq!(indices, (0..9).collect::<Vec<_>>());
         assert_uniform_rows_in_order(state, SPACING, 20.0);
@@ -2327,15 +2382,18 @@ mod tests {
         const ROWS: u8 = 10;
         const VIEWPORT: f32 = 400.0; // everything visible
 
-        let height_item =
-            |_index: usize, _key: u8, item: Rc<u8>| -> Element<'static, Never, Theme, ()> {
-                iced_widget::Space::new()
-                    .width(100)
-                    .height(*item as f32 * 20.0)
-                    .boxed()
-            };
+        let height_item = |_index: usize,
+                           _key: u8,
+                           item: Rc<u8>|
+         -> Element<'static, Never, Theme, ()> {
+            iced_widget::Space::new()
+                .width(100)
+                .height(*item as f32 * 20.0)
+                .boxed()
+        };
 
-        let content = Content::with_items((0..ROWS).map(|i| (i, 1u8)).collect());
+        let content =
+            Content::with_items((0..ROWS).map(|i| (i, 1u8)).collect());
         let mut shared = content.clone();
         let mut tree = {
             let mut element: Element<'static, Never, Theme, ()> =
@@ -2353,28 +2411,42 @@ mod tests {
         };
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), height_item).spacing(SPACING).into();
+                List::new(shared.clone(), height_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
-        assert_eq!(tree.size, Size::new(100.0, ROWS as f32 * 20.0 + (ROWS - 1) as f32 * SPACING));
+        assert_eq!(
+            tree.size,
+            Size::new(100.0, ROWS as f32 * 20.0 + (ROWS - 1) as f32 * SPACING)
+        );
 
         // Row 3 triples in height.
         *shared.get_index_mut(3).unwrap() = 3;
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), height_item).spacing(SPACING).into();
+                List::new(shared.clone(), height_item)
+                    .spacing(SPACING)
+                    .into();
             frame(&mut element, &mut tree, &viewport);
         }
 
         let state = state_of(&tree);
         assert_eq!(
             tree.size,
-            Size::new(100.0, (ROWS as f32 * 20.0 + 40.0) + (ROWS - 1) as f32 * SPACING)
+            Size::new(
+                100.0,
+                (ROWS as f32 * 20.0 + 40.0) + (ROWS - 1) as f32 * SPACING
+            )
         );
         // Rows before 3 are untouched; rows after 3 shift down by 40.
         assert!((state.offsets[3] - 60.0).abs() < 0.01);
-        assert!((state.offsets[4] - 120.0).abs() < 0.01, "offset[4] = {}", state.offsets[4]);
+        assert!(
+            (state.offsets[4] - 120.0).abs() < 0.01,
+            "offset[4] = {}",
+            state.offsets[4]
+        );
         assert!(
             (state.offsets[10] - (10.0 * 20.0 + 40.0)).abs() < 0.01,
             "total offset = {}",
@@ -2410,7 +2482,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         assert!(matches!(state_of(&tree).task, Task::Idle));
@@ -2420,7 +2494,9 @@ mod tests {
 
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
 
@@ -2473,7 +2549,9 @@ mod tests {
 
         let mut run_frame = |shared: &Content<u8, u8>, tree: &mut Tree| {
             let list: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), fixed_item).spacing(SPACING).into();
+                List::new(shared.clone(), fixed_item)
+                    .spacing(SPACING)
+                    .into();
             let mut scroller: Element<'static, Never, Theme, ()> =
                 iced_widget::Scrollable::new(list)
                     .width(Length::Fill)
@@ -2485,7 +2563,8 @@ mod tests {
                 std::time::Instant::now(),
             ));
             let mut bus: shell::Bus<Never> = shell::Bus::new();
-            let mut shell = Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
+            let mut shell =
+                Shell::new(&window::Headless, shell::Waker::noop(), &mut bus);
             scroller.update(
                 tree,
                 &redraw,
@@ -2517,7 +2596,9 @@ mod tests {
         let total = (ROWS + 1) as f32 * 20.0 + ROWS as f32 * SPACING;
         assert_eq!(state.offsets.len(), ROWS as usize + 2);
         assert!(
-            (state.offsets[ROWS as usize + 1] - total + ROWS as f32 * SPACING).abs() < 0.01,
+            (state.offsets[ROWS as usize + 1] - total + ROWS as f32 * SPACING)
+                .abs()
+                < 0.01,
             "total offset = {}",
             state.offsets[ROWS as usize + 1]
         );
@@ -2528,7 +2609,8 @@ mod tests {
                 state.offsets[i]
             );
         }
-        let mut rows: Vec<usize> = state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
+        let mut rows: Vec<usize> =
+            state.visible_layouts.iter().map(|(i, _, _)| *i).collect();
         rows.sort_unstable();
         assert_eq!(rows.last(), Some(&(ROWS as usize)), "new row materialized");
         assert_uniform_rows_in_order(state, SPACING, 20.0);
@@ -2547,7 +2629,10 @@ mod tests {
         // the timeline's bottom padding.
         let len = Rc::new(std::cell::Cell::new(ROWS as usize));
         let make_view = |len: Rc<std::cell::Cell<usize>>| {
-            move |index: usize, _key: u8, _item: Rc<u8>| -> Element<'static, Never, Theme, ()> {
+            move |index: usize,
+                  _key: u8,
+                  _item: Rc<u8>|
+                  -> Element<'static, Never, Theme, ()> {
                 iced_widget::Space::new()
                     .width(100)
                     .height(if index == len.get() - 1 {
@@ -2563,7 +2648,9 @@ mod tests {
         let mut shared = content.clone();
         let mut tree = {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(content, make_view(len.clone())).spacing(SPACING).into();
+                List::new(content, make_view(len.clone()))
+                    .spacing(SPACING)
+                    .into();
             let mut tree = Tree::new(&element);
             element.diff(&mut tree);
             tree
@@ -2572,7 +2659,9 @@ mod tests {
         // Settle with all ten rows materialized at the bottom.
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), make_view(len.clone())).spacing(SPACING).into();
+                List::new(shared.clone(), make_view(len.clone()))
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
         let state = state_of(&tree);
@@ -2581,22 +2670,29 @@ mod tests {
             .iter()
             .find(|(i, _, _)| *i == ROWS as usize - 1)
             .map(|(_, l, _)| l.bounds().height);
-        assert_eq!(last_height, Some(20.0 + LAST_ROW_PADDING), "last row measured with padding");
+        assert_eq!(
+            last_height,
+            Some(20.0 + LAST_ROW_PADDING),
+            "last row measured with padding"
+        );
 
         // Send a message so the previous row is no longer last.
         shared.push(ROWS, ROWS);
         len.set(ROWS as usize + 1);
         for _ in 0..3 {
             let mut element: Element<'static, Never, Theme, ()> =
-                List::new(shared.clone(), make_view(len.clone())).spacing(SPACING).into();
+                List::new(shared.clone(), make_view(len.clone()))
+                    .spacing(SPACING)
+                    .into();
             frame_bottom(&mut element, &mut tree, VIEWPORT);
         }
 
         let state = state_of(&tree);
         // Only the newest row may carry the bottom padding; the previously
         // last row must have been re-measured without it.
-        let new_total =
-            ROWS as f32 * 20.0 + (20.0 + LAST_ROW_PADDING) + ROWS as f32 * SPACING;
+        let new_total = ROWS as f32 * 20.0
+            + (20.0 + LAST_ROW_PADDING)
+            + ROWS as f32 * SPACING;
         assert_eq!(
             tree.size,
             Size::new(100.0, new_total),
@@ -2609,7 +2705,14 @@ mod tests {
         let prev = prev
             .map(|(_, l, _)| l.bounds())
             .expect("previously-last row stays visible");
-        assert_eq!(prev.height, 20.0, "previously-last row re-measured without padding");
-        assert_eq!(prev.y, state.offsets[ROWS as usize - 1], "previously-last row y");
+        assert_eq!(
+            prev.height, 20.0,
+            "previously-last row re-measured without padding"
+        );
+        assert_eq!(
+            prev.y,
+            state.offsets[ROWS as usize - 1],
+            "previously-last row y"
+        );
     }
 }

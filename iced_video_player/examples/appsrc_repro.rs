@@ -55,15 +55,21 @@ fn main() {
     appsrc.set_max_bytes(MAX_QUEUE_BYTES);
     appsrc.set_size(file_size as i64);
 
-    let decodebin = gst::ElementFactory::make("decodebin").name("decoder").build().unwrap();
+    let decodebin = gst::ElementFactory::make("decodebin")
+        .name("decoder")
+        .build()
+        .unwrap();
 
     let video_bin = gst::parse::bin_from_description(
         "queue ! videoscale ! videoconvert ! appsink name=iced_video drop=true sync=true caps=video/x-raw,format=NV12,pixel-aspect-ratio=1/1",
         true,
     )
     .unwrap();
-    let audio_bin =
-        gst::parse::bin_from_description("queue ! audioconvert ! audioresample ! autoaudiosink sync=true", true).unwrap();
+    let audio_bin = gst::parse::bin_from_description(
+        "queue ! audioconvert ! audioresample ! autoaudiosink sync=true",
+        true,
+    )
+    .unwrap();
 
     pipeline
         .add_many([
@@ -79,7 +85,9 @@ fn main() {
         let video_bin = video_bin.clone();
         let audio_bin = audio_bin.clone();
         decodebin.connect_pad_added(move |_, pad| {
-            let Some(caps) = pad.current_caps() else { return };
+            let Some(caps) = pad.current_caps() else {
+                return;
+            };
             let Some(s) = caps.structure(0) else { return };
             if s.name().starts_with("video") {
                 if let Some(target) = video_bin.static_pad("sink") {
@@ -100,9 +108,8 @@ fn main() {
             .seek_data(move |_, offset| {
                 eprintln!("[seek_data] offset={offset}, waiting for feeder ack");
                 let (ack_tx, ack_rx) = channel::<()>();
-                let ok =
-                    callback_tx.send(FeedSignal::Seek(offset, ack_tx)).is_ok()
-                        && ack_rx.recv().is_ok();
+                let ok = callback_tx.send(FeedSignal::Seek(offset, ack_tx)).is_ok()
+                    && ack_rx.recv().is_ok();
                 eprintln!("[seek_data] offset={offset} acked={ok}");
                 ok
             })
@@ -208,7 +215,7 @@ fn pump(
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("disconnected".into())
+                    return Err("disconnected".into());
                 }
             }
         }
@@ -234,7 +241,7 @@ fn pump(
                         std::thread::sleep(std::time::Duration::from_millis(10));
                     }
                     _ => return Err("push failed".into()),
-                }
+                },
             }
         }
     }

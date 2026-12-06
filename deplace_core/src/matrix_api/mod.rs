@@ -23,8 +23,7 @@ pub mod sync;
 pub mod video_info;
 
 use crate::{
-    APP_NAME,
-    DEVICE_DISPLAY_NAME,
+    APP_NAME, DEVICE_DISPLAY_NAME,
     keybinds::Keybinds,
     keyring::{self, StoredSession, get_or_create_store_key},
     matrix_api::sync::{SYNC_POLL_TIMEOUT, spawn_sync_runners},

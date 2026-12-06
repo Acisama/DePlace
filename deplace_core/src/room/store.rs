@@ -478,7 +478,10 @@ async fn fetch_parent_spaces(room: &Room, room_id: &RoomId) -> HashMap<OwnedRoom
         }
         .and_then(|v| v.as_original().cloned());
 
-        parents.insert(parent_room.room_id().to_owned(), child_order(original_event));
+        parents.insert(
+            parent_room.room_id().to_owned(),
+            child_order(original_event),
+        );
     }
 
     parents

@@ -149,7 +149,8 @@ where
         if has_header {
             for header in headers {
                 cells.push(
-                    header.unwrap_or_else(|| iced_widget::Space::new()._boxed()),
+                    header
+                        .unwrap_or_else(|| iced_widget::Space::new()._boxed()),
                 );
             }
         }

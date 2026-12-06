@@ -1,6 +1,5 @@
 use iced::{
-    Alignment, Background, Color, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
-    Vector,
+    Alignment, Background, Color, Event, Length, Padding, Rectangle, Renderer, Size, Theme, Vector,
     advanced::{
         Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer,
         widget::{Meta, Operation, Tree, tree},

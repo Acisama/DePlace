@@ -183,7 +183,11 @@ pub fn sanitize_filename(name: &str) -> String {
         })
         .collect();
 
-    if sanitized.is_empty() { "_".to_owned() } else { sanitized }
+    if sanitized.is_empty() {
+        "_".to_owned()
+    } else {
+        sanitized
+    }
 }
 
 pub fn format_avatar_name(id: &str, size: u32) -> String {

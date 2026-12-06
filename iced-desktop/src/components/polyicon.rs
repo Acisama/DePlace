@@ -120,8 +120,12 @@ impl<Message> canvas::Program<Message> for IcedPolyIcon {
         let outer_radius = edge - stroke_width / 2.0;
 
         let outer_rotation = UP - p * FRAC_PI_2;
-        let outline_path =
-            regular_polygon_path(center, outer_radius, self.content.outline_shape, outer_rotation);
+        let outline_path = regular_polygon_path(
+            center,
+            outer_radius,
+            self.content.outline_shape,
+            outer_rotation,
+        );
         frame.fill(&outline_path, self.background);
         frame.stroke(
             &outline_path,
