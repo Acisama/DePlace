@@ -551,22 +551,37 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             .boxed()
         };
 
+        let show_call = self.room.has_call()
+            || self.room.call().join_progress().is_some()
+            || self.room.call_started_at().is_some();
+
+        // The call area keeps its slot in the layout whether it is shown or not
+        let call_panel: Element<'static, ChatMessage> = if show_call {
+            render_call_members(
+                self.room.clone(),
+                self.room.call().call_participants(),
+                &self.own_device,
+                theme,
+                structure,
+                if self.room.room_type().is_call() {
+                    Direction::Right
+                } else {
+                    Direction::Bottom
+                },
+                *self.name_decoration.borrow(),
+            )
+        } else {
+            w::container(w::Space::new()).width(0).height(0).boxed()
+        };
+
         let main_content = floating_tile(
             theme,
             structure,
             if self.room.room_type().is_call() {
                 w::row![
-                    w::container(render_call_members(
-                        self.room.clone(),
-                        self.room.call().call_participants(),
-                        &self.own_device,
-                        theme,
-                        structure,
-                        Direction::Right,
-                        *self.name_decoration.borrow()
-                    ))
-                    .width(Length::FillPortion(3))
-                    .height(Fill),
+                    w::container(call_panel)
+                        .width(Length::FillPortion(3))
+                        .height(Fill),
                     w::container(timeline_with_input)
                         .width(Length::FillPortion(1))
                         .height(Fill)
@@ -574,19 +589,13 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 .height(Fill)
                 .width(Fill)
                 .boxed()
-            } else if self.room.has_call() {
+            } else {
                 w::column![
-                    w::container(render_call_members(
-                        self.room.clone(),
-                        self.room.call().call_participants(),
-                        &self.own_device,
-                        theme,
-                        structure,
-                        Direction::Bottom,
-                        *self.name_decoration.borrow()
-                    ))
-                    .height(Length::FillPortion(1))
-                    .width(Fill),
+                    w::container(call_panel).width(Fill).height(if show_call {
+                        Length::FillPortion(1)
+                    } else {
+                        Length::Fixed(0.0)
+                    }),
                     w::container(timeline_with_input)
                         .height(Length::FillPortion(3))
                         .width(Fill)
@@ -594,8 +603,6 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 .height(Fill)
                 .width(Fill)
                 .boxed()
-            } else {
-                timeline_with_input.boxed()
             },
         )
         .height(Fill)
