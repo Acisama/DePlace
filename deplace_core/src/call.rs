@@ -275,6 +275,13 @@ impl RoomCall {
         *self.join_progress.get()
     }
 
+    /// Marks the join as started before the task doing it has reported
+    /// anything, so the ui can show it from the press on instead of from
+    /// the first step the task reaches.
+    pub fn begin_join(&self) {
+        self.join_progress.set(Some(CallJoinStep::Authenticating));
+    }
+
     /// A stand-in call member for our own entry while a join is in
     /// progress but our membership event hasn't made it into the call
     /// members yet, with it the join progress can be rendered from

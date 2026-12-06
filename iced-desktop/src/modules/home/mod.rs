@@ -522,6 +522,10 @@ fn join_call(state: &AppState, room: DePlaceRoom) -> Option<HomeAction> {
         return None;
     }
 
+    // The join itself starts in a task that is only polled after this view
+    // update, so it is marked here already to give an immediate response
+    room.call().begin_join();
+
     Some(HomeAction::Run(Task::future(async move {
         // The returned handle is already registered in the call registry,
         // from where the frontend can reach it via `call_registry.get`.

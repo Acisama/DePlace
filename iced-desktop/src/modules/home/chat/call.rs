@@ -57,6 +57,9 @@ pub fn render_call_members(
         .height(Fill)
     };
 
+    // While our own join runs the overlay says how far it got
+    let joining = room.call().join_progress();
+
     let join_stuff = || {
         w::column![
             room.render_name_decorated(
@@ -64,14 +67,14 @@ pub fn render_call_members(
                 decoration,
                 theme.text.normal
             ),
-            w::text(if !room.has_call() {
-                "No one is currently in this call"
-            } else {
-                "Ready to join the conversation?"
+            w::text(match joining {
+                Some(step) => step.label(),
+                None if !room.has_call() => "No one is currently in this call",
+                None => "Ready to join the conversation?",
             })
             .size(structure.font_size)
             .color(theme.text.normal),
-            animated_button("Join Call")
+            joining.is_none().then(|| animated_button("Join Call")
                 .padding(one_and_half_padding(structure.small_gap))
                 .on_press(ChatMessage::JoinCall)
                 .style(move |hovered| ButtonStyle {
@@ -91,7 +94,7 @@ pub fn render_call_members(
                         theme.colors.success.into()
                     },
                     ..Default::default()
-                })
+                }))
         ]
         .width(Fill)
         .spacing(structure.small_gap)
