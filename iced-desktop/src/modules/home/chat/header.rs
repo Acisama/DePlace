@@ -168,6 +168,12 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
         };
 
         let is_in_call = self.room.call().own_user_device_is_in_call();
+        // A join that is still running is left by the same button, so a slow
+        // join can be given up instead of leaving the user waiting for it. A
+        // join that was left but is still winding down keeps the button red
+        // too since it cannot be started again before the old one is through.
+        let joining = self.room.call().is_joining();
+        let call_active = is_in_call || joining;
 
         let download = self.media_processor.current_download();
         let compression = self.media_processor.current_compression();
@@ -249,24 +255,26 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         "Call button, press it to start or leave a voice call",
                         render_icon(
                             theme.text.dim.into(),
-                            if is_in_call {
+                            if call_active {
                                 theme.colors.red.into()
                             } else {
                                 theme.colors.green.into()
                             },
                             false,
-                            if is_in_call {
+                            if call_active {
                                 DISCONNECT
                             } else {
                                 CONNECT
                             },
-                            if is_in_call {
+                            if call_active {
                                 HeaderMessage::LeaveCall
                             } else {
                                 HeaderMessage::JoinCall
                             },
                             if is_in_call {
                                 "Leave Call"
+                            } else if joining {
+                                "Leave the call that is being joined"
                             } else {
                                 "Start Voice Call"
                             }

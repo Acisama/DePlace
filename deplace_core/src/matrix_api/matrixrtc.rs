@@ -394,24 +394,70 @@ pub async fn join_matrixrtc_call(
 ) -> anyhow::Result<Arc<crate::call::LivekitCall>> {
     let progress_room = room.clone();
     let progress_wake = state_wake.clone();
+    let cancel = room.call().join_cancel_token();
+    let undo_room = room.clone();
+    let undo_device = own_device.clone();
+    let undo_manager = livekit_room_manager.clone();
 
-    let result = join_call_in_steps(
-        room,
-        profile_store,
-        own_device,
-        livekit_room_manager,
-        call_registry,
-        audio,
-        state_wake,
-    )
-    .await;
+    // Left while joining: the work is dropped where it stands, everything it may already have written is taken back below.
+    let result = tokio::select! {
+        () = cancel.cancelled() => {
+            event!(Level::INFO, "The call was left before the join was through");
+            Err(anyhow!("The join into the call was left"))
+        }
+        result = join_call_in_steps(
+            room,
+            profile_store,
+            own_device,
+            livekit_room_manager,
+            call_registry,
+            audio,
+            state_wake,
+        ) => result,
+    };
 
     if result.is_err() {
-        progress_room.call.join_progress.set(None);
+        // Dropped mid-step, so the join could not take back what it wrote
+        // itself. The membership is only out from the signaling step on.
+        if cancel.is_cancelled() {
+            undo_stopped_join(&undo_room, &undo_device, &undo_manager).await;
+        }
+
+        // Through, one way or another: the room may join again
+        progress_room.call.end_join();
         progress_wake.send_modify(|_| ());
     }
 
     result
+}
+
+/// Takes back what a join that was stopped half way may have written, so the
+/// membership in the room and the entry in the room manager, whose LiveKit
+/// room is closed by dropping it.
+async fn undo_stopped_join(
+    room: &DePlaceRoom,
+    own_device: &UserDevice,
+    livekit_room_manager: &LiveKitRoomManager,
+) {
+    livekit_room_manager
+        .lock()
+        .await
+        .remove(&room.room_id().to_string());
+
+    if !matches!(
+        room.call().join_progress(),
+        Some(CallJoinStep::Signaling | CallJoinStep::Connecting | CallJoinStep::Preparing)
+    ) {
+        return;
+    }
+
+    if let Err(e) = withdraw_call_membership(&room.room, own_device).await {
+        event!(
+            Level::WARN,
+            "Could not withdraw the call membership in {} after the join was left: {e:#}",
+            room.room_id()
+        );
+    }
 }
 
 /// Reports how far the join got and wakes the ui about it.
@@ -823,7 +869,7 @@ async fn finish_joining_call(
     dp_room.call.active.set(Some(call.clone()));
 
     // The join is done, nothing to show progress about anymore
-    dp_room.call.join_progress.set(None);
+    dp_room.call.end_join();
     call.wake();
 
     // handle events

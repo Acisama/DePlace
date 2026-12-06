@@ -517,8 +517,9 @@ fn join_call(state: &AppState, room: DePlaceRoom) -> Option<HomeAction> {
     let calls_tick = state.calls_tick().clone();
     let profile_store = state.profile_store();
 
-    // Spamming the button shouldn't try to join the call multiple times
-    if room.call().join_progress().is_some() || call_registry.get(room.room_id()).is_some() {
+    // Spamming the button shouldn't try to join the call multiple times, and
+    // a join that was left but is still winding down counts as running
+    if room.call().is_joining() || call_registry.get(room.room_id()).is_some() {
         return None;
     }
 
@@ -558,6 +559,11 @@ fn leave_call(state: &AppState, room: &DePlaceRoom) -> Option<HomeAction> {
             room.room_id()
         );
     }
+
+    // A join that is still running has no call handle to leave yet, so it is
+    // told to stop instead, it takes back what it already put into the room
+    // and clears its progress, which also closes the call area again.
+    room.call().cancel_join();
 
     let livekit_room_manager = state.livekit_room_manager();
     let own_device = state.own_device();

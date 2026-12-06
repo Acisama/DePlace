@@ -32,6 +32,7 @@ use matrix_sdk::Room;
 use rodio::buffer::SamplesBuffer;
 use ruma::{OwnedDeviceId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use tokio::sync::{broadcast, watch};
+use tokio_util::sync::CancellationToken;
 
 use crate::Shared;
 use crate::audio::AudioThread;
@@ -251,6 +252,12 @@ pub struct RoomCall {
     /// a stuck step can be read off this on slow joins.
     pub(crate) join_progress: Shared<Option<CallJoinStep>>,
 
+    /// Leaves the running join the moment it is cancelled, whatever it is
+    /// waiting for. The join task races its work against this token and
+    /// takes back what it already put into the room when it is stopped, so
+    /// a join that is left half way leaves nothing behind.
+    pub(crate) join_cancel: Shared<CancellationToken>,
+
     /// The call we've joined in this room, if any.
     /// LiveKitCall doesn't implement `Clone`, so we use an `Arc` to share it.
     pub(crate) active: Shared<Option<Arc<LivekitCall>>>,
@@ -265,6 +272,7 @@ impl RoomCall {
             own_handle,
             own_volume: Arc::new(VolumeCell::default()),
             join_progress: Shared::new(None),
+            join_cancel: Shared::new(CancellationToken::new()),
             active: Shared::new(None),
         }
     }
@@ -279,7 +287,47 @@ impl RoomCall {
     /// anything, so the ui can show it from the press on instead of from
     /// the first step the task reaches.
     pub fn begin_join(&self) {
+        self.join_cancel.set(CancellationToken::new());
         self.join_progress.set(Some(CallJoinStep::Authenticating));
+    }
+
+    /// The token the join task races its work against. Once cancelled, the
+    /// task drops what it was waiting for, takes back what it wrote and
+    /// releases the room for the next join.
+    pub fn join_cancel_token(&self) -> CancellationToken {
+        (*self.join_cancel.get()).clone()
+    }
+
+    /// Leaves a join that is still running and reports whether there was
+    /// one. The task is stopped right away, at whatever it is waiting for,
+    /// and the step stays on screen until it has cleaned up.
+    pub fn cancel_join(&self) -> bool {
+        if !self.is_joining() {
+            return false;
+        }
+
+        self.join_cancel_token().cancel();
+
+        true
+    }
+
+    /// Whether a join into this room's call is running, or is still winding
+    /// down after being left, the task may still write to the room, so no
+    /// other join can start before it is through.
+    pub fn is_joining(&self) -> bool {
+        self.join_progress().is_some() || self.is_join_cancelled()
+    }
+
+    /// Whether the running join was left.
+    pub fn is_join_cancelled(&self) -> bool {
+        self.join_cancel_token().is_cancelled()
+    }
+
+    /// Called by the join task when it is through, whether it made it or
+    /// not, so the next join is not held up by it.
+    pub fn end_join(&self) {
+        self.join_progress.set(None);
+        self.join_cancel.set(CancellationToken::new());
     }
 
     /// A stand-in call member for our own entry while a join is in
