@@ -126,6 +126,12 @@ impl OutputConn {
 
 pub type SharedAudioDevices = Arc<Shared<Vec<AudioDeviceDescription>>>;
 
+/// The device one direction is set to right now, named like the entries of
+/// that direction's device list: the name of the device that was picked, or
+/// the name of [`AudioDeviceDescription::default_choice`] while following
+/// the system default. Whoever reads it always sees the entry to mark.
+pub type SharedAudioChoice = Arc<Shared<String>>;
+
 /// Connection to the sound device.
 ///
 /// Create one `Audio` when the app starts and keep it alive until the app
@@ -171,8 +177,14 @@ pub struct Audio {
     output_reported: Vec<String>,
     /// Same as `output_reported`, for input.
     input_reported: Vec<String>,
-    /// Bumped whenever either device list changes, so the frontend knows
-    /// to come and read the fresh list instead of being handed it.
+    /// The output device that is set right now, as a name out of
+    /// `output_devices`.
+    output_choice: SharedAudioChoice,
+    /// Same as `output_choice`, for input.
+    input_choice: SharedAudioChoice,
+    /// Bumped whenever either device list or chosen device changes, so the
+    /// frontend knows to come and read the fresh state instead of being
+    /// handed it.
     devices_changed: watch::Sender<()>,
 }
 
@@ -229,6 +241,8 @@ impl Audio {
     fn new(
         output_devices: SharedAudioDevices,
         input_devices: SharedAudioDevices,
+        output_choice: SharedAudioChoice,
+        input_choice: SharedAudioChoice,
         devices_changed: watch::Sender<()>,
     ) -> Self {
         // Both cells already hold the first fetch, made before the thread
@@ -256,6 +270,8 @@ impl Audio {
             input_devices,
             output_reported,
             input_reported,
+            output_choice,
+            input_choice,
             devices_changed,
         }
     }
@@ -267,8 +283,15 @@ impl Audio {
         // I hope this is performant enough
         self.last_output_use = Instant::now();
         if self.output.is_none() {
-            self.output = Some(self.build_output()?);
+            let (conn, fell_back) = self.build_output()?;
+            if fell_back {
+                // Following the default is honest again, and what the
+                // frontend shows now matches what is actually playing.
+                self.output_device = None;
+            }
+            self.output = Some(conn);
             event!(Level::DEBUG, "Opened the sound output");
+            self.report_choices();
         }
         Ok(())
     }
@@ -286,35 +309,46 @@ impl Audio {
 
     /// Opens a connection, honoring the device choice, with a fallback
     /// to the default if the chosen one has vanished.
-    fn build_output(&self) -> Result<OutputConn> {
-        let device_sink = match &self.output_device {
-            Some(device) => open_output(device).or_else(|first_err| {
+    /// The `bool` says a fallback to the default was needed, so the pinned
+    /// choice can be dropped instead of pointing at a device that is gone.
+    fn build_output(&self) -> Result<(OutputConn, bool)> {
+        let Some(device) = &self.output_device else {
+            let device_sink = open_default_output()?;
+            return Ok((OutputConn { device_sink }, false));
+        };
+
+        match open_output(device) {
+            Ok(device_sink) => Ok((OutputConn { device_sink }, false)),
+            Err(first_err) => {
                 event!(
                     Level::WARN,
                     "The chosen output device is gone, trying the default: {first_err:#}"
                 );
-                open_default_output()
-            })?,
-            None => open_default_output()?,
-        };
-
-        Ok(OutputConn { device_sink })
+                let device_sink = open_default_output()?;
+                Ok((OutputConn { device_sink }, true))
+            }
+        }
     }
 
     /// Rebuilds the output connection. Live frame players keep their
     /// buffers and are rewired; detached one-shot sounds simply stop.
     fn rebuild_output(&mut self) {
-        let conn = match self.build_output() {
-            Ok(conn) => conn,
+        let (conn, fell_back) = match self.build_output() {
+            Ok(built) => built,
             Err(error) => {
                 event!(
                     Level::WARN,
                     "No output device available, will retry: {error:#}"
                 );
                 self.output = None;
+                self.report_choices();
                 return;
             }
         };
+
+        if fell_back {
+            self.output_device = None;
+        }
 
         let had_old = self.output.is_some();
         self.output = Some(conn);
@@ -335,6 +369,7 @@ impl Audio {
         }
 
         self.stalled_polls = 0;
+        self.report_choices();
     }
 
     /// Whether the output stopped taking audio while frames keep coming,
@@ -400,6 +435,8 @@ impl Audio {
                 }
             }
         }
+
+        self.report_choices();
     }
 
     /// Whether the default output device changed since the last check.
@@ -571,6 +608,38 @@ impl Audio {
             self.devices_changed.send_replace(());
         }
     }
+
+    /// Publishes which device each direction is set to, pinging
+    /// `devices_changed` only when that actually changed. Cheap enough to
+    /// run on every poll, so the frontend never has to ask.
+    fn report_choices(&mut self) {
+        let output = self
+            .output_device
+            .as_ref()
+            .map(device_name)
+            .unwrap_or_else(|| DEFAULT_CHOICE_NAME.into());
+        let input = self
+            .input_device
+            .as_ref()
+            .map(device_name)
+            .unwrap_or_else(|| DEFAULT_CHOICE_NAME.into());
+
+        let mut changed = false;
+
+        if *self.output_choice.get() != output {
+            self.output_choice.set(output);
+            changed = true;
+        }
+
+        if *self.input_choice.get() != input {
+            self.input_choice.set(input);
+            changed = true;
+        }
+
+        if changed {
+            self.devices_changed.send_replace(());
+        }
+    }
 }
 
 /// Stores `fresh` into `cell` and returns whether it differs (by name) from
@@ -646,8 +715,13 @@ pub struct AudioThread {
     output_devices: SharedAudioDevices,
     /// Same as `output_devices`, for input.
     input_devices: SharedAudioDevices,
-    /// Ticks whenever either device list changed, so a long-idle UI knows
-    /// to wake up and re-read them.
+    /// The output device that is set right now, read it synchronously with
+    /// [`Self::output_choice`].
+    output_choice: SharedAudioChoice,
+    /// Same as `output_choice`, for input.
+    input_choice: SharedAudioChoice,
+    /// Ticks whenever a device list or a chosen device changed, so a
+    /// long-idle UI knows to wake up and re-read them.
     devices_changed: watch::Receiver<()>,
 }
 
@@ -686,11 +760,9 @@ enum Command {
     /// `None` for the device means "follow the system default" again.
     SetOutputDevice {
         device: Option<cpal::Device>,
-        reply: oneshot::Sender<Result<()>>,
     },
     SetInputDevice {
         device: Option<cpal::Device>,
-        reply: oneshot::Sender<Result<()>>,
     },
 }
 
@@ -710,10 +782,15 @@ impl AudioThread {
         // already has a real list instead of a placeholder.
         let output_devices = Arc::new(Shared::new(devices(DeviceKind::Output)));
         let input_devices = Arc::new(Shared::new(devices(DeviceKind::Input)));
+        // Nothing is pinned yet, both directions follow the system default.
+        let output_choice = Arc::new(Shared::new(DEFAULT_CHOICE_NAME.into()));
+        let input_choice = Arc::new(Shared::new(DEFAULT_CHOICE_NAME.into()));
         let (devices_changed_tx, devices_changed_rx) = watch::channel(());
 
         let output_devices_bg = output_devices.clone();
         let input_devices_bg = input_devices.clone();
+        let output_choice_bg = output_choice.clone();
+        let input_choice_bg = input_choice.clone();
 
         std::thread::Builder::new()
             .name("deplace-audio".into())
@@ -721,7 +798,13 @@ impl AudioThread {
                 // No device is opened here: the audio thread always starts,
                 // even on a machine with no sound device at all, and opens
                 // (and reopens) the device lazily as sounds are requested.
-                let mut audio = Audio::new(output_devices_bg, input_devices_bg, devices_changed_tx);
+                let mut audio = Audio::new(
+                    output_devices_bg,
+                    input_devices_bg,
+                    output_choice_bg,
+                    input_choice_bg,
+                    devices_changed_tx,
+                );
 
                 drop(init_tx.send(Ok(())));
 
@@ -755,18 +838,17 @@ impl AudioThread {
                             Command::StopFramePlayer { id } => {
                                 audio.stop_frame_player(id);
                             }
-                            Command::SetOutputDevice { device, reply } => {
+                            Command::SetOutputDevice { device } => {
                                 audio.set_output_device(device);
-                                drop(reply.send(Ok(())));
                             }
-                            Command::SetInputDevice { device, reply } => {
+                            Command::SetInputDevice { device } => {
                                 audio.set_input_device(device);
-                                drop(reply.send(Ok(())));
                             }
                         },
                         // Idle: check whether the world of sound changed.
                         Err(RecvTimeoutError::Timeout) => {
                             audio.report_devices();
+                            audio.report_choices();
                             if audio.default_output_changed() {
                                 audio.rebuild_output();
                             }
@@ -823,6 +905,8 @@ impl AudioThread {
                 cmd_tx,
                 output_devices,
                 input_devices,
+                output_choice,
+                input_choice,
                 devices_changed: devices_changed_rx,
             }),
             Ok(Err(error)) => Err(anyhow!("Could not connect to the sound device: {error}")),
@@ -921,36 +1005,23 @@ impl AudioThread {
     /// Switches the sounds to another output device, or back to the
     /// system default when `device` is `None`. Live call audio survives
     /// the switch, already playing one-shot sounds stop.
-    pub async fn set_output_device(&self, device: Option<cpal::Device>) -> Result<()> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-
+    ///
+    /// Returns right away. Effects of the command can be seen through
+    /// [`Self::output_choice`] and [`Self::devices_changed`].
+    pub fn set_output_device(&self, device: Option<cpal::Device>) -> Result<()> {
         self.cmd_tx
-            .send(Command::SetOutputDevice {
-                device,
-                reply: reply_tx,
-            })
-            .context("The audio thread is gone")?;
-
-        reply_rx
-            .await
-            .context("The audio thread died mid-request")?
+            .send(Command::SetOutputDevice { device })
+            .context("The audio thread is gone")
     }
 
     /// Switches recording to another input device, or back to the system
     /// default when `device` is `None`. Open microphones keep working.
-    pub async fn set_input_device(&self, device: Option<cpal::Device>) -> Result<()> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-
+    ///
+    /// Returns right away, like [`Self::set_output_device`].
+    pub fn set_input_device(&self, device: Option<cpal::Device>) -> Result<()> {
         self.cmd_tx
-            .send(Command::SetInputDevice {
-                device,
-                reply: reply_tx,
-            })
-            .context("The audio thread is gone")?;
-
-        reply_rx
-            .await
-            .context("The audio thread died mid-request")?
+            .send(Command::SetInputDevice { device })
+            .context("The audio thread is gone")
     }
 
     /// The cell holding the output device list, read synchronously with no
@@ -965,10 +1036,25 @@ impl AudioThread {
         self.input_devices.clone()
     }
 
-    /// Ticks whenever [`Self::output_devices`] or [`Self::input_devices`]
-    /// changed, so a UI that is otherwise idle knows to wake up and go read
-    /// them again. Carries no payload; the point is to be cheap to ignore
-    /// almost always and cheap to subscribe to more than once.
+    /// The output device that is set right now, named like the entries of
+    /// [`Self::output_devices`], so the entry to mark can be looked up
+    /// without asking the audio thread. Always holds a name that is in the
+    /// list, [`DEFAULT_CHOICE_NAME`] while following the system default.
+    pub fn output_choice(&self) -> SharedAudioChoice {
+        self.output_choice.clone()
+    }
+
+    /// Same as [`Self::output_choice`], for input.
+    pub fn input_choice(&self) -> SharedAudioChoice {
+        self.input_choice.clone()
+    }
+
+    /// Ticks whenever a device list from [`Self::output_devices`] or
+    /// [`Self::input_devices`] changed, or a chosen device from
+    /// [`Self::output_choice`] or [`Self::input_choice`] did, so a UI that
+    /// is otherwise idle knows to wake up and go read them again. Carries no
+    /// payload; the point is to be cheap to ignore almost always and cheap
+    /// to subscribe to more than once.
     pub fn devices_changed(&self) -> watch::Receiver<()> {
         self.devices_changed.clone()
     }
@@ -1009,11 +1095,15 @@ impl AudioDeviceDescription {
     /// The "follow the system default" choice for a device list.
     pub fn default_choice() -> Self {
         Self {
-            name: "System default".into(),
+            name: DEFAULT_CHOICE_NAME.into(),
             device: None,
         }
     }
 }
+
+/// The entry name a device list uses for whatever the system picks, and
+/// what [`SharedAudioChoice`] holds while following the system default.
+pub const DEFAULT_CHOICE_NAME: &str = "System default";
 
 /// Every output device that exists right now, plus the default choice.
 pub fn output_devices() -> Vec<AudioDeviceDescription> {
