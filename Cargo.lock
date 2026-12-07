@@ -1858,6 +1858,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "deplace-desktop"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "blurhash",
+ "bytemuck",
+ "chrono",
+ "chrono-tz",
+ "const_format",
+ "deplace_core",
+ "dirs",
+ "embed-resource",
+ "emojis",
+ "enumset",
+ "iced",
+ "iced_video_player",
+ "image",
+ "indexmap",
+ "interprocess",
+ "lru",
+ "macros",
+ "matrix-sdk",
+ "matrix-sdk-ui",
+ "mime",
+ "naga 27.0.3",
+ "nucleo",
+ "open",
+ "phosphor-svgs",
+ "rfd",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sweeten",
+ "thumbhash",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "tray-icon",
+ "unicode-segmentation",
+ "url",
+ "url-macro",
+ "uuid",
+]
+
+[[package]]
 name = "deplace_core"
 version = "0.1.0"
 dependencies = [
@@ -3551,52 +3597,6 @@ dependencies = [
  "iced_winit",
  "image",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "iced-desktop"
-version = "0.2.7"
-dependencies = [
- "anyhow",
- "blurhash",
- "bytemuck",
- "chrono",
- "chrono-tz",
- "const_format",
- "deplace_core",
- "dirs",
- "embed-resource",
- "emojis",
- "enumset",
- "iced",
- "iced_video_player",
- "image",
- "indexmap",
- "interprocess",
- "lru",
- "macros",
- "matrix-sdk",
- "matrix-sdk-ui",
- "mime",
- "naga 27.0.3",
- "nucleo",
- "open",
- "phosphor-svgs",
- "rfd",
- "rustls",
- "serde",
- "serde_json",
- "sweeten",
- "thumbhash",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "tray-icon",
- "unicode-segmentation",
- "url",
- "url-macro",
- "uuid",
 ]
 
 [[package]]

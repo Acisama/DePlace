@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
   "deplace_core",
-  "iced-desktop",
+  "deplace-desktop",
   "macros",
 ]
 
@@ -11,7 +11,7 @@ exclude = [
   "sweeten",
 ]
 
-default-members = ["iced-desktop"]
+default-members = ["deplace-desktop"]
 
 [workspace.dependencies]
 deplace_core = { path = "deplace_core" }

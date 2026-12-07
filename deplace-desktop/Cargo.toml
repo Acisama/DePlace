@@ -1,6 +1,6 @@
 [package]
-name = "iced-desktop"
-version = "0.2.7"
+name = "deplace-desktop"
+version = "0.3.0"
 edition = "2024"
 description = "A fast, native Matrix chat client"
 
