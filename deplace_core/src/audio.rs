@@ -38,7 +38,7 @@ use std::{
     io::{BufReader, Cursor},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::RecvTimeoutError,
     },
@@ -72,17 +72,48 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Let me try setting this to something low and we will see if we hate that.
 const OUTPUT_IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
 
-/// The one connection to the sound system everything goes through.
-///
-/// cpal keeps the sound server initialized for as long as the host it was
-/// enumerated from lives, and shuts it down once the last host goes away,
-/// taking every device it ever handed out with it. So there is exactly one
-/// of these, made on first use and kept until the process ends, and every
-/// name, device and stream comes from it.
-fn host() -> &'static cpal::Host {
-    static HOST: OnceLock<cpal::Host> = OnceLock::new();
+/// The one connection to the sound system, replaceable because cpal never
+/// connects again once the sound server drops it.
+static HOST: Mutex<Option<cpal::Host>> = Mutex::new(None);
 
-    HOST.get_or_init(cpal::default_host)
+/// Runs a query on the connection, replacing it and asking again on error.
+fn with_host<T>(query: impl Fn(&cpal::Host) -> Result<T, cpal::Error>) -> Result<T, cpal::Error> {
+    let mut slot = HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let host = slot.get_or_insert_with(cpal::default_host);
+
+    match query(host) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            event!(
+                Level::WARN,
+                "Lost the connection to the sound server, connecting again: {error}"
+            );
+            *host = cpal::default_host();
+            query(host)
+        }
+    }
+}
+
+/// [`with_host`] for queries that say "no device" instead of failing: a
+/// `None` is only believed when listing the devices still works.
+fn with_host_option<T>(query: impl Fn(&cpal::Host) -> Option<T>) -> Option<T> {
+    let mut slot = HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let host = slot.get_or_insert_with(cpal::default_host);
+
+    if let Some(value) = query(host) {
+        return Some(value);
+    }
+
+    if host.devices().is_ok() {
+        return None;
+    }
+
+    event!(
+        Level::WARN,
+        "Lost the connection to the sound server, connecting again"
+    );
+    *host = cpal::default_host();
+    query(host)
 }
 
 /// The name the desktop shows for a device, the one a settings menu puts
@@ -96,16 +127,22 @@ fn device_name(device: &cpal::Device) -> String {
 
 /// Name of the current default output device, if there is one.
 fn default_output_name() -> Option<String> {
-    host()
-        .default_output_device()
-        .map(|device| device_name(&device))
+    default_output_device().map(|device| device_name(&device))
+}
+
+/// The current default output device, if there is one.
+fn default_output_device() -> Option<cpal::Device> {
+    with_host_option(|host| host.default_output_device())
+}
+
+/// The current default input device, if there is one.
+fn default_input_device() -> Option<cpal::Device> {
+    with_host_option(|host| host.default_input_device())
 }
 
 /// Name of the current default input device, if there is one.
 fn default_input_name() -> Option<String> {
-    host()
-        .default_input_device()
-        .map(|device| device_name(&device))
+    default_input_device().map(|device| device_name(&device))
 }
 
 /// The currently open output device, plus the mixer everything plays
@@ -213,9 +250,7 @@ struct MicSlot {
 
 /// Opens the output the system default points at right now.
 fn open_default_output() -> Result<MixerDeviceSink> {
-    let device = host()
-        .default_output_device()
-        .context("There is no default sound output device")?;
+    let device = default_output_device().context("There is no default sound output device")?;
     open_output(&device).context("Could not open the default sound output device")
 }
 
@@ -412,9 +447,7 @@ impl Audio {
             let restored = || -> Result<cpal::Stream> {
                 let device = match &self.input_device {
                     Some(device) => device.clone(),
-                    None => host()
-                        .default_input_device()
-                        .context("There is no default microphone")?,
+                    None => default_input_device().context("There is no default microphone")?,
                 };
                 let config = device
                     .default_input_config()
@@ -543,9 +576,7 @@ impl Audio {
     fn microphone(&mut self, cmd_tx: &std::sync::mpsc::Sender<Command>) -> Result<Microphone> {
         let device = match &self.input_device {
             Some(device) => device.clone(),
-            None => host()
-                .default_input_device()
-                .context("There is no default microphone")?,
+            None => default_input_device().context("There is no default microphone")?,
         };
 
         let config = device
@@ -1138,7 +1169,7 @@ fn devices(kind: DeviceKind) -> Vec<AudioDeviceDescription> {
     let mut list = vec![AudioDeviceDescription::default_choice()];
 
     // The host has to outlive the devices it hands out.
-    let Ok(found) = host().devices() else {
+    let Ok(found) = with_host(|host| host.devices()) else {
         return list;
     };
 
