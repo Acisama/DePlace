@@ -318,7 +318,7 @@ impl AppState {
             ActiveServer::Home
         };
 
-        let active_room = last_room_id.and_then(|id| room_store.get_room(&id));
+        let active_room = last_room_id.and_then(|id| room_store.get_room_by_id(&id));
 
         let (active_room, _) = watch::channel(active_room);
         let (active_server, _) = watch::channel(active_server);
@@ -684,13 +684,13 @@ impl AppState {
                     .last_space_ids
                     .get(&id)
                     .cloned()
-                    .and_then(|id| self.inner.room_store.get_room(&id))
+                    .and_then(|id| self.inner.room_store.get_room_by_id(&id))
                     .or_else(|| self.inner.room_store.get_first_child_of(&id)),
                 ActiveServerId::Dms => breadcrumbs
                     .last_dm_id
                     .clone()
-                    .and_then(|id| self.inner.room_store.get_room(&id))
-                    .or_else(|| self.inner.room_store.dm_rooms().iter().next().cloned()),
+                    .and_then(|id| self.inner.room_store.get_room_by_id(&id))
+                    .or_else(|| self.inner.room_store.home_rooms().iter().next().cloned()),
             };
 
             if change_room {

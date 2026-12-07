@@ -348,7 +348,7 @@ impl NotificationManager {
                     state
                         .set_active_server(
                             state
-                                .set_active_room(state.room_store_ref().get_room(&room_id))
+                                .set_active_room(state.room_store_ref().get_room_by_id(&room_id))
                                 .await,
                             false,
                         )

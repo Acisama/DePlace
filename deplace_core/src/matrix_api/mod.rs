@@ -14,12 +14,13 @@ use sha2::{Digest, Sha256};
 
 pub mod account_data;
 pub mod attachments;
-mod hierarchy;
+pub mod hierarchy;
 pub mod matrixrtc;
-mod members;
+pub mod members;
 pub mod messages;
 pub mod profile_data;
 pub mod sync;
+pub mod typing;
 pub mod video_info;
 
 use crate::{

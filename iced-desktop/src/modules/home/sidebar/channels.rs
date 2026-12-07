@@ -18,9 +18,10 @@ use crate::{
         link::link,
         profile::{
             OpenMediaOverlayExt, OpenProfileOverlayExt, RoomRenderExt,
-            render_icon_with_has_speaking_circle,
+            render_icon_with_has_speaking_circle, render_row_of_icons,
         },
         right_click::right_click,
+        typing_indicator::typing_indicator,
         volume_bar::{self, volume_bar},
     },
     modules::home::{
@@ -101,6 +102,7 @@ pub struct ServerChannels {
     hovered_call_participant: Option<(OwnedRoomId, CallMember)>,
 
     name_decoration: Receiver<NameDecoration>,
+    show_typing_indicators: Receiver<bool>,
 
     active_room: Receiver<Option<DePlaceRoom>>,
     active_server: Receiver<ActiveServer>,
@@ -109,15 +111,19 @@ pub struct ServerChannels {
 impl ExtraHash for ServerChannels {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.name_decoration.borrow().hash(state);
+        self.show_typing_indicators.borrow().hash(state);
 
-        for room in self.room_store.dm_rooms().iter() {
+        for room in self.room_store.home_rooms().iter() {
             room.hash_all(state);
         }
 
-        if let Some(server) = self.active_server.borrow().as_server() {
-            for room in self.room_store.get_all_children(server.room_id()) {
-                room.hash_selective(state, true, true, false, true);
-            }
+        let rooms = if let Some(server) = self.active_server.borrow().as_server() {
+            &self.room_store.get_all_children(server.room_id())
+        } else {
+            &self.room_store.home_rooms()
+        };
+        for room in rooms {
+            room.hash_selective(state, true, true, false, true);
         }
     }
 }
@@ -133,6 +139,7 @@ impl ServerChannels {
             hovered_call_participant: None,
 
             name_decoration: state.settings().name_decoration.watch(),
+            show_typing_indicators: state.settings().show_typing_indicators.watch(),
 
             active_room: state.active_room(),
             active_server: state.active_server(),
@@ -215,7 +222,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
         let hovered_call_participant = self.hovered_call_participant.clone();
 
         let channels: Arc<Vec<_>> = match &active_server {
-            ActiveServer::Home => self.room_store.dm_rooms(),
+            ActiveServer::Home => self.room_store.home_rooms(),
             ActiveServer::Server(server) => Arc::new(
                 self.room_store
                     .get_children(server.room_id())
@@ -240,6 +247,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
         };
 
         let in_server = !active_server.is_home();
+        let show_typing_indicators = *self.show_typing_indicators.borrow();
 
         let room_list = themed_scrollable(
             w::Column::with_children(channels.iter().enumerate().map(|(i, r)| {
@@ -253,6 +261,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                     room_store,
                     &self.collapsed_categories,
                     name_decoration,
+                    show_typing_indicators,
                     if r.is_dm() || !in_server {
                         structure.sidebar.dm_icon_height
                     } else {
@@ -371,6 +380,7 @@ fn render_channel(
     room_store: &RoomStore,
     collapsed_categories: &BTreeSet<OwnedRoomId>,
     name_decoration: NameDecoration,
+    show_typing_indicators: bool,
     icon_size: f32,
     help_view: &HelpView<ChannelsMessage>,
     index: usize,
@@ -420,6 +430,7 @@ fn render_channel(
     };
 
     let has_call = room.has_call();
+    let typing = live.typing_users();
 
     let name_row = w::row![
         if is_space {
@@ -445,6 +456,18 @@ fn render_channel(
         ]
         .spacing(structure.small_gap)
         .width(Fill),
+        (show_typing_indicators && !has_call && !typing.is_empty()).then(|| {
+            w::row![
+                render_row_of_icons(&typing, bg, icon_size * 0.7, structure),
+                typing_indicator(
+                    theme.text.dim,
+                    theme.text.normal,
+                    1.15,
+                    structure.font_size * 0.5
+                )
+            ]
+            .align_y(Alignment::Center)
+        }),
         room.call_started_at().map(|start_time| {
             elapsed_time(start_time)
                 .color(theme.colors.success)
@@ -575,6 +598,7 @@ fn render_channel(
                                 room_store,
                                 collapsed_categories,
                                 name_decoration,
+                                show_typing_indicators,
                                 icon_size,
                                 help_view,
                                 usize::MAX,
@@ -617,6 +641,7 @@ fn render_channel(
                             room_store,
                             collapsed_categories,
                             name_decoration,
+                            show_typing_indicators,
                             icon_size,
                             help_view,
                             usize::MAX,

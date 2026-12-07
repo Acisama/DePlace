@@ -27,6 +27,7 @@ use tokio::sync::{Notify, mpsc};
 
 use super::matrixrtc::{cleanup_ghost_calls, handle_call_member_change, handle_to_device_messages};
 use super::members::handle_member_event;
+use super::typing::handle_typing_notice;
 
 pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<UserDevice>) {
     // The last session may have died without withdrawing our call
@@ -48,6 +49,7 @@ pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<Use
     client.add_event_handler(handle_member_event);
     client.add_event_handler(handle_presence_update);
     client.add_event_handler(handle_call_member_change);
+    client.add_event_handler(handle_typing_notice);
 }
 
 /// Which members are in `new` but not `old`, and which are in `old` but
@@ -591,7 +593,7 @@ pub(crate) fn spawn_initial_load(
                 continue;
             }
 
-            let Some(dp_room) = room_store.get_room(room.room_id()) else {
+            let Some(dp_room) = room_store.get_room_by_id(room.room_id()) else {
                 continue;
             };
 

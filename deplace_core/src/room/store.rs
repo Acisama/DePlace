@@ -199,7 +199,7 @@ impl RoomStore {
         apply_parent_update(&self.hierarchy, &room).await;
     }
 
-    pub fn get_room(&self, room_id: &RoomId) -> Option<DePlaceRoom> {
+    pub fn get_room_by_id(&self, room_id: &RoomId) -> Option<DePlaceRoom> {
         self.get_room_with_if_created(room_id).map(|(room, _)| room)
     }
 
@@ -216,6 +216,20 @@ impl RoomStore {
         }
 
         Some((room, created))
+    }
+
+    pub(crate) fn get_room_from_room(&self, sdk_room: &Room) -> DePlaceRoom {
+        if let Some(room) = self.room_map.get(sdk_room.room_id()) {
+            return room.clone();
+        }
+
+        let (room, created) = self.insert_sdk_room(sdk_room);
+
+        if created {
+            self.spawn_room_load(room.clone());
+        }
+
+        room
     }
 
     /// Inserts an already-resolved SDK `Room` into the map, without going
@@ -300,7 +314,7 @@ impl RoomStore {
         rooms
     }
 
-    pub fn dm_rooms(&self) -> Arc<Vec<DePlaceRoom>> {
+    pub fn home_rooms(&self) -> Arc<Vec<DePlaceRoom>> {
         self.home_rooms.get()
     }
 
@@ -342,7 +356,7 @@ impl RoomStore {
             .into_iter()
             .filter(|room| self.belongs_in_home_list(room))
             .filter_map(|room| {
-                let dp_room = self.get_room(room.room_id())?;
+                let dp_room = self.get_room_by_id(room.room_id())?;
                 let is_invite = dp_room.is_invite();
                 Some((dp_room, is_invite, room.latest_event_timestamp()))
             })
@@ -378,12 +392,12 @@ impl RoomStore {
 
     pub fn get_server_of(&self, room_id: &RoomId) -> Option<DePlaceRoom> {
         let server_id = self.hierarchy.read().get_server_of(room_id)?;
-        self.get_room(&server_id)
+        self.get_room_by_id(&server_id)
     }
 
     pub fn get_first_child_of(&self, parent: &RoomId) -> Option<DePlaceRoom> {
         let child_id = self.hierarchy.read().get_first_child_of(parent)?;
-        self.get_room(&child_id)
+        self.get_room_by_id(&child_id)
     }
 
     pub fn get_children(&self, parent: &RoomId) -> Option<Vec<DePlaceRoom>> {
@@ -391,7 +405,12 @@ impl RoomStore {
         if children.is_empty() {
             return None;
         }
-        Some(children.iter().filter_map(|id| self.get_room(id)).collect())
+        Some(
+            children
+                .iter()
+                .filter_map(|id| self.get_room_by_id(id))
+                .collect(),
+        )
     }
 
     pub fn get_all_children(&self, parent: &RoomId) -> Vec<DePlaceRoom> {
@@ -399,7 +418,7 @@ impl RoomStore {
             .read()
             .get_all_children(parent)
             .iter()
-            .filter_map(|id| self.get_room(id))
+            .filter_map(|id| self.get_room_by_id(id))
             .collect()
     }
 

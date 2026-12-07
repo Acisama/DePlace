@@ -23,8 +23,11 @@ use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use crate::{
+    MONO_FONT,
     common::*,
-    components::{InsetShadow, help_mode::ChatHelpKey},
+    components::{
+        InsetShadow, SlideSide, help_mode::ChatHelpKey, slide, typing_indicator::typing_indicator,
+    },
 };
 
 use super::{ChatMessage, timeline::messages::MessageEvent};
@@ -458,6 +461,7 @@ pub enum InputAction {
     RemoveReplying,
     HelpOver(Option<HelpKey>),
     Perform(Task<InputMessage>),
+    TextThing(bool),
 }
 
 #[iced_cache(Clone)]
@@ -486,11 +490,14 @@ pub struct ChatInput {
     failed_attachments: BTreeSet<Uuid>,
 
     keybinds: Receiver<Keybinds>,
+
+    show_typing_indicator: Receiver<bool>,
 }
 
 impl ExtraHash for ChatInput {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.room.hash_selective(state, true, false, false, false);
+        self.room.hash_selective(state, true, true, false, false);
+        self.show_typing_indicator.borrow().hash(state);
     }
 }
 
@@ -515,6 +522,7 @@ impl ChatInput {
             failed_attachments: BTreeSet::new(),
 
             keybinds: state.keybinds(),
+            show_typing_indicator: state.settings().show_typing_indicators.watch(),
         }
     }
 
@@ -727,7 +735,8 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
             InputMessage::TextAction(action) => {
                 // The rendered view is dropped before this is called, so there is only one (mutable) reference to `content` at a time
                 unsafe { &mut *self.content }.perform(action);
-                None
+                let typing = !unsafe { &mut *self.content }.is_empty();
+                Some(InputAction::TextThing(typing))
             }
             InputMessage::RemoveReplying => {
                 self.replying_to = None;
@@ -838,7 +847,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         }
                     }
                 }
-                None
+                Some(InputAction::TextThing(!self.content().is_empty()))
             }
         }
     }
@@ -1225,7 +1234,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
             .radius(structure.inner_border_radius)
             .boxed();
 
-        if self.hovered_files.is_empty() {
+        let content = if self.hovered_files.is_empty() {
             content
         } else {
             w::stack![
@@ -1254,6 +1263,64 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 .center(Fill)
             ]
             .boxed()
+        };
+
+        if *self.show_typing_indicator.borrow() {
+            let typing = self.room.live().typing_users();
+            let typing_content =
+                (!typing.is_empty()).then(|| render_typing(typing, theme, structure));
+
+            w::column![slide(typing_content).side(SlideSide::Bottom), content].boxed()
+        } else {
+            content
         }
     }
+}
+
+fn render_typing(
+    typing: Arc<Vec<Member>>,
+    theme: Theme,
+    structure: Structure,
+) -> impl DePlaceWidget<InputMessage> {
+    let content = match typing.as_slice() {
+        [] => w::rich_text![],
+        [member] => w::rich_text![member.name_span(), w::span(" is typing...")],
+        [member1, member2] => w::rich_text![
+            member1.name_span(),
+            w::span(" and "),
+            member2.name_span(),
+            w::span(" are typing...")
+        ],
+        [member1, member2, member3] => w::rich_text![
+            member1.name_span(),
+            w::span(" , "),
+            member2.name_span(),
+            w::span(" and "),
+            member3.name_span(),
+            w::span(" are typing...")
+        ],
+        _ => w::rich_text![
+            w::span("Multiple people").font(MONO_FONT.weight(Weight::Bold)),
+            w::span(" are typing...")
+        ],
+    }
+    .size(structure.font_size)
+    .align_y(Alignment::Center)
+    .line_height(LineHeight::Relative(1.0))
+    .color(theme.text.dim);
+
+    w::container(
+        w::row![
+            w::container(typing_indicator(
+                theme.text.dim,
+                theme.text.normal,
+                1.15,
+                structure.font_size * 0.6
+            ))
+            .center_x(structure.chat_col_width())
+            .padding(padding::vertical(structure.small_gap)),
+            content
+        ]
+        .align_y(Alignment::Center),
+    )
 }

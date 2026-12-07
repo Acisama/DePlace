@@ -70,7 +70,7 @@ impl<T: Clone> Shared<T> {
 }
 
 impl<T: Clone + PartialEq> Shared<T> {
-    pub fn change_if_modified(&self, f: impl Fn(&mut T)) {
+    pub fn change_if_modified(&self, f: impl Fn(&mut T)) -> bool {
         let mut changed = false;
         self.data.rcu(|cur| {
             let mut v = T::clone(cur);
@@ -81,6 +81,7 @@ impl<T: Clone + PartialEq> Shared<T> {
         if changed {
             self.version.fetch_add(1, Ordering::Release);
         }
+        changed
     }
 
     pub fn set_if_modified(&self, v: T) {

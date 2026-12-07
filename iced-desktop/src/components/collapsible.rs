@@ -19,13 +19,22 @@ pub enum Axis {
 /// `active` flips.
 ///
 /// The *layout* size always stays at `content`'s full, uncollapsed size,
-/// only the drawn portion shrinks towards its center down
-/// to nothing.
+/// only the drawn portion shrinks towards its center down to nothing. For
+/// a version that physically slides the content towards an edge instead
+/// of shrinking it in place, see [`slide`](super::slide).
+///
+/// While easing shut, the last `content` seen while open keeps being shown
+/// instead of whatever is passed in for this (now inactive) frame. Callers
+/// commonly swap in empty/placeholder content the moment `active` goes
+/// `false` (e.g. a typing indicator once nobody is typing); without this,
+/// the box would be left animating closed around blank content instead of
+/// the content it was actually showing, which flickers.
 pub struct Collapsible<Message, Content: DePlaceWidget<Message>> {
-    content: Content,
+    content: Option<Content>,
     active: bool,
     axis: Axis,
     duration: Duration,
+    size_hint: Size<Length>,
     _marker: std::marker::PhantomData<Message>,
 }
 
@@ -34,7 +43,8 @@ pub fn collapsible<Message, Content: DePlaceWidget<Message>>(
     active: bool,
 ) -> Collapsible<Message, Content> {
     Collapsible {
-        content,
+        size_hint: content.size(),
+        content: Some(content),
         active,
         axis: Axis::Both,
         duration: Duration::from_millis(150),
@@ -56,8 +66,7 @@ impl<Message, Content: DePlaceWidget<Message>> Collapsible<Message, Content> {
     }
 }
 
-#[derive(Default)]
-struct State {
+struct State<Content> {
     // Whether we've ever laid out - the first frame snaps to `active`
     // instead of animating in from zero.
     initialized: bool,
@@ -67,6 +76,23 @@ struct State {
     progress: f32,
     // The progress we're easing away from, and when that leg started.
     transition: Option<(f32, Instant)>,
+    // The last content shown while open (or still easing shut), kept
+    // mounted through a close transition so the caller is free to swap in
+    // different (often empty) content the moment `active` goes `false`
+    // without it flickering into view mid-animation.
+    frozen: Option<Content>,
+}
+
+impl<Content> Default for State<Content> {
+    fn default() -> Self {
+        Self {
+            initialized: false,
+            active: false,
+            progress: 0.0,
+            transition: None,
+            frozen: None,
+        }
+    }
 }
 
 /// The portion of `bounds` currently shown, centered within it and shrunk
@@ -91,36 +117,54 @@ fn visible_bounds(bounds: Rectangle, progress: f32, axis: Axis) -> Rectangle {
 
 impl<Message, Content: DePlaceWidget<Message>> Meta for Collapsible<Message, Content> {}
 
-impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
-    for Collapsible<Message, Content>
+impl<Message, Content> Widget<Message, Theme, Renderer> for Collapsible<Message, Content>
+where
+    Content: DePlaceWidget<Message> + 'static,
 {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
+        tree::Tag::of::<State<Content>>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(State::<Content>::default())
     }
 
     fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_mut(&mut self.content));
-
-        let state = tree.state.downcast_mut::<State>();
+        let state = tree.state.downcast_mut::<State<Content>>();
 
         if !state.initialized {
             state.initialized = true;
             state.active = self.active;
             state.progress = if self.active { 1.0 } else { 0.0 };
         }
+
+        // While easing shut, keep the last open content mounted and ignore
+        // whatever replacement this frame supplies, so it doesn't flicker
+        // away before the close animation finishes.
+        let closing = !self.active && state.progress > 0.0;
+
+        if !closing || state.frozen.is_none() {
+            state.frozen = self.content.take();
+        }
+
+        let Some(content) = state.frozen.as_mut() else {
+            return;
+        };
+
+        tree::diff_children(&mut tree.children, std::slice::from_mut(content));
     }
 
     fn size(&self) -> Size<Length> {
-        self.content.size()
+        self.size_hint
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        let Some(content) = tree.state.downcast_mut::<State<Content>>().frozen.as_mut() else {
+            return;
+        };
+
         let child = &mut tree.children[0];
-        self.content.layout(child, renderer, limits);
+        content.layout(child, renderer, limits);
         tree.size = child.size;
     }
 
@@ -132,12 +176,15 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let Some((layout, tree)) = layout.iter_mut(&mut tree.children).next() else {
+        let Some(content) = tree.state.downcast_mut::<State<Content>>().frozen.as_mut() else {
             return;
         };
 
-        self.content
-            .operate(tree, layout, viewport, renderer, operation);
+        let Some((layout, child_tree)) = layout.iter_mut(&mut tree.children).next() else {
+            return;
+        };
+
+        content.operate(child_tree, layout, viewport, renderer, operation);
     }
 
     fn update(
@@ -151,15 +198,11 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some((content_layout, content_tree)) = layout.iter_mut(&mut tree.children).next()
-        else {
-            return;
-        };
 
         // Only the portion of the content currently revealed should react
         // to the cursor - a partially collapsed widget shouldn't respond to
         // clicks/hovers over its hidden part.
-        let progress = tree.state.downcast_ref::<State>().progress;
+        let progress = tree.state.downcast_ref::<State<Content>>().progress;
         let visible = visible_bounds(bounds, progress, self.axis);
 
         let masked_cursor = match cursor.position_over(visible) {
@@ -167,7 +210,16 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             None => cursor.obstruct(),
         };
 
-        self.content.update(
+        let Some(content) = tree.state.downcast_mut::<State<Content>>().frozen.as_mut() else {
+            return;
+        };
+
+        let Some((content_layout, content_tree)) = layout.iter_mut(&mut tree.children).next()
+        else {
+            return;
+        };
+
+        content.update(
             content_tree,
             event,
             content_layout,
@@ -185,7 +237,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             return;
         };
 
-        let state = tree.state.downcast_mut::<State>();
+        let state = tree.state.downcast_mut::<State<Content>>();
 
         if self.active != state.active {
             state.transition = Some((state.progress, *now));
@@ -216,10 +268,13 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let progress = tree.state.downcast_ref::<State>().progress;
-        let visible = visible_bounds(layout.bounds(), progress, self.axis);
+        let state = tree.state.downcast_ref::<State<Content>>();
+        let visible = visible_bounds(layout.bounds(), state.progress, self.axis);
 
         let Some(clip) = visible.intersection(viewport) else {
+            return;
+        };
+        let Some(content) = state.frozen.as_ref() else {
             return;
         };
         let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {
@@ -232,7 +287,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         };
 
         renderer.with_layer(clip, |renderer| {
-            self.content.draw(
+            content.draw(
                 content_tree,
                 renderer,
                 theme,
@@ -252,25 +307,23 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<State<Content>>();
+
+        let Some(content) = state.frozen.as_ref() else {
+            return mouse::Interaction::default();
+        };
         let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {
             return mouse::Interaction::default();
         };
 
-        let progress = tree.state.downcast_ref::<State>().progress;
-        let visible = visible_bounds(layout.bounds(), progress, self.axis);
+        let visible = visible_bounds(layout.bounds(), state.progress, self.axis);
 
         let masked_cursor = match cursor.position_over(visible) {
             Some(position) => mouse::Cursor::Available(position),
             None => cursor.obstruct(),
         };
 
-        self.content.mouse_interaction(
-            content_tree,
-            content_layout,
-            masked_cursor,
-            viewport,
-            renderer,
-        )
+        content.mouse_interaction(content_tree, content_layout, masked_cursor, viewport, renderer)
     }
 
     fn overlay<'b>(
@@ -283,13 +336,17 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         let bounds = layout.bounds();
-        let Some((layout, tree)) = layout.iter_mut(&mut tree.children).next() else {
+
+        let Some(content) = tree.state.downcast_mut::<State<Content>>().frozen.as_mut() else {
+            return Vec::new();
+        };
+
+        let Some((layout, child_tree)) = layout.iter_mut(&mut tree.children).next() else {
             return Vec::new();
         };
         let viewport = viewport.intersection(&bounds).unwrap_or(*viewport);
 
-        self.content
-            .overlay(tree, layout, renderer, &viewport, translation, window)
+        content.overlay(child_tree, layout, renderer, &viewport, translation, window)
     }
 }
 
@@ -297,7 +354,7 @@ impl<'a, Message, Content> From<Collapsible<Message, Content>>
     for Element<'a, Message, iced::Theme, iced::Renderer>
 where
     Message: 'a,
-    Content: DePlaceWidget<Message> + 'a,
+    Content: DePlaceWidget<Message> + 'static,
 {
     fn from(widget: Collapsible<Message, Content>) -> Self {
         widget.boxed()

@@ -141,6 +141,7 @@ pub enum TimelineItemAction {
     FocusEditBox,
     CancelEdit,
     MessageReplyPressed(OwnedEventId),
+    InputAction(bool),
 }
 
 /// An item in the timeline
@@ -443,10 +444,14 @@ impl TimelineItem {
                 Some(TimelineItemAction::CancelEdit)
             }
             TimelineItemMessage::EditAction(action) => {
+                let mut typing = true;
                 if let Some(ptr) = editing_content_ptr(&self.room_id) {
+                    if unsafe { &*ptr }.text().is_empty() {
+                        typing = false;
+                    }
                     unsafe { &mut *ptr }.perform(action);
                 }
-                None
+                Some(TimelineItemAction::InputAction(typing))
             }
             TimelineItemMessage::SubmitEdit => {
                 let event_id = self.event_id()?;

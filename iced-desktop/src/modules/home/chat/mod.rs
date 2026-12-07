@@ -405,6 +405,20 @@ impl Chat {
             TimelineAction::ContextMenu(menu) => Some(ChatAction::ContextMenu(menu)),
             TimelineAction::OpenModifyItem(modify) => Some(ChatAction::OpenModifyItem(modify)),
             TimelineAction::FocusInput => Some(ChatAction::Run(self.focus_input())),
+            TimelineAction::InputAction(typing) => self.handle_input_action(typing),
+        }
+    }
+
+    fn handle_input_action(&mut self, typing: bool) -> Option<ChatAction> {
+        if self.state.settings().send_typing_indicators.value() {
+            let room = self.room.room.clone();
+            Some(ChatAction::Run(Task::future(async move {
+                if let Err(e) = room.typing_notice(typing).await {
+                    tracing::error!("Failed to send typing notice: {e}");
+                }
+            })))
+        } else {
+            None
         }
     }
 }
@@ -485,6 +499,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 InputAction::Perform(task) => {
                     Some(ChatAction::Perform(task.map(ChatMessage::Input)))
                 }
+                InputAction::TextThing(typing) => self.handle_input_action(typing),
             },
             ChatMessage::KeyboardEvent(event) => {
                 self.handle_timeline_message(TimelineMessage::KeyboardEvent(event))
@@ -517,7 +532,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                         .iter()
                         .skip_while(|id| *id != &room_id)
                         .nth(1)
-                        .and_then(|id| state.room_store().get_room(id));
+                        .and_then(|id| state.room_store().get_room_by_id(id));
 
                     state
                         .set_active_server(state.set_active_room(previous_room).await, false)

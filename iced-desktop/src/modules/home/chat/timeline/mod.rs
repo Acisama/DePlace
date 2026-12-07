@@ -102,6 +102,7 @@ pub enum TimelineMessage {
     /// The window regained focus, so a room whose newest message was
     /// rendered earlier may now count as read.
     WindowFocused,
+    InputAction(bool),
 }
 
 impl std::fmt::Debug for TimelineMessage {
@@ -139,6 +140,7 @@ impl std::fmt::Debug for TimelineMessage {
                     .finish();
             }
             Self::WindowFocused => "WindowFocused",
+            Self::InputAction(..) => "InputAction",
         };
         write!(f, "{name}")
     }
@@ -165,6 +167,7 @@ pub enum TimelineAction {
     OpenMediaOverlay(OverlayMediaType),
     FocusInput,
     JoinCall,
+    InputAction(bool),
 }
 const SCROLLABLE_ID: iced::widget::Id = iced::widget::Id::new("timeline-scrollable");
 /// How much of the visible chat area a page scroll with shift+k and stuff moves.
@@ -849,6 +852,7 @@ impl ChatTimeline {
 impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
     fn update(&mut self, message: TimelineMessage) -> Option<TimelineAction> {
         match message {
+            TimelineMessage::InputAction(typing) => Some(TimelineAction::InputAction(typing)),
             TimelineMessage::PinnedEventIds(pinned_ids) => {
                 for event_id in self
                     .previous_pinned_event_ids
@@ -903,6 +907,9 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 };
 
                 let res = match Arc::make_mut(item).update(message)? {
+                    TimelineItemAction::InputAction(typing) => {
+                        Some(TimelineAction::InputAction(typing))
+                    }
                     TimelineItemAction::JoinCall => Some(TimelineAction::JoinCall),
                     TimelineItemAction::CopyText(text) => {
                         Some(TimelineAction::Run(iced::clipboard::write(text).map(|r| {

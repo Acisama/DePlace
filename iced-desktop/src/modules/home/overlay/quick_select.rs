@@ -285,7 +285,7 @@ impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
                 ))))
             }
             QuickSelectMessage::SelectRoom(room_id) => {
-                let room = self.room_store.get_room(&room_id);
+                let room = self.room_store.get_room_by_id(&room_id);
                 self.clear();
                 tracing::trace!("Quick selected room {room_id}");
                 Some(QuickSelectAction::ChangeRoom(room.clone()))
@@ -341,7 +341,7 @@ impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
 
         let name_decoration = *self.name_decoration.borrow();
         for (index, room_id) in displayed_rooms.into_iter().enumerate() {
-            if let Some(room) = self.room_store.get_room(&room_id) {
+            if let Some(room) = self.room_store.get_room_by_id(&room_id) {
                 let is_selected = index == self.selected_index;
                 let is_hovered = self.hovered_index == Some(index);
 

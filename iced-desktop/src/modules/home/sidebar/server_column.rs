@@ -68,12 +68,12 @@ pub struct ServerColumn {
 
 impl ExtraHash for ServerColumn {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        for room in self.room_store.dm_rooms().iter() {
+        for room in self.room_store.home_rooms().iter() {
             room.hash_selective(state, false, true, true, true);
         }
 
         for server_id in self.room_store.servers().iter() {
-            if let Some(room) = self.room_store.get_room(server_id) {
+            if let Some(room) = self.room_store.get_room_by_id(server_id) {
                 room.hash_all(state);
             }
             for child in self.room_store.get_all_children(server_id) {
@@ -177,7 +177,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
 
         let dm_notification_pills: Vec<Element<'static, ServerColumnMessage>> = self
             .room_store
-            .dm_rooms()
+            .home_rooms()
             .iter()
             .filter_map(|room| {
                 let id = room.room_id().to_owned();
@@ -285,7 +285,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
             .room_store
             .servers()
             .iter()
-            .filter_map(|id| self.room_store.get_room(id))
+            .filter_map(|id| self.room_store.get_room_by_id(id))
             .enumerate()
             .map(|(index, room)| {
                 let (target, element) = render_server_icon(
