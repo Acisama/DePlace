@@ -195,15 +195,11 @@ fn render_context_menu_button(
         .align_y(Alignment::Center),
     )
     .padding(structure.small_gap)
-    .style(move |hovered| ButtonStyle {
-        background: hovered.then_some(hover_bg_color.into()),
-        text_color: if hovered {
-            hover_text_color.into()
-        } else {
-            text_color.into()
-        },
-        border: border::rounded(structure.semi_large_border_radius()),
-        ..Default::default()
-    })
+    .style(
+        ButtonStyle::default()
+            .with_hovered_background(hover_bg_color)
+            .text_colors(text_color, hover_text_color)
+            .both_borders(border::rounded(structure.semi_large_border_radius())),
+    )
     .on_press(message)
 }

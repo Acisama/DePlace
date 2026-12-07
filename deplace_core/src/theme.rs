@@ -162,24 +162,32 @@ impl Theme {
         }
     }
 
+    pub fn color_bg_blended(&self, color: DePlaceColor) -> DePlaceColor {
+        self.solid_bg.blend(color, 0.1)
+    }
+
+    pub fn color_bg_half_blended(&self, color: DePlaceColor) -> DePlaceColor {
+        self.solid_bg.blend(color, 0.5)
+    }
+
     pub fn error_blended(&self) -> DePlaceColor {
-        self.solid_bg.blend(self.colors.error, 0.1)
+        self.color_bg_blended(self.colors.error)
     }
 
     pub fn error_half_blended(&self) -> DePlaceColor {
-        self.solid_bg.blend(self.colors.error, 0.5)
+        self.color_bg_half_blended(self.colors.error)
     }
 
     pub fn warning_blended(&self) -> DePlaceColor {
-        self.solid_bg.blend(self.colors.warning, 0.1)
+        self.color_bg_blended(self.colors.warning)
     }
 
     pub fn accent_blended(&self) -> DePlaceColor {
-        self.solid_bg.blend(self.accent, 0.15)
+        self.color_bg_blended(self.accent)
     }
 
     pub fn pins_blended(&self) -> DePlaceColor {
-        self.solid_bg.blend(self.colors.pins, 0.15)
+        self.color_bg_blended(self.colors.pins)
     }
 
     pub fn success_blended(&self) -> DePlaceColor {

@@ -161,9 +161,9 @@ where
 
         let bg_color = move |is_active| {
             if is_active {
-                theme.colors.success.set_alpha(0.1).into()
+                theme.colors.success.set_alpha(0.1)
             } else {
-                theme.background.into()
+                theme.background
             }
         };
 
@@ -176,28 +176,28 @@ where
                         .size(structure.small_font_size)
                         .center(),
                 )
-                .style(move |hovered| ButtonStyle {
-                    text_color: if hovered {
-                        theme.text.normal.into()
-                    } else if is_active {
-                        theme.colors.success.into()
-                    } else {
-                        theme.text.dim.into()
-                    },
-                    background: Some(bg_color(is_active)),
-                    border: Border {
-                        color: if hovered {
-                            theme.accent.into()
-                        } else if is_active {
-                            theme.colors.success.into()
-                        } else {
-                            theme.border.into()
-                        },
-                        width: structure.border_thickness,
-                        radius: structure.semi_large_border_radius().into(),
-                    },
-                    ..Default::default()
-                })
+                .style(
+                    ButtonStyle::default()
+                        .text_colors(
+                            if is_active {
+                                theme.text.dim
+                            } else {
+                                theme.colors.success
+                            },
+                            theme.text.normal,
+                        )
+                        .both_backgrounds(Some(bg_color(is_active)))
+                        .normal_border_on_hover(
+                            border::width(structure.border_thickness)
+                                .rounded(structure.semi_large_border_radius())
+                                .color(if is_active {
+                                    theme.colors.success
+                                } else {
+                                    theme.border
+                                }),
+                            |border| border.color(theme.accent),
+                        ),
+                )
                 .on_press(on_change(*val))
                 .padding(one_and_half_padding(structure.small_gap)),
                 *desc,
@@ -224,28 +224,28 @@ where
             )
             .padding(structure.small_gap)
             .on_press(on_change(new_value))
-            .style(move |hovered| ButtonStyle {
-                text_color: if hovered {
-                    theme.text.normal.into()
-                } else if is_active {
-                    theme.colors.success.into()
-                } else {
-                    theme.text.dim.into()
-                },
-                background: Some(bg_color(is_active)),
-                border: Border {
-                    color: if hovered {
-                        theme.accent.into()
-                    } else if is_active {
-                        theme.colors.success.into()
-                    } else {
-                        theme.border.into()
-                    },
-                    width: structure.border_thickness,
-                    radius: structure.inner_border_radius.into(),
-                },
-                ..Default::default()
-            })
+            .style(
+                ButtonStyle::default()
+                    .text_colors(
+                        if is_active {
+                            theme.text.dim
+                        } else {
+                            theme.colors.success
+                        },
+                        theme.text.normal,
+                    )
+                    .both_backgrounds(Some(bg_color(is_active)))
+                    .normal_border_on_hover(
+                        border::width(structure.border_thickness)
+                            .rounded(structure.semi_large_border_radius())
+                            .color(if is_active {
+                                theme.colors.success
+                            } else {
+                                theme.border
+                            }),
+                        |border| border.color(theme.accent),
+                    ),
+            )
         });
 
         let grid = w::grid(chips)
@@ -288,15 +288,7 @@ fn cloud_button<Message: 'static + Clone + ToggleCloudExt>(
 
     themed_tooltip_text(
         animated_button(phosphor_icon(icon).size(structure.font_size * 1.2))
-            .style(move |hovered| ButtonStyle {
-                text_color: if hovered && let Some(hover_color) = hover_color {
-                    hover_color
-                } else {
-                    color
-                }
-                .into(),
-                ..Default::default()
-            })
+            .style(ButtonStyle::default().text_colors(color, hover_color.unwrap_or(color)))
             .on_press_maybe(current.map(|is_synced| Message::toggle_cloud(field_name, !is_synced))),
         tooltip,
         structure,
@@ -375,16 +367,7 @@ pub fn render_subsection<Message: Clone + 'static>(
     .on_press(toggle)
     .padding(structure.small_gap / 2.0)
     .width(Fill)
-    .style(move |hovered| ButtonStyle {
-        text_color: if hovered {
-            theme.text.normal.into()
-        } else {
-            theme.text.dim.into()
-        },
-        background: None,
-        border: Border::default(),
-        ..Default::default()
-    });
+    .style(ButtonStyle::default().standard_text_color(theme));
 
     let mut column = w::column![header].spacing(structure.small_gap).width(Fill);
 

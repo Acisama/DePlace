@@ -4,7 +4,7 @@ use deplace_core::{
     OwnProfile,
     audio::{AudioDeviceDescription, AudioThread},
 };
-use iced::{Alignment, border::Radius, widget::popover};
+use iced::{Alignment, Background, border::Radius, widget::popover};
 use macros::iced_cache;
 use sweeten::widget::radio;
 use tracing::{Level, event};
@@ -292,16 +292,11 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         animated_button(animated_rotate(
                             phosphor_icon(phosphor_svgs::icon::gear::BOLD).size(button_size)
                         ))
-                        .style(move |hovered| ButtonStyle {
-                            background: None,
-                            text_color: if hovered {
-                                theme.text.normal.into()
-                            } else {
-                                theme.text.dim.into()
-                            },
-                            border: border::rounded(structure.inner_border_radius),
-                            ..Default::default()
-                        })
+                        .style(
+                            ButtonStyle::default()
+                                .standard_text_color(theme)
+                                .both_borders(border::rounded(structure.inner_border_radius))
+                        )
                         .on_press(AccountMessage::OpenSettings)
                     )
                 ]
@@ -340,31 +335,17 @@ fn render_audio_buttons(
     theme: Theme,
     structure: Structure,
 ) -> impl DePlaceWidget<AccountMessage> {
-    let background = if is_hovered {
+    let background: Background = if is_hovered {
         theme.solid_hover_bg.blend(theme.solid_bg, 0.5).into()
     } else {
         Color::TRANSPARENT.into()
     };
 
     let button_style = move |border_radius| {
-        move |hovered| ButtonStyle {
-            background: if hovered {
-                Some(theme.solid_hover_bg.into())
-            } else {
-                Some(background)
-            },
-            text_color: if hovered {
-                theme.text.normal.into()
-            } else {
-                theme.text.dim.into()
-            },
-            border: Border {
-                color: Color::TRANSPARENT,
-                width: 0.0,
-                radius: border_radius,
-            },
-            ..Default::default()
-        }
+        ButtonStyle::default()
+            .backgrounds(Some(background), Some(theme.solid_hover_bg))
+            .standard_text_color(theme)
+            .both_borders(border::rounded(border_radius))
     };
 
     let popup = is_popup_open.then(move || {
@@ -384,20 +365,14 @@ fn render_audio_buttons(
                         })
                         .always_hoverable(true)
                         .padding(structure.small_gap)
-                        .style(move |hovered| ButtonStyle {
-                            background: hovered.then_some(theme.solid_hover_bg.into()),
-                            text_color: if hovered {
-                                theme.text.normal.into()
-                            } else {
-                                theme.text.dim.into()
-                            },
-                            border: Border {
-                                color: Color::TRANSPARENT,
-                                width: 0.0,
-                                radius: structure.semi_small_border_radius().into()
-                            },
-                            ..Default::default()
-                        }),
+                        .style(
+                            ButtonStyle::default()
+                                .with_hovered_background(theme.solid_hover_bg)
+                                .standard_text_color(theme)
+                                .both_borders(border::rounded(
+                                    structure.semi_small_border_radius()
+                                ))
+                        ),
                         is_devices_open.then(|| {
                             w::mouse_area(w::row![
                                 Space::new().width(structure.small_gap),

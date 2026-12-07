@@ -1839,12 +1839,12 @@ fn render_timeline_item_buttons(
         animated_button(phosphor_icon(icon).size(button_size))
             .padding(structure.small_gap / 2.0)
             .on_press(convert_message(message))
-            .style(move |hovered| ButtonStyle {
-                background: if hovered { Some(hover_bg.into()) } else { None },
-                text_color: if hovered { hover_color } else { color }.into(),
-                border: border::rounded(structure.semi_large_border_radius()),
-                ..Default::default()
-            })
+            .style(
+                ButtonStyle::default()
+                    .with_hovered_background(hover_bg)
+                    .text_colors(color, hover_color)
+                    .both_borders(border::rounded(structure.semi_small_border_radius())),
+            )
     };
 
     if can_edit.is_some() {

@@ -1,4 +1,4 @@
-use std::hash::Hash;
+use std::{fmt::Debug, hash::Hash};
 
 use animated_button::animated_button;
 use deplace_core::{
@@ -68,13 +68,13 @@ pub use corner_badge::{CornerContent, corner_badge};
 pub use elapsed_time::elapsed_time;
 pub use fills_parent::fills_parent;
 pub use on_appear::on_appear;
-pub use slide::{Side as SlideSide, slide};
 pub use pan::pan;
 pub use skeleton::skeleton;
+pub use slide::{Side as SlideSide, slide};
 pub use video_controls::video_controls;
 pub use volume_bar::volume_bar;
 
-use crate::common::{DePlaceWidget, structure, theme};
+use crate::common::{ButtonStyle, DePlaceWidget, structure, theme};
 
 pub enum GenericState<T: Clone> {
     Ready,
@@ -432,24 +432,12 @@ pub fn close_button<'a, T: Clone + 'a>(
                 phosphor_icon(phosphor_svgs::icon::x::BOLD).size(structure.chat.text_size),
             )
             .padding(structure.small_gap / 2.0)
-            .style(move |hovered| w::button::Style {
-                background: if hovered {
-                    Some(theme.colors.error.into())
-                } else {
-                    Some(theme.error_blended().into())
-                },
-                text_color: if hovered {
-                    theme.solid_bg.into()
-                } else {
-                    theme.colors.error.into()
-                },
-                border: Border {
-                    color: theme.colors.error.into(),
-                    width: structure.border_thickness,
-                    radius: structure.semi_large_border_radius().into(),
-                },
-                ..Default::default()
-            })
+            .style(ButtonStyle::from_color(
+                theme.colors.error,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
             .on_press(on_press.clone()),
         )
         .width(side)
@@ -658,4 +646,47 @@ pub fn render_media_label<'a, T: 'a>(
         .on_link_click(never)
         .wrapping(w::text::Wrapping::WordOrGlyph)
         .boxed()
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct HoveredProperty<T: Clone + Debug + Copy> {
+    normal: T,
+    hovered: T,
+}
+
+impl<T: Clone + Debug + Copy> HoveredProperty<T> {
+    pub fn new(normal: impl Into<T>, hovered: impl Into<T>) -> Self {
+        Self {
+            normal: normal.into(),
+            hovered: hovered.into(),
+        }
+    }
+
+    pub fn both(both: impl Into<T>) -> Self {
+        let normal = both.into();
+        Self::new(normal, normal)
+    }
+
+    pub fn get(self, hovered: bool) -> T {
+        if hovered { self.hovered } else { self.normal }
+    }
+
+    pub fn hovered(self, hovered: impl Into<T>) -> Self {
+        Self::new(self.normal, hovered.into())
+    }
+
+    pub fn normal(self, normal: impl Into<T>) -> Self {
+        Self::new(normal.into(), self.hovered)
+    }
+
+    pub fn normal_with_on_hover(normal: impl Into<T>, on_hover: impl FnOnce(T) -> T) -> Self {
+        let normal = normal.into();
+        Self::new(normal, on_hover(normal))
+    }
+}
+
+impl<T: Default + Clone + Debug + Copy> Default for HoveredProperty<T> {
+    fn default() -> Self {
+        Self::new(T::default(), T::default())
+    }
 }

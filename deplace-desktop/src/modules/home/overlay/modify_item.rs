@@ -236,28 +236,17 @@ fn render_dialogue_button<'a, Message: Clone + 'a>(
     border_color: DePlaceColor,
 ) -> AnimatedButton<Message, Text<'a>> {
     animated_button(w::text(label).width(Fill).center())
-        .style(move |hovered| ButtonStyle {
-            background: if hovered {
-                Some(hover_bg_color.into())
-            } else {
-                bg_color.map(|c| c.into())
-            },
-            text_color: if hovered {
-                hover_text_color.into()
-            } else {
-                text_color.into()
-            },
-            border: Border {
-                color: if hovered {
-                    hover_bg_color.into()
-                } else {
-                    border_color.into()
-                },
-                radius: structure.inner_border_radius.into(),
-                width: structure.border_thickness,
-            },
-            ..Default::default()
-        })
+        .style(
+            ButtonStyle::default()
+                .backgrounds(bg_color, Some(hover_bg_color))
+                .text_colors(text_color, hover_text_color)
+                .normal_border_on_hover(
+                    border::rounded(structure.inner_border_radius)
+                        .width(structure.border_thickness)
+                        .color(border_color),
+                    |border| border.color(hover_bg_color),
+                ),
+        )
         .padding(structure.small_gap)
         .width(Fill)
         .on_press(message)

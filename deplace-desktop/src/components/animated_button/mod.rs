@@ -5,14 +5,17 @@ use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overla
 use iced::alignment::{self, Alignment};
 use iced::widget::button::{Catalog, Status, Style, StyleFn};
 use iced::{
-    Background, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Vector,
+    Background, Color, Element, Event, Length, Padding, Rectangle, Renderer, Shadow, Size, Vector,
     Widget as _, touch, window,
 };
+use style::ButtonStyle;
 
 use crate::common::DePlaceWidget;
 use crate::helpers::{blend_background, blend_border, blend_color, smoothstep};
 
 use super::StatusExt;
+
+pub mod style;
 
 /// A [`button`](iced::widget::button) that eases its background and text
 /// color across [`Status`] changes instead of snapping to them.
@@ -139,9 +142,17 @@ where
         self
     }
 
-    pub fn style(mut self, style: impl Fn(bool) -> Style + 'static) -> Self {
-        self.class = Box::new(move |_: &iced::Theme, status: Status| style(status.active()))
-            as StyleFn<'static, iced::Theme>;
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        self.class = Box::new(move |_: &iced::Theme, status: Status| {
+            let hovered = status.active();
+            Style {
+                background: style.background.get(hovered),
+                text_color: style.text_color.get(hovered),
+                border: style.border.get(hovered),
+                shadow: Shadow::default(),
+                snap: renderer::CRISP,
+            }
+        }) as StyleFn<'static, iced::Theme>;
         self
     }
 }

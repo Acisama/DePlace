@@ -23,7 +23,7 @@ use iced::{
 };
 
 use crate::{
-    MONO_FONT,
+    EMPTY_WIDGET, MONO_FONT,
     common::{structure, theme},
     helpers::blend_color,
     modules::home::{
@@ -619,6 +619,10 @@ pub fn render_row_of_icons<
     icon_size: f32,
     structure: Structure,
 ) -> Element<'a, T> {
+    if profiles.is_empty() {
+        return EMPTY_WIDGET.boxed();
+    }
+
     let (profiles, overflow) = if profiles.len() > MAX_ICONS {
         (
             profiles

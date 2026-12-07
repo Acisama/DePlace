@@ -300,16 +300,14 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                         w::container(
                             animated_button(phosphor_icon(DOWNLOAD_ICON))
                                 .padding(structure.small_gap / 2.0)
-                                .style(move |hovered| ButtonStyle {
-                                    background: hovered.then_some(theme.solid_hover_bg.into()),
-                                    text_color: if hovered {
-                                        theme.text.normal.into()
-                                    } else {
-                                        theme.text.dim.into()
-                                    },
-                                    border: border::rounded(structure.semi_large_border_radius()),
-                                    ..Default::default()
-                                })
+                                .style(
+                                    ButtonStyle::default()
+                                        .with_hovered_background(theme.solid_hover_bg)
+                                        .standard_text_color(theme)
+                                        .both_borders(border::rounded(
+                                            structure.semi_large_border_radius()
+                                        ))
+                                )
                                 .on_press(MediaOverlayMessage::DownloadFile {
                                     source: image.source().clone(),
                                     filename

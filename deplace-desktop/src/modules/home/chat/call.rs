@@ -77,24 +77,12 @@ pub fn render_call_members(
             joining.is_none().then(|| animated_button("Join Call")
                 .padding(one_and_half_padding(structure.small_gap))
                 .on_press(ChatMessage::JoinCall)
-                .style(move |hovered| ButtonStyle {
-                    background: if hovered {
-                        Some(theme.colors.success.into())
-                    } else {
-                        Some(theme.success_blended().into())
-                    },
-                    border: Border {
-                        color: theme.colors.success.into(),
-                        width: structure.border_thickness,
-                        radius: structure.inner_border_radius.into()
-                    },
-                    text_color: if hovered {
-                        theme.solid_bg.into()
-                    } else {
-                        theme.colors.success.into()
-                    },
-                    ..Default::default()
-                }))
+                .style(ButtonStyle::from_color(
+                    theme.colors.success,
+                    structure.inner_border_radius,
+                    theme,
+                    structure,
+                )))
         ]
         .width(Fill)
         .spacing(structure.small_gap)
@@ -120,24 +108,12 @@ pub fn render_call_members(
                     animated_button("Leave Call")
                         .padding(one_and_half_padding(structure.small_gap))
                         .on_press(ChatMessage::LeaveCall)
-                        .style(move |hovered| ButtonStyle {
-                            background: if hovered {
-                                Some(theme.colors.error.into())
-                            } else {
-                                Some(theme.error_blended().into())
-                            },
-                            border: Border {
-                                color: theme.colors.error.into(),
-                                width: structure.border_thickness,
-                                radius: structure.inner_border_radius.into(),
-                            },
-                            text_color: if hovered {
-                                theme.solid_bg.into()
-                            } else {
-                                theme.colors.error.into()
-                            },
-                            ..Default::default()
-                        })
+                        .style(ButtonStyle::from_color(
+                            theme.colors.error,
+                            structure.inner_border_radius,
+                            theme,
+                            structure,
+                        ))
                 ]
                 .align_y(Alignment::Center)
                 .padding(padding::bottom(rounding))

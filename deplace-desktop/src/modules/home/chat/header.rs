@@ -147,20 +147,14 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
 
         let in_home = self.active_server.borrow().is_home();
 
-        let render_icon = |color, active_color, active, icon, message, tooltip| {
+        let render_icon = |color: DePlaceColor, active_color, active, icon, message, tooltip| {
             themed_tooltip_text(
                 animated_button(phosphor_icon(icon).size(button_size))
                     .on_press(message)
-                    .style(move |hovered| ButtonStyle {
-                        background: None,
-                        text_color: if hovered || active {
-                            active_color
-                        } else {
-                            color
-                        },
-                        ..Default::default()
-                    })
-                    .padding(0),
+                    .style(
+                        ButtonStyle::default()
+                            .text_colors(if active { active_color } else { color }, active_color),
+                    ),
                 tooltip,
                 structure,
                 theme,
@@ -254,11 +248,11 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         HelpKey::Header(HeaderHelpKey::CallButton),
                         "Call button, press it to start or leave a voice call",
                         render_icon(
-                            theme.text.dim.into(),
+                            theme.text.dim,
                             if call_active {
-                                theme.colors.red.into()
+                                theme.colors.red
                             } else {
-                                theme.colors.green.into()
+                                theme.colors.green
                             },
                             false,
                             if call_active {
@@ -284,8 +278,8 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         HeaderHelpKey::OpenPins,
                         "Button to toggle pins in the current room",
                         render_icon(
-                            theme.text.dim.into(),
-                            theme.colors.pins.into(),
+                            theme.text.dim,
+                            theme.colors.pins,
                             self.sidebar_state.contains(SidebarState::Pins),
                             if self.sidebar_state.contains(SidebarState::Pins) {
                                 phosphor_svgs::icon::push_pin::FILL
@@ -300,8 +294,8 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         HeaderHelpKey::OpenSearch,
                         "Button to toggle search in the current room",
                         render_icon(
-                            theme.text.dim.into(),
-                            theme.accent.into(),
+                            theme.text.dim,
+                            theme.accent,
                             self.sidebar_state.contains(SidebarState::Search),
                             if self.sidebar_state.contains(SidebarState::Search) {
                                 phosphor_svgs::icon::magnifying_glass::FILL
@@ -316,8 +310,8 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         HeaderHelpKey::OpenMemberList,
                         "Button to toggle the member list in the current room or the other user's profile if in a DM",
                         render_icon(
-                            theme.text.dim.into(),
-                            theme.colors.green.into(),
+                            theme.text.dim,
+                            theme.colors.green,
                             self.sidebar_state.contains(SidebarState::MemberList),
                             if self.sidebar_state.contains(SidebarState::MemberList) {
                                 if self.room.is_dm() {
@@ -344,8 +338,8 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                         HeaderHelpKey::HelpButton,
                         "Help button, press to open this menu",
                         render_icon(
-                            theme.text.dim.into(),
-                            theme.accent.into(),
+                            theme.text.dim,
+                            theme.accent,
                             false,
                             phosphor_svgs::icon::question::REGULAR,
                             HeaderMessage::OpenHelpMenu,

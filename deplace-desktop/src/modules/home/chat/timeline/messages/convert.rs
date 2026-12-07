@@ -6,6 +6,7 @@ use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::events::StateEventType;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::time::SystemTime;
 
@@ -318,6 +319,16 @@ impl TimelineItemKind {
                         let content = MessageContent::from_ui(&m.kind, state);
                         let copyable_text = content.copyable_text().map(Arc::new);
 
+                        let mut receipts: Vec<_> = event.read_receipts().iter().collect();
+                        receipts.sort_by_key(|(_, receipt)| Reverse(receipt.ts));
+
+                        let read_by = Arc::new(
+                            receipts
+                                .into_iter()
+                                .map(|(user_id, _)| profile_store.get_member(room_id, user_id))
+                                .collect(),
+                        );
+
                         TimelineItemKind::Message {
                             is_own: event.is_own(),
                             is_editable: event.is_editable(),
@@ -327,6 +338,7 @@ impl TimelineItemKind {
                                 identifier,
 
                                 source,
+                                read_by,
 
                                 timezone: settings.timezone.watch(),
                                 hour_format: settings.hour_format.watch(),

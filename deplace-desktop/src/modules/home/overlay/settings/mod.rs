@@ -261,24 +261,21 @@ fn render_section(
         None
     })
     .padding(structure.small_gap)
-    .style(move |hovered| ButtonStyle {
-        text_color: if is_selected || hovered {
-            theme.text.normal.into()
-        } else {
-            theme.text.dim.into()
-        },
-        background: is_selected.then_some(theme.solid_hover_bg.into()),
-        border: Border {
-            color: if is_selected || hovered {
-                theme.border.into()
-            } else {
-                Color::TRANSPARENT
-            },
-            width: structure.border_thickness,
-            radius: structure.inner_border_radius.into(),
-        },
-        ..Default::default()
-    })
+    .style(
+        ButtonStyle::default()
+            .standard_text_color(theme)
+            .with_hovered_background(theme.solid_hover_bg)
+            .normal_border_on_hover(
+                border::width(structure.border_thickness)
+                    .rounded(structure.inner_border_radius)
+                    .color(if is_selected {
+                        theme.border.into()
+                    } else {
+                        Color::TRANSPARENT
+                    }),
+                |border| border.color(theme.border),
+            ),
+    )
     .width(Length::Fill)
     .boxed()
 }
@@ -309,24 +306,28 @@ fn render_profile_section(
         None
     })
     .padding(structure.small_gap)
-    .style(move |hovered| ButtonStyle {
-        text_color: if is_selected || hovered {
-            theme.text.normal.into()
-        } else {
-            theme.text.dim.into()
-        },
-        background: is_selected.then_some(theme.solid_hover_bg.into()),
-        border: Border {
-            color: if is_selected || hovered {
-                theme.border.into()
-            } else {
-                Color::TRANSPARENT
-            },
-            width: structure.border_thickness,
-            radius: structure.inner_border_radius.into(),
-        },
-        ..Default::default()
-    })
+    .style(
+        ButtonStyle::default()
+            .text_colors(
+                if is_selected {
+                    theme.text.normal
+                } else {
+                    theme.text.dim
+                },
+                theme.text.normal,
+            )
+            .both_backgrounds(is_selected.then_some(theme.solid_hover_bg))
+            .normal_border_on_hover(
+                border::width(structure.border_thickness)
+                    .rounded(structure.inner_border_radius)
+                    .color(if is_selected {
+                        theme.border.into()
+                    } else {
+                        Color::TRANSPARENT
+                    }),
+                |border| border.color(theme.border),
+            ),
+    )
     .width(Length::Fill)
     .boxed()
 }

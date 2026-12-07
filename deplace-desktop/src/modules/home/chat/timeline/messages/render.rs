@@ -282,19 +282,13 @@ impl MessageEvent {
                     .on_press(TimelineItemMessage::MessageReplyPressed(
                         repl.event_id.clone(),
                     ))
-                    .style(move |hovered| ButtonStyle {
-                        background: None,
-                        border: Border {
-                            color: if hovered {
-                                color.into()
-                            } else {
-                                Color::TRANSPARENT
-                            },
-                            width: structure.border_thickness,
-                            radius: structure.semi_small_border_radius().into(),
-                        },
-                        ..Default::default()
-                    })
+                    .style(
+                        ButtonStyle::default().normal_border_on_hover(
+                            border::rounded(structure.semi_large_border_radius())
+                                .width(structure.border_thickness),
+                            |border| border.color(color),
+                        ),
+                    )
                     .padding(structure.small_gap / 2.0),
                 )
             },
@@ -305,9 +299,9 @@ impl MessageEvent {
             w::Row::with_children(reactions.iter().map(|(reaction, (has_own, reactors))| {
                 let length = reactors.len();
                 let (bg_color, border_color) = if *has_own {
-                    (theme.accent_blended().into(), theme.accent.into())
+                    (theme.accent_blended().into(), theme.accent)
                 } else {
-                    (theme.solid_bg.into(), theme.border.into())
+                    (theme.solid_bg.into(), theme.border)
                 };
 
                 let names: Vec<String> = reactors.iter().map(|m| m.displayname()).collect();
@@ -336,16 +330,16 @@ impl MessageEvent {
                                 .align_y(Alignment::Center)
                                 .spacing(structure.small_gap / 2.0),
                             )
-                            .style(move |_| ButtonStyle {
-                                background: Some(bg_color.into()),
-                                text_color: theme.text.normal.into(),
-                                border: Border {
-                                    color: border_color,
-                                    width: structure.border_thickness,
-                                    radius: structure.inner_border_radius.into(),
-                                },
-                                ..Default::default()
-                            })
+                            .style(
+                                ButtonStyle::default()
+                                    .both_backgrounds(Some(bg_color))
+                                    .both_text_colors(theme.text.normal)
+                                    .both_borders(
+                                        border::color(border_color)
+                                            .width(structure.border_thickness)
+                                            .rounded(structure.inner_border_radius),
+                                    ),
+                            )
                             .padding(
                                 padding::vertical(structure.small_gap / 2.0)
                                     .left(structure.small_gap)
@@ -444,7 +438,19 @@ impl MessageEvent {
                         }))
                     ]
                 ],
-                self.is_pinned.then(|| pill(theme.colors.pins.into()))
+                animated_button(render_row_of_icons(
+                    &self.read_by,
+                    Color::TRANSPARENT,
+                    structure.chat.small_icon_size,
+                    structure
+                ))
+                .style(
+                    ButtonStyle::default()
+                        .hovered_background(Some(theme.solid_hover_bg))
+                        .both_borders(border::rounded(structure.inner_border_radius))
+                )
+                .always_hoverable(true),
+                self.is_pinned.then(|| pill(theme.colors.pins.into())),
             ]
             .height(Length::Shrink),
         )
@@ -1300,32 +1306,15 @@ impl SystemMessage {
         row = row.push_element(Space::new().width(Fill));
 
         if call_is_ongoing && !user_joined && !declined_by_user {
-            let hover_bg_color = theme.success_blended();
             row = row.push_element(
                 animated_button("Join call")
                     .padding(structure.small_gap)
-                    .style(move |hovered| ButtonStyle {
-                        background: if hovered {
-                            Some(theme.colors.success.into())
-                        } else {
-                            Some(hover_bg_color.into())
-                        },
-                        text_color: if hovered {
-                            theme.solid_bg.into()
-                        } else {
-                            theme.colors.success.into()
-                        },
-                        border: Border {
-                            color: if hovered {
-                                hover_bg_color.into()
-                            } else {
-                                theme.colors.success.into()
-                            },
-                            radius: structure.inner_border_radius.into(),
-                            width: structure.border_thickness,
-                        },
-                        ..Default::default()
-                    })
+                    .style(ButtonStyle::from_color(
+                        theme.colors.success,
+                        structure.inner_border_radius,
+                        theme,
+                        structure,
+                    ))
                     .on_press(TimelineItemMessage::JoinCall),
             );
         }

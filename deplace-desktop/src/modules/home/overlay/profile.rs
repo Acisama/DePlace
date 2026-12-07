@@ -93,28 +93,12 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
                             .spacing(structure.small_gap)
                             .padding(structure.small_gap),
                         )
-                        .style(move |hovered| ButtonStyle {
-                            background: if hovered {
-                                Some(theme.accent.into())
-                            } else {
-                                Some(theme.accent_blended().into())
-                            },
-                            text_color: if hovered {
-                                theme.solid_bg.into()
-                            } else {
-                                theme.accent.into()
-                            },
-                            border: Border {
-                                color: if hovered {
-                                    theme.accent.into()
-                                } else {
-                                    theme.border.into()
-                                },
-                                width: structure.border_thickness,
-                                radius: structure.inner_border_radius.into(),
-                            },
-                            ..Default::default()
-                        })
+                        .style(ButtonStyle::from_color(
+                            theme.accent,
+                            structure.inner_border_radius,
+                            theme,
+                            structure,
+                        ))
                         .on_press(ProfileMessage::CreateDm(member.user_id().to_owned())),
                     )
                     .padding(padding::left(structure.gap)),

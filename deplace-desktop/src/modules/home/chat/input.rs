@@ -874,16 +874,14 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         help,
                         themed_tooltip_text(
                             animated_button(phosphor_icon(svg).size(line_height))
-                                .style(move |hovered| ButtonStyle {
-                                    text_color: if hovered {
-                                        theme.text.normal.into()
-                                    } else {
-                                        theme.text.dim.into()
-                                    },
-                                    background: hovered.then_some(theme.solid_hover_bg.into()),
-                                    border: border::rounded(structure.semi_large_border_radius()),
-                                    ..Default::default()
-                                })
+                                .style(
+                                    ButtonStyle::default()
+                                        .standard_text_color(theme)
+                                        .with_hovered_background(theme.solid_hover_bg)
+                                        .both_borders(border::rounded(
+                                            structure.semi_large_border_radius(),
+                                        )),
+                                )
                                 .on_press(message)
                                 .padding(structure.small_gap),
                             hover_tip,

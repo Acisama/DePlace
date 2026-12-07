@@ -85,24 +85,12 @@ pub fn render_room_chat_invited(
                         .size(structure.large_font_size)
                         .center()
                 )
-                .style(move |hovered| ButtonStyle {
-                    background: if hovered {
-                        Some(theme.colors.success.into())
-                    } else {
-                        Some(theme.success_blended().into())
-                    },
-                    text_color: if hovered {
-                        theme.solid_bg.into()
-                    } else {
-                        theme.colors.success.into()
-                    },
-                    border: Border {
-                        color: theme.colors.success.into(),
-                        width: structure.border_thickness,
-                        radius: structure.inner_border_radius.into()
-                    },
-                    ..Default::default()
-                })
+                .style(ButtonStyle::from_color(
+                    theme.colors.success,
+                    structure.inner_border_radius,
+                    theme,
+                    structure,
+                ),)
                 .width(Fill)
                 .padding(one_and_half_padding(structure.small_gap))
                 .on_press(ChatMessage::AcceptInvite),
@@ -112,24 +100,12 @@ pub fn render_room_chat_invited(
                         .size(structure.large_font_size)
                         .center()
                 )
-                .style(move |hovered| ButtonStyle {
-                    background: if hovered {
-                        Some(theme.colors.error.into())
-                    } else {
-                        Some(theme.error_blended().into())
-                    },
-                    text_color: if hovered {
-                        theme.solid_bg.into()
-                    } else {
-                        theme.colors.error.into()
-                    },
-                    border: Border {
-                        color: theme.colors.error.into(),
-                        width: structure.border_thickness,
-                        radius: structure.inner_border_radius.into()
-                    },
-                    ..Default::default()
-                })
+                .style(ButtonStyle::from_color(
+                    theme.colors.error,
+                    structure.inner_border_radius,
+                    theme,
+                    structure
+                ),)
                 .width(Fill)
                 .padding(one_and_half_padding(structure.small_gap))
                 .on_press(ChatMessage::DeclineInvite)

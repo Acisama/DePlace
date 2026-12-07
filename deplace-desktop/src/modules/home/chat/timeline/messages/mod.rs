@@ -763,6 +763,9 @@ struct MessageEvent {
 
     in_reply_to: Arc<Vec<ReplyToDetails>>,
 
+    #[hash]
+    read_by: Arc<Vec<Member>>,
+
     reactions: Option<ReactionInfoMap>,
 
     timezone: Receiver<Tz>,

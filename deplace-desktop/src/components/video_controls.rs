@@ -21,7 +21,7 @@ use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overla
 use iced::border::{self, Radius};
 use iced::mouse::Interaction;
 use iced::widget::Space;
-use iced::{Alignment, Border, widget as w};
+use iced::{Alignment, widget as w};
 use iced::{
     Color, Element, Event, Length, Rectangle, Renderer, Size, Theme as IcedTheme, Vector,
     Widget as _, window,
@@ -33,6 +33,7 @@ use crate::helpers::{one_and_half_padding, smoothstep};
 use crate::modules::home::{DOWNLOAD_ICON, EXIT_FULLSCREEN_ICON, FULLSCREEN_ICON};
 use crate::{EMPTY_WIDGET, MONO_FONT};
 
+use super::animated_button::style::ButtonStyle;
 use super::render_media::Fallback;
 use super::{ColoredRounded, default_button, phosphor_icon};
 
@@ -209,24 +210,16 @@ fn build_not_started(phase: Phase, cached: bool) -> Element<'static, Local> {
                 .spacing(structure.small_gap),
             )
             .padding(one_and_half_padding(structure.small_gap))
-            .style(move |hovered| w::button::Style {
-                background: if hovered {
-                    Some(theme.solid_hover_bg.into())
-                } else {
-                    Some(theme.solid_bg.into())
-                },
-                text_color: if hovered {
-                    theme.text.normal.into()
-                } else {
-                    theme.text.dim.into()
-                },
-                border: Border {
-                    color: theme.border.into(),
-                    width: structure.border_thickness,
-                    radius: structure.inner_border_radius.into(),
-                },
-                ..Default::default()
-            })
+            .style(
+                ButtonStyle::default()
+                    .backgrounds(Some(theme.solid_hover_bg), Some(theme.solid_bg))
+                    .standard_text_color(theme)
+                    .both_borders(
+                        border::rounded(structure.inner_border_radius)
+                            .color(theme.border)
+                            .width(structure.border_thickness),
+                    ),
+            )
             .on_press(Local::StartDownload),
         )
         .width(Fill)

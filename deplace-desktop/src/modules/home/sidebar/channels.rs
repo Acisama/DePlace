@@ -318,17 +318,13 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                                             - structure.small_gap * 3.0
                                                     )
                                             ))
-                                            .style(move |hovered| ButtonStyle {
-                                                text_color: if hovered {
-                                                    theme.text.normal.into()
-                                                } else {
-                                                    theme.text.dim.into()
-                                                },
-                                                border: border::rounded(
-                                                    structure.inner_border_radius
-                                                ),
-                                                ..Default::default()
-                                            })
+                                            .style(
+                                                ButtonStyle::default()
+                                                    .standard_text_color(theme)
+                                                    .both_borders(border::rounded(
+                                                        structure.inner_border_radius
+                                                    ))
+                                            )
                                             .on_press(ChannelsMessage::OpenQuickselect)
                                             .padding(structure.small_gap / 2.0),
                                             "Open quick select",
@@ -401,9 +397,9 @@ fn render_channel(
     let user_in_call = room.call().own_user_device_is_in_call();
 
     let text_color = if is_hovered || is_active || has_notifications || user_in_call {
-        theme.text.normal.into()
+        theme.text.normal
     } else {
-        theme.text.dim.into()
+        theme.text.dim
     };
 
     let bg = if is_active {
@@ -522,22 +518,23 @@ fn render_channel(
         } else {
             None
         })
-        .style(move |hovered| ButtonStyle {
-            background: is_active.then_some(theme.solid_hover_bg.into()),
-            border: Border {
-                color: if is_invite {
-                    room_color.into()
-                } else if hovered || is_active {
-                    theme.border.into()
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: structure.border_thickness,
-                radius: structure.inner_border_radius.into(),
-            },
-            text_color,
-            ..Default::default()
-        }),
+        .style(
+            ButtonStyle::default()
+                .both_backgrounds(is_active.then_some(theme.solid_hover_bg))
+                .normal_border_on_hover(
+                    border::width(structure.border_thickness)
+                        .rounded(structure.inner_border_radius)
+                        .color(if is_invite {
+                            room_color.into()
+                        } else if is_active {
+                            theme.border.into()
+                        } else {
+                            Color::TRANSPARENT
+                        }),
+                    |border| border.color(if is_invite { room_color } else { theme.border }),
+                )
+                .both_text_colors(text_color),
+        ),
     )
     .on_enter(ChannelsMessage::RoomHovered(id.clone()))
     .on_exit(ChannelsMessage::RoomUnhovered(id.clone()))
