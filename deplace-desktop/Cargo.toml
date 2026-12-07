@@ -11,7 +11,7 @@ depends = "$auto"
 section = "net"
 priority = "optional"
 assets = [
-  ["target/release/iced-desktop", "usr/bin/deplace", "755"],
+  ["target/release/deplace-desktop", "usr/bin/deplace", "755"],
   ["../packaging/linux/deplace.desktop", "usr/share/applications/deplace.desktop", "644"],
   ["../assets/deplace_icon.svg", "usr/share/icons/hicolor/scalable/apps/deplace.svg", "644"],
 ]
