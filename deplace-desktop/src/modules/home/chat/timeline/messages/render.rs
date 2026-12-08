@@ -33,7 +33,8 @@ use crate::{
     common::*,
     components::{
         PushElement, animated_number, bounds_button::bounds_button, collapsible,
-        help_mode::MessageHelpKey, link::link, profile::render_row_of_icons,
+        help_mode::MessageHelpKey, link::link,
+        profile::{render_row_of_icons, render_row_of_icons_with_ids},
         render_media::render_thumbnail, render_media_label, video_controls::video_controls,
     },
     modules::home::overlay::OverlayMediaType,
@@ -100,6 +101,15 @@ impl MessageEvent {
     ) -> iced::Element<'static, TimelineItemMessage> {
         let pre_col_width = structure.small_gap * 1.5;
         let text_size = structure.chat.text_size;
+
+        // Stable per-member id so a read receipt's avatar slides to this
+        // message from wherever it was last drawn instead of popping in,
+        // when it advances here from an older message.
+        let read_by_ids: Vec<String> = self
+            .read_by
+            .iter()
+            .map(|member| format!("read-by:{room_id}:{}", member.user_id()))
+            .collect();
 
         let show_header = as_dummy || !self.connects_previous;
 
@@ -438,21 +448,26 @@ impl MessageEvent {
                         }))
                     ]
                 ],
-                animated_button(render_row_of_icons(
-                    &self.read_by,
-                    Color::TRANSPARENT,
-                    structure.chat.small_icon_size,
-                    structure
-                ))
-                .style(
-                    ButtonStyle::default()
-                        .hovered_background(Some(theme.solid_hover_bg))
-                        .both_borders(border::rounded(structure.inner_border_radius))
+                w::container(
+                    animated_button(render_row_of_icons_with_ids(
+                        &self.read_by,
+                        Color::TRANSPARENT,
+                        structure.chat.small_icon_size,
+                        structure,
+                        Some(&read_by_ids),
+                    ))
+                    .style(
+                        ButtonStyle::default()
+                            .hovered_background(Some(theme.solid_hover_bg))
+                            .both_borders(border::rounded(structure.inner_border_radius))
+                    )
+                    .always_hoverable(true)
                 )
-                .always_hoverable(true),
+                .padding(padding::right(structure.small_gap)),
                 self.is_pinned.then(|| pill(theme.colors.pins.into())),
             ]
-            .height(Length::Shrink),
+            .height(Length::Shrink)
+            .align_y(Alignment::End),
         )
         .style(move |_| ContainerStyle {
             background,

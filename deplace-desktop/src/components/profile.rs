@@ -34,7 +34,9 @@ use crate::{
 use super::{
     ColoredRounded, CopyTextExt, IcedColorExt, PushElement, copy_button,
     corner_badge::{notch_circle, positioned},
-    link, pan, phosphor_icon,
+    link,
+    moving_position::moving_position,
+    pan, phosphor_icon,
     polyicon::polyicon,
     render_media::{Fallback, render_thumbnail},
     weighted_text,
@@ -619,6 +621,26 @@ pub fn render_row_of_icons<
     icon_size: f32,
     structure: Structure,
 ) -> Element<'a, T> {
+    render_row_of_icons_with_ids(profiles, background_color, icon_size, structure, None)
+}
+
+/// Same as [`render_row_of_icons`], but an icon whose profile has a
+/// corresponding entry in `ids` (matched by index, before the overflow
+/// truncation below) slides in from wherever that `id` was last drawn --
+/// see [`moving_position`] -- instead of just popping into place. Meant for
+/// rows where the same id can jump to a completely different row across
+/// renders, e.g. a read receipt advancing to a newer message.
+pub fn render_row_of_icons_with_ids<
+    'a,
+    T: 'a + OpenMediaOverlayExt + Clone,
+    Profile: ProfileLike + IntoAny,
+>(
+    profiles: &[Profile],
+    background_color: Color,
+    icon_size: f32,
+    structure: Structure,
+    ids: Option<&[String]>,
+) -> Element<'a, T> {
     if profiles.is_empty() {
         return EMPTY_WIDGET.boxed();
     }
@@ -627,12 +649,13 @@ pub fn render_row_of_icons<
         (
             profiles
                 .iter()
+                .enumerate()
                 .take(MAX_ICONS - 1)
-                .collect::<Vec<&Profile>>(),
+                .collect::<Vec<(usize, &Profile)>>(),
             Some(profiles.len() - MAX_ICONS),
         )
     } else {
-        (profiles.iter().collect::<Vec<&Profile>>(), None)
+        (profiles.iter().enumerate().collect::<Vec<(usize, &Profile)>>(), None)
     };
 
     let overlap = 1.0 / 3.0;
@@ -645,7 +668,7 @@ pub fn render_row_of_icons<
     let outer = structure.divider_width;
     let outer_width = icon_size + outer * 2.0;
 
-    for member in profiles.iter() {
+    for (profile_index, member) in profiles.iter() {
         stack = stack.push_element(
             w::container(
                 w::container("")
@@ -659,8 +682,13 @@ pub fn render_row_of_icons<
             .align_y(Alignment::Center)
             .padding(padding::left(index as f32 * step)),
         );
+        let icon = member.render_icon(icon_size);
+        let icon = match ids.and_then(|ids| ids.get(*profile_index)) {
+            Some(id) => moving_position(icon, id.clone()).into(),
+            None => icon,
+        };
         stack = stack.push_element(
-            w::container(member.render_icon(icon_size))
+            w::container(icon)
                 .width(Fill)
                 .height(Fill)
                 .align_x(Alignment::Start)

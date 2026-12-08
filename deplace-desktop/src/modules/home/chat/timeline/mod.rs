@@ -1785,7 +1785,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     ))
                     .translate(move |own_bounds, _| {
                         let target_x = bounds.x + bounds.width - own_bounds.width;
-                        let target_y = bounds.y - scrolled_from_top - own_bounds.height / 2.0;
+                        let target_y = bounds.y - scrolled_from_top - own_bounds.height * 0.75;
 
                         // Never let the buttons render outside the chat tile --
                         // clamp the target into `tile_bounds` before converting

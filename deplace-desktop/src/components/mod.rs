@@ -40,6 +40,7 @@ pub mod fps;
 pub mod help_mode;
 pub mod icon;
 pub mod link;
+pub mod moving_position;
 pub mod on_appear;
 pub mod pan;
 pub mod pie_progress;
