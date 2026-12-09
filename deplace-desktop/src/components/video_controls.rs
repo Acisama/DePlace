@@ -29,7 +29,7 @@ use iced::{
 use iced_video_player::{Video as IcedVideo, VideoPlayer};
 
 use crate::common::{animated_button, pie_progress, structure, theme};
-use crate::helpers::{one_and_half_padding, smoothstep};
+use crate::helpers::{default_animation_scale, one_and_half_padding, scaled_duration, smoothstep};
 use crate::modules::home::{DOWNLOAD_ICON, EXIT_FULLSCREEN_ICON, FULLSCREEN_ICON};
 use crate::{EMPTY_WIDGET, MONO_FONT};
 
@@ -135,6 +135,7 @@ where
         cached: false,
         is_fullscreen: false,
         on_fullscreen_toggle: None,
+        animation_scale: default_animation_scale(),
     }
 }
 
@@ -157,6 +158,9 @@ pub struct VideoControls<'a, Message> {
 
     is_fullscreen: bool,
     on_fullscreen_toggle: Option<Message>,
+
+    /// Multiplier for the crossfade and the bar slide, `0.0` disables both.
+    animation_scale: f32,
 }
 
 /// Where the cell is in its lifecycle, mirroring
@@ -166,7 +170,9 @@ pub struct VideoControls<'a, Message> {
 enum Phase {
     NotStarted,
     Pending,
-    Fading(Instant),
+    /// Crossfading in since the `Instant`, over the `Duration` (already
+    /// scaled). Never entered while animations are disabled.
+    Fading(Instant, Duration),
     Done,
 }
 
@@ -212,7 +218,7 @@ fn build_not_started(phase: Phase, cached: bool) -> Element<'static, Local> {
             .padding(one_and_half_padding(structure.small_gap))
             .style(
                 ButtonStyle::default()
-                    .backgrounds(Some(theme.solid_hover_bg), Some(theme.solid_bg))
+                    .backgrounds(Some(theme.solid_bg), Some(theme.solid_hover_bg))
                     .standard_text_color(theme)
                     .both_borders(
                         border::rounded(structure.inner_border_radius)
@@ -406,8 +412,8 @@ fn build_status_overlay(status: Option<&VideoStatus>, alpha: f32) -> Element<'st
 fn status_alpha(phase: Phase) -> f32 {
     match phase {
         Phase::Pending => 1.0,
-        Phase::Fading(started) => {
-            1.0 - (started.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32()).clamp(0.0, 1.0)
+        Phase::Fading(started, duration) => {
+            1.0 - (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0)
         }
         Phase::Done => 0.0,
         Phase::NotStarted => 0.0,
@@ -475,12 +481,18 @@ where
         self
     }
 
+    /// Multiplier for the crossfade and bar slide durations, `0.0` disables
+    /// both. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
     fn content_for(&self, phase: Phase) -> Element<'a, Message> {
         match phase {
             Phase::Pending | Phase::NotStarted => (self.fallback)(self.radius, 1.0),
-            Phase::Fading(started) => {
-                let t =
-                    (started.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32()).clamp(0.0, 1.0);
+            Phase::Fading(started, duration) => {
+                let t = (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
 
                 match self.video() {
                     Some(video) => w::stack![
@@ -740,7 +752,9 @@ where
 struct State {
     phase: Phase,
     shown: bool,
-    transition: Option<(bool, Instant)>,
+    /// The `shown` value being slid away from, when that started, and how
+    /// long the slide takes (already scaled).
+    transition: Option<(bool, Instant, Duration)>,
     dragging: Option<f32>,
     resume_after_drag: bool,
     last_seeked: Option<f32>,
@@ -769,10 +783,9 @@ impl State {
         let target = if self.shown { 1.0 } else { 0.0 };
 
         match self.transition {
-            Some((from, started)) if started.elapsed() < SLIDE_DURATION => {
+            Some((from, started, duration)) if started.elapsed() < duration => {
                 let t = smoothstep(
-                    (started.elapsed().as_secs_f32() / SLIDE_DURATION.as_secs_f32())
-                        .clamp(0.0, 1.0),
+                    (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0),
                 );
                 let from_amount: f32 = if from { 1.0 } else { 0.0 };
                 from_amount + (target - from_amount) * t
@@ -962,9 +975,13 @@ where
                     }
                     // Always fades
                     Phase::Pending if video.is_some() => {
-                        state.phase = Phase::Fading(Instant::now());
+                        state.phase = match scaled_duration(FADE_DURATION, self.animation_scale) {
+                            Some(duration) => Phase::Fading(Instant::now(), duration),
+                            // Animations disabled: no crossfade.
+                            None => Phase::Done,
+                        };
                     }
-                    Phase::Fading(started) if started.elapsed() >= FADE_DURATION => {
+                    Phase::Fading(started, duration) if started.elapsed() >= duration => {
                         state.phase = Phase::Done;
                     }
                     _ => {}
@@ -1002,6 +1019,26 @@ where
             self.rebuild_not_started(tree, renderer, size, phase);
             self.rebuild_status_overlay(tree, renderer, size, status.as_ref(), phase);
 
+            // `animated_button` only advances its hover transition on
+            // `RedrawRequested`, so the not-started overlay has to see it too.
+            if matches!(phase, Phase::NotStarted)
+                && let Some((ns_layout, ns_tree)) = layout.iter_mut(&mut tree.children).nth(3)
+                && let Some(not_started) = &mut self.not_started
+            {
+                let mut local_bus = Bus::new();
+                let mut local_shell = shell.local(&mut local_bus);
+                not_started.update(
+                    ns_tree,
+                    event,
+                    ns_layout,
+                    cursor,
+                    renderer,
+                    &mut local_shell,
+                    viewport,
+                );
+                shell.request_redraw_at(local_shell.redraw_request());
+            }
+
             let mut bar_animating = false;
 
             if let Some(video) = &video
@@ -1013,7 +1050,8 @@ where
                     let hovered = cursor.is_over(bounds);
                     let target_shown = hovered || video.paused();
                     if target_shown != state.shown {
-                        state.transition = Some((state.shown, Instant::now()));
+                        state.transition = scaled_duration(SLIDE_DURATION, self.animation_scale)
+                            .map(|duration| (state.shown, Instant::now(), duration));
                         state.shown = target_shown;
                     }
 
@@ -1032,7 +1070,7 @@ where
                         state.amount(),
                         state
                             .transition
-                            .is_some_and(|(_, started)| started.elapsed() < SLIDE_DURATION),
+                            .is_some_and(|(_, started, duration)| started.elapsed() < duration),
                         state.dragging.is_some(),
                         video.paused(),
                         self.progress(state.dragging),
@@ -1063,7 +1101,7 @@ where
 
             self.rebuild_status_overlay(tree, renderer, size, status.as_ref(), phase);
 
-            if matches!(phase, Phase::Pending | Phase::Fading(_))
+            if matches!(phase, Phase::Pending | Phase::Fading(..))
                 || bar_animating
                 || status.is_some()
             {

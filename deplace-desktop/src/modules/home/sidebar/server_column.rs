@@ -323,6 +323,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 width: structure.small_gap / 2.0,
                 color: theme.text.normal.into(),
                 radius: structure.small_gap / 4.0,
+                animation_scale: structure.animation_scale,
             })
             .width(structure.small_gap / 2.0)
             .height(icon_size)
@@ -571,6 +572,7 @@ fn pill<M: 'static>(
                     width: structure.small_gap / 2.0,
                     color: theme.text.normal.into(),
                     radius: structure.small_gap / 4.0,
+                    animation_scale: structure.animation_scale,
                 })
                 .width(structure.small_gap / 2.0)
                 .height(structure.server_column.icon_size)

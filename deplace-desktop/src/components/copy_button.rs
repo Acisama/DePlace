@@ -10,7 +10,7 @@ use iced::{
     Widget as _, touch, window,
 };
 
-use crate::helpers::{blend_color, smoothstep};
+use crate::helpers::{blend_color, default_animation_scale, scaled_duration, smoothstep};
 
 use super::link::link;
 use super::{CopyTextExt, phosphor_icon};
@@ -34,6 +34,7 @@ pub struct CopyButton<Message> {
     font: Option<Font>,
     padding: Padding,
     duration: Duration,
+    animation_scale: f32,
     _message: PhantomData<Message>,
 }
 
@@ -54,6 +55,7 @@ pub fn copy_button<Message>(
         font: None,
         padding: Padding::new(6.0),
         duration: Duration::from_millis(400),
+        animation_scale: default_animation_scale(),
         _message: PhantomData,
     }
 }
@@ -80,14 +82,24 @@ impl<Message> CopyButton<Message> {
         self
     }
 
+    /// Multiplier for [`duration`](Self::duration), `0.0` disables the
+    /// animation entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
+    }
+
     fn background(&self, flash: Option<Instant>) -> Color {
-        match flash {
-            Some(started) => {
-                let t =
-                    (started.elapsed().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
+        match (flash, self.effective_duration()) {
+            (Some(started), Some(duration)) => {
+                let t = (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
                 blend_color(self.lit_color, self.normal_color, smoothstep(t))
             }
-            None => self.normal_color,
+            _ => self.normal_color,
         }
     }
 }
@@ -219,7 +231,7 @@ where
 
                     if cursor.is_over(bounds) {
                         shell.publish(Message::copy_text(self.copy_text.clone()));
-                        state.flash = Some(Instant::now());
+                        state.flash = self.effective_duration().map(|_| Instant::now());
                         state.has_copied = true;
                         shell.request_redraw();
                     }
@@ -231,9 +243,10 @@ where
                 state.is_pressed = false;
             }
             Event::Window(window::Event::RedrawRequested(_))
-                if state
-                    .flash
-                    .is_some_and(|started| started.elapsed() < self.duration) =>
+                if let Some(duration) = self.effective_duration()
+                    && state
+                        .flash
+                        .is_some_and(|started| started.elapsed() < duration) =>
             {
                 shell.request_redraw();
             }

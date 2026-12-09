@@ -8,7 +8,7 @@ use iced::{
 };
 
 use crate::common::DePlaceWidget;
-use crate::helpers::smoothstep;
+use crate::helpers::{default_animation_scale, scaled_duration, smoothstep};
 
 /// Which edge [`Slide`] anchors `content` to, and which way it grows from
 /// (and shrinks back through) that edge.
@@ -56,6 +56,7 @@ pub struct Slide<Message, Content: DePlaceWidget<Message>> {
     active: bool,
     side: Side,
     duration: Duration,
+    animation_scale: f32,
     width: Length,
     height: Length,
     _marker: std::marker::PhantomData<Message>,
@@ -71,6 +72,7 @@ pub fn slide<Message, Content: DePlaceWidget<Message>>(
         content,
         side: Side::Bottom,
         duration: Duration::from_millis(150),
+        animation_scale: default_animation_scale(),
         _marker: std::marker::PhantomData,
     }
 }
@@ -87,6 +89,17 @@ impl<Message, Content: DePlaceWidget<Message>> Slide<Message, Content> {
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = duration;
         self
+    }
+
+    /// Multiplier for [`duration`](Self::duration), `0.0` disables the
+    /// transition entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
     }
 
     /// Sets the width, overriding the one inherited from `content`.
@@ -193,10 +206,12 @@ where
     fn diff(&mut self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State<Content>>();
 
-        if !state.initialized {
+        if !state.initialized || self.effective_duration().is_none() {
+            // First frame (or animations disabled): snap straight to `active`.
             state.initialized = true;
             state.active = self.active;
             state.progress = if self.active { 1.0 } else { 0.0 };
+            state.transition = None;
         }
 
         // While easing shut, keep the last open content mounted and ignore
@@ -249,6 +264,11 @@ where
     ) {
         // Interaction with the content itself happens through the
         // overlay's own `update()`; this only advances the animation.
+        // With animations disabled `diff` already snapped to the end state.
+        let Some(duration) = self.effective_duration() else {
+            return;
+        };
+
         let state = tree.state.downcast_mut::<State<Content>>();
 
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
@@ -281,8 +301,7 @@ where
             return;
         };
 
-        let t =
-            (now.duration_since(start).as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
+        let t = (now.duration_since(start).as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
         let to = if state.active { 1.0 } else { 0.0 };
         state.progress = from + (to - from) * smoothstep(t);
 

@@ -419,7 +419,13 @@ fn render_audio_buttons(
                                     .padding(one_and_half_padding(structure.small_gap))
                                     .text_size(structure.font_size)
                                     .spacing(structure.divider_width)
-                                    .animation_duration(Duration::from_millis(150))
+                                    .animation_duration(
+                                        crate::helpers::scaled_duration(
+                                            Duration::from_millis(150),
+                                            structure.animation_scale,
+                                        )
+                                        .unwrap_or_default(),
+                                    )
                                 })
                                 .padding(structure.small_gap)
                                 .colored_rounded_with_border(

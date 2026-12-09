@@ -11,7 +11,10 @@ use iced::{
 use style::ButtonStyle;
 
 use crate::common::DePlaceWidget;
-use crate::helpers::{blend_background, blend_border, blend_color, smoothstep};
+use crate::helpers::{
+    blend_background, blend_border, blend_color, default_animation_scale, scaled_duration,
+    smoothstep,
+};
 
 use super::StatusExt;
 
@@ -38,6 +41,7 @@ where
     horizontal_alignment: alignment::Horizontal,
     vertical_alignment: alignment::Vertical,
     duration: Duration,
+    animation_scale: f32,
     class: StyleFn<'static, iced::Theme>,
     always_hoverable: bool,
 }
@@ -58,6 +62,7 @@ where
             horizontal_alignment: alignment::Horizontal::Left,
             vertical_alignment: alignment::Vertical::Top,
             duration: Duration::from_millis(100),
+            animation_scale: default_animation_scale(),
             class: Box::new(iced::widget::button::text),
             always_hoverable: false,
         }
@@ -134,6 +139,15 @@ where
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = duration;
         self
+    }
+
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
     }
 
     pub fn style_status(mut self, style: impl Fn(Status) -> Style + 'static) -> Self {
@@ -335,6 +349,15 @@ where
             Status::Active
         };
 
+        let Some(duration) = self.effective_duration() else {
+            if target != state.status {
+                state.status = target;
+                state.transition = None;
+                shell.request_redraw();
+            }
+            return;
+        };
+
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
             if target != state.status {
                 state.transition = Some((state.status, Instant::now()));
@@ -343,7 +366,7 @@ where
 
             if state
                 .transition
-                .is_some_and(|(_, started)| started.elapsed() < self.duration)
+                .is_some_and(|(_, started)| started.elapsed() < duration)
             {
                 shell.request_redraw();
             }
@@ -366,9 +389,9 @@ where
         let state = tree.state.downcast_ref::<State>();
 
         let target_style = theme.style(&self.class, state.status);
-        let style = match state.transition {
-            Some((from_status, started)) if started.elapsed() < self.duration => {
-                let t = started.elapsed().as_secs_f32() / self.duration.as_secs_f32();
+        let style = match (state.transition, self.effective_duration()) {
+            (Some((from_status, started)), Some(duration)) if started.elapsed() < duration => {
+                let t = started.elapsed().as_secs_f32() / duration.as_secs_f32();
                 let t = smoothstep(t.clamp(0.0, 1.0));
                 let from_style = theme.style(&self.class, from_status);
 

@@ -1,5 +1,9 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use crate::helpers::{default_animation_scale, scaled_duration};
+
+const HOVER_DURATION: Duration = Duration::from_millis(100);
 
 use deplace_core::polyicon::PolyIcon;
 use iced::advanced::graphics::geometry::Frame;
@@ -12,6 +16,7 @@ pub struct IcedPolyIcon {
     content: PolyIcon,
     color: Color,
     background: Color,
+    animation_scale: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -72,10 +77,13 @@ impl<Message> canvas::Program<Message> for IcedPolyIcon {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
+        let duration = scaled_duration(HOVER_DURATION, self.animation_scale);
+
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event
+            && let Some(duration) = duration
             && state
                 .hover_changed
-                .is_some_and(|at| at.elapsed().as_secs_f32() < 0.1)
+                .is_some_and(|at| at.elapsed() < duration)
         {
             return Some(canvas::Action::request_redraw());
         }
@@ -84,7 +92,7 @@ impl<Message> canvas::Program<Message> for IcedPolyIcon {
             let hovered = cursor.is_over(bounds);
             if hovered != state.hovered {
                 state.hovered = hovered;
-                state.hover_changed = Some(Instant::now());
+                state.hover_changed = duration.map(|_| Instant::now());
                 return Some(canvas::Action::request_redraw());
             }
         }
@@ -104,10 +112,15 @@ impl<Message> canvas::Program<Message> for IcedPolyIcon {
         let edge = bounds.width.min(bounds.height) / 2.0 - 0.5;
 
         // Animation progress: 0.0 = not hovered, 1.0 = fully hovered
-        let t = state
-            .hover_changed
-            .map(|at| (at.elapsed().as_secs_f32() / 0.1).min(1.0))
-            .unwrap_or(1.0);
+        let t = match (
+            state.hover_changed,
+            scaled_duration(HOVER_DURATION, self.animation_scale),
+        ) {
+            (Some(at), Some(duration)) => {
+                (at.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0)
+            }
+            _ => 1.0,
+        };
         let t = t * t * (3.0 - 2.0 * t); // smoothstep easing
         let p = if state.hovered { t } else { 1.0 - t };
 
@@ -176,6 +189,7 @@ pub fn polyicon<'a, M: 'a>(
         content,
         color: color.into(),
         background: background.into(),
+        animation_scale: default_animation_scale(),
     })
     .width(size)
     .height(size)

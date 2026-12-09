@@ -37,7 +37,9 @@ use iced::{
 };
 
 use crate::common::DePlaceWidget;
-use crate::helpers::{lerp_size, lerp_vector, smoothstep};
+use crate::helpers::{
+    default_animation_scale, lerp_size, lerp_vector, scaled_duration, smoothstep,
+};
 
 pub struct CallGrid<T, Key, Message, Content> {
     items: Vec<T>,
@@ -49,6 +51,7 @@ pub struct CallGrid<T, Key, Message, Content> {
     height: Length,
     aspect_ratio: f32,
     transition_duration: Duration,
+    animation_scale: f32,
 
     // Resolved by `diff` and consumed by `layout` for this frame.
     children: Vec<Content>,
@@ -84,6 +87,7 @@ where
         height: Length::Fill,
         aspect_ratio: 16.0 / 9.0,
         transition_duration: Duration::from_millis(250),
+        animation_scale: default_animation_scale(),
         children: Vec::new(),
         diffed: false,
         _marker: std::marker::PhantomData,
@@ -120,6 +124,17 @@ impl<T, Key, Message, Content> CallGrid<T, Key, Message, Content> {
     pub fn transition_duration(mut self, duration: Duration) -> Self {
         self.transition_duration = duration;
         self
+    }
+
+    /// Multiplier for [`transition_duration`](Self::transition_duration), `0.0` disables the
+    /// animation entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.transition_duration, self.animation_scale)
     }
 }
 
@@ -168,7 +183,12 @@ impl<Key, T> Default for State<Key, T> {
 }
 
 impl<Key, T> State<Key, T> {
-    fn is_animating(&self, transition_duration: Duration) -> bool {
+    /// `transition_duration` is `None` while animations are disabled.
+    fn is_animating(&self, transition_duration: Option<Duration>) -> bool {
+        let Some(transition_duration) = transition_duration else {
+            return false;
+        };
+
         self.transition
             .is_some_and(|started| started.elapsed() < transition_duration)
             || self
@@ -291,6 +311,7 @@ where
 
         let new_keys: Vec<Key> = member_pairs.iter().map(|(key, _)| key.clone()).collect();
 
+        let duration = self.effective_duration();
         let state = tree.state.downcast_mut::<State<Key, T>>();
 
         let left: Vec<(Key, T)> = state
@@ -303,7 +324,7 @@ where
             .iter()
             .any(|key| !state.items.iter().any(|(k, _)| k == key));
 
-        if joined || !left.is_empty() {
+        if duration.is_some() && (joined || !left.is_empty()) {
             for (key, item) in &left {
                 if let Some(position) = state
                     .last_positions
@@ -327,7 +348,8 @@ where
         }
 
         state.leaving.retain(|l| {
-            l.started.elapsed() < self.transition_duration && !new_keys.contains(&l.key)
+            duration.is_some_and(|duration| l.started.elapsed() < duration)
+                && !new_keys.contains(&l.key)
         });
 
         let mut children: Vec<Content> =
@@ -362,14 +384,16 @@ where
         // own (unshrunk) origin, so it needs the padding added back in.
         let padding_offset = Vector::new(self.padding.left, self.padding.top);
 
+        let duration = self.effective_duration();
         let state = tree.state.downcast_mut::<State<Key, T>>();
 
         let n_real = state.items.len();
         let (tile, targets) = grid_positions(n_real, available, self.spacing, self.aspect_ratio);
 
-        let t = state
-            .transition
-            .map_or(1.0, |started| progress(started, self.transition_duration));
+        let t = match (state.transition, duration) {
+            (Some(started), Some(duration)) => progress(started, duration),
+            _ => 1.0,
+        };
 
         for (i, ((key, _), target)) in state.items.iter().zip(&targets).enumerate() {
             let from = state.from.iter().find(|(k, _)| k == key).map(|(_, p)| *p);
@@ -413,7 +437,7 @@ where
         for (i, leaving) in state.leaving.iter().enumerate() {
             // Leaving members don't slide anywhere - they just shrink away
             // around their own center.
-            let t = progress(leaving.started, self.transition_duration);
+            let t = duration.map_or(1.0, |duration| progress(leaving.started, duration));
             let size = lerp_size(leaving.size, Size::ZERO, t);
             let center = center_of(leaving.position, leaving.size);
 
@@ -485,7 +509,7 @@ where
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
             let state = tree.state.downcast_ref::<State<Key, T>>();
 
-            if state.is_animating(self.transition_duration) {
+            if state.is_animating(self.effective_duration()) {
                 // A plain `request_redraw` only schedules another `draw` -
                 // `layout` (where the interpolation above happens) isn't
                 // re-run without this, same as `widget::transition::Transition`

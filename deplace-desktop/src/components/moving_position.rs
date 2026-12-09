@@ -13,7 +13,7 @@ use iced::{
 };
 
 use crate::common::DePlaceWidget;
-use crate::helpers::smoothstep;
+use crate::helpers::{default_animation_scale, scaled_duration, smoothstep};
 
 const DEFAULT_DURATION: Duration = Duration::from_millis(220);
 
@@ -36,6 +36,7 @@ pub struct MovingPosition<Message, Content: DePlaceWidget<Message>> {
     content: Content,
     id: String,
     duration: Duration,
+    animation_scale: f32,
     _marker: std::marker::PhantomData<Message>,
 }
 
@@ -47,6 +48,7 @@ pub fn moving_position<Message, Content: DePlaceWidget<Message>>(
         content,
         id: id.into(),
         duration: DEFAULT_DURATION,
+        animation_scale: default_animation_scale(),
         _marker: std::marker::PhantomData,
     }
 }
@@ -56,6 +58,17 @@ impl<Message, Content: DePlaceWidget<Message>> MovingPosition<Message, Content> 
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = duration;
         self
+    }
+
+    /// Multiplier for [`duration`](Self::duration), `0.0` disables the
+    /// animation entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
     }
 }
 
@@ -119,6 +132,12 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             return;
         };
 
+        // Position tracking only exists to animate from, nothing to do with
+        // animations disabled.
+        let Some(duration) = self.effective_duration() else {
+            return;
+        };
+
         let state: &mut State = tree.state.downcast_mut();
         let bounds = layout.bounds(); // absolute window coordinates, same as TrackBounds uses
 
@@ -139,7 +158,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
 
         if state
             .started
-            .is_some_and(|started| now.duration_since(started) < self.duration)
+            .is_some_and(|started| now.duration_since(started) < duration)
         {
             shell.request_redraw();
         }
@@ -157,10 +176,17 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
     ) {
         let state: &State = tree.state.downcast_ref();
 
-        let offset = state.started.zip(state.from).and_then(|(started, from)| {
-            let t = (started.elapsed().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
-            (t < 1.0).then(|| from * (1.0 - smoothstep(t)))
-        });
+        let duration = self.effective_duration();
+        let offset =
+            state
+                .started
+                .zip(state.from)
+                .zip(duration)
+                .and_then(|((started, from), duration)| {
+                    let t =
+                        (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                    (t < 1.0).then(|| from * (1.0 - smoothstep(t)))
+                });
 
         let Some(offset) = offset else {
             self.content.draw(

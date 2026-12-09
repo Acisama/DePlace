@@ -12,7 +12,7 @@ use iced::{
     window,
 };
 
-use crate::helpers::{blend_color, smoothstep};
+use crate::helpers::{blend_color, default_animation_scale, scaled_duration, smoothstep};
 
 /// Displays a number, and when it changes, slides the old value out and the
 /// new value in — the same "odometer tick" Discord uses for member/reaction
@@ -27,6 +27,7 @@ pub struct AnimatedNumber {
     color: Option<Color>,
     font: Option<Font>,
     duration: Duration,
+    animation_scale: f32,
 }
 
 pub fn animated_number(value: i64) -> AnimatedNumber {
@@ -36,6 +37,7 @@ pub fn animated_number(value: i64) -> AnimatedNumber {
         color: None,
         font: None,
         duration: Duration::from_millis(180),
+        animation_scale: default_animation_scale(),
     }
 }
 
@@ -59,6 +61,17 @@ impl AnimatedNumber {
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = duration;
         self
+    }
+
+    /// Multiplier for [`duration`](Self::duration), `0.0` disables the
+    /// animation entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
     }
 
     fn format(&self) -> text_widget::Format {
@@ -173,7 +186,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
                 } else {
                     1.0
                 };
-                state.transition = Some((*now, direction));
+                state.transition = self.effective_duration().map(|_| (*now, direction));
 
                 if previous_text.len() != current_text.len() {
                     shell.invalidate_layout();
@@ -183,9 +196,10 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
             state.committed = Some(self.value);
         }
 
-        if state
-            .transition
-            .is_some_and(|(started, _)| now.duration_since(started) < self.duration)
+        if let Some(duration) = self.effective_duration()
+            && state
+                .transition
+                .is_some_and(|(started, _)| now.duration_since(started) < duration)
         {
             shell.request_redraw();
         }
@@ -208,7 +222,9 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
         let bounds = layout.bounds();
         let base_color = self.color.unwrap_or(style.text_color);
 
-        let Some((started, direction)) = state.transition else {
+        let (Some((started, direction)), Some(duration)) =
+            (state.transition, self.effective_duration())
+        else {
             draw_paragraph(
                 renderer,
                 style,
@@ -221,7 +237,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
             return;
         };
 
-        let t = (started.elapsed().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
+        let t = (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
 
         if t >= 1.0 {
             draw_paragraph(

@@ -5,7 +5,7 @@ use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overla
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, Widget as _, window};
 
 use crate::common::DePlaceWidget;
-use crate::helpers::{lerp_size, smoothstep};
+use crate::helpers::{default_animation_scale, lerp_size, scaled_duration, smoothstep};
 
 /// Which dimension(s) [`Collapsible`] eases towards nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,7 @@ pub struct Collapsible<Message, Content: DePlaceWidget<Message>> {
     active: bool,
     axis: Axis,
     duration: Duration,
+    animation_scale: f32,
     size_hint: Size<Length>,
     _marker: std::marker::PhantomData<Message>,
 }
@@ -48,6 +49,7 @@ pub fn collapsible<Message, Content: DePlaceWidget<Message>>(
         active,
         axis: Axis::Both,
         duration: Duration::from_millis(150),
+        animation_scale: default_animation_scale(),
         _marker: std::marker::PhantomData,
     }
 }
@@ -63,6 +65,17 @@ impl<Message, Content: DePlaceWidget<Message>> Collapsible<Message, Content> {
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = duration;
         self
+    }
+
+    /// Multiplier for [`duration`](Self::duration), `0.0` disables the
+    /// transition entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(self.duration, self.animation_scale)
     }
 }
 
@@ -132,10 +145,12 @@ where
     fn diff(&mut self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State<Content>>();
 
-        if !state.initialized {
+        if !state.initialized || self.effective_duration().is_none() {
+            // First frame (or animations disabled): snap straight to `active`.
             state.initialized = true;
             state.active = self.active;
             state.progress = if self.active { 1.0 } else { 0.0 };
+            state.transition = None;
         }
 
         // While easing shut, keep the last open content mounted and ignore
@@ -237,6 +252,11 @@ where
             return;
         };
 
+        // With animations disabled `diff` already snapped to the end state.
+        let Some(duration) = self.effective_duration() else {
+            return;
+        };
+
         let state = tree.state.downcast_mut::<State<Content>>();
 
         if self.active != state.active {
@@ -245,8 +265,8 @@ where
         }
 
         if let Some((from, start)) = state.transition {
-            let t = (now.duration_since(start).as_secs_f32() / self.duration.as_secs_f32())
-                .clamp(0.0, 1.0);
+            let t =
+                (now.duration_since(start).as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
             let to = if state.active { 1.0 } else { 0.0 };
             state.progress = from + (to - from) * smoothstep(t);
 
@@ -323,7 +343,13 @@ where
             None => cursor.obstruct(),
         };
 
-        content.mouse_interaction(content_tree, content_layout, masked_cursor, viewport, renderer)
+        content.mouse_interaction(
+            content_tree,
+            content_layout,
+            masked_cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(

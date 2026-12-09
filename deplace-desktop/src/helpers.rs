@@ -68,6 +68,25 @@ pub fn smoothstep(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// `base` scaled by an animation scale (see `Structure::animation_scale`),
+/// or `None` when animations are disabled: a scale of `0` or below (or NaN),
+/// or a scaled duration that ends up zero.
+pub fn scaled_duration(base: std::time::Duration, scale: f32) -> Option<std::time::Duration> {
+    // `is_nan` too, since a NaN scale isn't `<= 0.0` either.
+    if scale.is_nan() || scale <= 0.0 {
+        return None;
+    }
+
+    std::time::Duration::try_from_secs_f32(base.as_secs_f32() * scale)
+        .ok()
+        .filter(|duration| !duration.is_zero())
+}
+
+/// The globally configured animation scale, used as every animated widget's default.
+pub fn default_animation_scale() -> f32 {
+    crate::common::structure().animation_scale
+}
+
 /// Creates a padding with horizontal padding equal to the given value and vertical padding equal to half.
 pub fn one_and_half_padding(padding: f32) -> Padding {
     padding::horizontal(padding).vertical(padding / 2.0)

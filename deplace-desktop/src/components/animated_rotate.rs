@@ -9,7 +9,7 @@ use iced::{
 };
 
 use crate::common::DePlaceWidget;
-use crate::helpers::smoothstep;
+use crate::helpers::{default_animation_scale, scaled_duration, smoothstep};
 
 const DURATION: Duration = Duration::from_millis(100);
 
@@ -29,6 +29,7 @@ where
     content: Content,
     width: Length,
     height: Length,
+    animation_scale: f32,
     _message: std::marker::PhantomData<Message>,
 }
 
@@ -41,8 +42,20 @@ where
             content,
             width: Length::Fit,
             height: Length::Fit,
+            animation_scale: default_animation_scale(),
             _message: std::marker::PhantomData,
         }
+    }
+
+    /// Multiplier for the rotation's duration, `0.0` disables the animation
+    /// entirely. Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn effective_duration(&self) -> Option<Duration> {
+        scaled_duration(DURATION, self.animation_scale)
     }
 }
 
@@ -55,11 +68,15 @@ struct State {
 impl State {
     /// `0.0` at rest, `1.0` fully hovered, smoothstep-eased in between --
     /// mirrors `IcedPolyIcon`'s `p` exactly.
-    fn progress(&self) -> f32 {
-        let t = self
-            .hover_changed
-            .map(|at| (at.elapsed().as_secs_f32() / DURATION.as_secs_f32()).clamp(0.0, 1.0))
-            .unwrap_or(1.0);
+    /// `duration` is `None` while animations are disabled, which always
+    /// yields the end state.
+    fn progress(&self, duration: Option<Duration>) -> f32 {
+        let t = match (self.hover_changed, duration) {
+            (Some(at), Some(duration)) => {
+                (at.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
         let t = smoothstep(t);
 
         if self.hovered { t } else { 1.0 - t }
@@ -163,20 +180,22 @@ where
 
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
+        let duration = self.effective_duration();
 
         if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event {
             let hovered = cursor.is_over(bounds);
             if hovered != state.hovered {
                 state.hovered = hovered;
-                state.hover_changed = Some(Instant::now());
+                state.hover_changed = duration.map(|_| Instant::now());
                 shell.request_redraw();
             }
         }
 
         if let Event::Window(window::Event::RedrawRequested(_)) = event
+            && let Some(duration) = duration
             && state
                 .hover_changed
-                .is_some_and(|at| at.elapsed() < DURATION)
+                .is_some_and(|at| at.elapsed() < duration)
         {
             shell.request_redraw();
         }
@@ -193,7 +212,7 @@ where
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        let angle = Radians(state.progress() * TARGET_ROTATION);
+        let angle = Radians(state.progress(self.effective_duration()) * TARGET_ROTATION);
         let rotated = self.content.clone().with_rotation(angle);
 
         let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {

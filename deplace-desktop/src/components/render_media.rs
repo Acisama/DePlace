@@ -18,6 +18,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::helpers::{default_animation_scale, scaled_duration};
+
 use deplace_core::media::DePlaceMedia;
 use deplace_core::media::MediaState;
 use deplace_core::media::cache::DePlaceImage;
@@ -89,6 +91,9 @@ pub struct RenderMedia<'a, Message, I: Clone, E: Clone> {
     content: Option<Element<'a, Message>>,
 
     opacity: f32,
+
+    /// Multiplier for the fade-in, `0.0` disables it.
+    animation_scale: f32,
 }
 
 /// Where the widget is in its lifecycle, driving both what gets drawn and
@@ -151,7 +156,19 @@ where
             on_resolved: None,
             content: None,
             opacity: 1.0,
+            animation_scale: default_animation_scale(),
         }
+    }
+
+    /// Multiplier for the fade-in's duration, `0.0` disables it (the content
+    /// pops in as soon as it's loaded). Defaults to `Structure::animation_scale`.
+    pub fn animation_scale(mut self, scale: f32) -> Self {
+        self.animation_scale = scale;
+        self
+    }
+
+    fn fade_duration(&self) -> Option<Duration> {
+        scaled_duration(FADE_DURATION, self.animation_scale)
     }
 
     /// Sets a message to publish once, the moment the cell resolves. See
@@ -177,6 +194,7 @@ where
                 self.height,
                 self.radius,
                 self.opacity,
+                self.fade_duration(),
                 phase,
             ));
         }
@@ -206,6 +224,7 @@ where
             self.height,
             self.radius,
             self.opacity,
+            self.fade_duration(),
             phase,
         ));
 
@@ -228,6 +247,7 @@ where
         height: Length,
         radius: Radius,
         opacity: f32,
+        fade_duration: Option<Duration>,
         phase: Phase,
     ) -> Element<'a, Message> {
         match phase {
@@ -237,7 +257,9 @@ where
                 _ => fallback(radius, 1.0),
             },
             Phase::Fading(start) => {
-                let t = (start.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32()).min(1.0);
+                let t = fade_duration.map_or(1.0, |duration| {
+                    (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0)
+                });
                 match cell.state().read().as_ref() {
                     // The stack is the one thing here that still needs an
                     // explicit size: both layers are `Fill`-sized to cover
@@ -456,6 +478,13 @@ where
                 let shared = self.cell.state();
 
                 match *shared.get() {
+                    MediaState::Loaded { .. } if self.fade_duration().is_none() => {
+                        // Animations disabled: skip the fade entirely.
+                        tree.state.downcast_mut::<State>().phase = Phase::Done;
+                        self.rebuild_content(tree, renderer, layout, Phase::Done);
+                        shell.invalidate_layout();
+                        self.on_settled(shell);
+                    }
                     MediaState::Loaded { .. } => {
                         let start = Instant::now();
                         tree.state.downcast_mut::<State>().phase = Phase::Fading(start);
@@ -477,7 +506,10 @@ where
                 }
             }
             Phase::Fading(start) => {
-                if start.elapsed() >= FADE_DURATION {
+                if self
+                    .fade_duration()
+                    .is_none_or(|duration| start.elapsed() >= duration)
+                {
                     tree.state.downcast_mut::<State>().phase = Phase::Done;
                     self.rebuild_content(tree, renderer, layout, Phase::Done);
                     shell.invalidate_layout();

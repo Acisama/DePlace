@@ -105,6 +105,12 @@ pub struct Structure {
     pub icon_gap_ratio: f32,
     pub settings: Settings,
     pub authentification: Authentification,
+    #[serde(default = "default_animation_scale")]
+    pub animation_scale: f32,
+}
+
+fn default_animation_scale() -> f32 {
+    1.0
 }
 
 impl Default for Structure {
@@ -169,6 +175,7 @@ impl Default for Structure {
                 dropdown_width: 200.0,
             },
             authentification: Authentification { width: 360.0 },
+            animation_scale: default_animation_scale(),
         }
     }
 }

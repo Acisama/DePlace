@@ -32,10 +32,15 @@ use crate::{
     EMOJI_FONT, MONO_FONT,
     common::*,
     components::{
-        PushElement, animated_number, bounds_button::bounds_button, collapsible,
-        help_mode::MessageHelpKey, link::link,
+        PushElement, animated_number,
+        bounds_button::bounds_button,
+        collapsible,
+        help_mode::MessageHelpKey,
+        link::link,
         profile::{render_row_of_icons, render_row_of_icons_with_ids},
-        render_media::render_thumbnail, render_media_label, video_controls::video_controls,
+        render_media::render_thumbnail,
+        render_media_label,
+        video_controls::video_controls,
     },
     modules::home::overlay::OverlayMediaType,
 };
