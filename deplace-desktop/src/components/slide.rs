@@ -214,13 +214,22 @@ where
             state.transition = None;
         }
 
+        if self.active != state.active {
+            let now = state.now.unwrap_or_else(Instant::now);
+            state.now = Some(now);
+            state.transition = Some((state.progress, now));
+            state.active = self.active;
+        }
+
         // While easing shut, keep the last open content mounted and ignore
         // whatever replacement this frame supplies, so it doesn't flicker
         // away before the close animation finishes.
         let closing = !self.active && state.progress > 0.0;
 
-        if !closing || state.frozen.is_none() {
-            state.frozen = self.content.take();
+        if (!closing || state.frozen.is_none())
+            && let Some(content) = self.content.take()
+        {
+            state.frozen = Some(content);
         }
 
         let Some(content) = state.frozen.as_mut() else {
@@ -275,21 +284,9 @@ where
             state.now = Some(*now);
         }
 
-        // Notice the active flip on *any* event, not just a redraw -
-        // nothing guarantees one is already in flight right after a view
-        // rebuild, and waiting specifically for one can deadlock the
-        // animation before it ever starts. Once at least one redraw has
-        // happened (seeding `now`), any later event can kick the
-        // transition off, using that last known timestamp as a stand-in
-        // "now" until a fresh redraw arrives to actually advance it.
-        //
-        // Only mark it noticed once a transition is actually recorded -
-        // if `now` isn't seeded yet, leave `state.active` stale so this
-        // keeps retrying on every later event instead of silently giving
-        // up its one chance and getting stuck.
-        if self.active != state.active
-            && let Some(now) = state.now
-        {
+        if self.active != state.active {
+            let now = state.now.unwrap_or_else(Instant::now);
+            state.now = Some(now);
             state.transition = Some((state.progress, now));
             state.active = self.active;
         }
@@ -297,9 +294,7 @@ where
         let Some((from, start)) = state.transition else {
             return;
         };
-        let Some(now) = state.now else {
-            return;
-        };
+        let now = state.now.unwrap_or_else(Instant::now);
 
         let t = (now.duration_since(start).as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
         let to = if state.active { 1.0 } else { 0.0 };
@@ -354,8 +349,21 @@ where
         let anchor = layout.position() + translation;
 
         let state = tree.state.downcast_mut::<State<Content>>();
+
+        if state.frozen.is_none()
+            && !tree.children.is_empty()
+            && let Some(content) = self.content.take()
+        {
+            state.frozen = Some(content);
+        }
+
         let Some(content) = state.frozen.as_mut() else {
             return Vec::new();
+        };
+
+        let progress = match (state.active, state.transition) {
+            (true, None) => 1.0,
+            _ => state.progress,
         };
 
         let child_tree = &mut tree.children[0];
@@ -367,7 +375,7 @@ where
         let content_size = child_tree.size;
 
         let bounds = full_bounds(anchor, content_size, self.side);
-        let shift = offset(bounds, state.progress, self.side);
+        let shift = offset(bounds, progress, self.side);
         let visible = visible_bounds(bounds, shift);
 
         let Some(clip) = visible.intersection(viewport) else {

@@ -228,7 +228,7 @@ fn main() -> iced::Result {
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(
-            "warn,iced_desktop=trace,deplace_core=trace,matrix_sdk::http_client=off,zbus=error",
+            "warn,deplace_desktop=trace,deplace_core=trace,matrix_sdk::http_client=off,zbus=error",
         )
     });
 
