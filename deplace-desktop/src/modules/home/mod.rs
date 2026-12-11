@@ -2,8 +2,9 @@ use std::{path::PathBuf, process::exit};
 
 use crate::common::*;
 use chat::{
-    Chat, ChatAction, ChatMessage, TimelineItemMessage, TimelineMessage,
+    Chat, ChatAction, ChatMessage,
     empty::{EmptyChat, EmptyChatMessage},
+    timeline::TimelineMessage,
 };
 use deplace_core::{
     PaginationDirection,
@@ -58,7 +59,7 @@ pub const INVITE_ICON: &str = icons::envelope::FILL;
 #[derive(Clone, Debug)]
 pub enum HomeMessage {
     Chat {
-        room_id: OwnedRoomId,
+        room_id: Arc<OwnedRoomId>,
         message: ChatMessage,
     },
     EmptyChat(EmptyChatMessage),
@@ -67,7 +68,7 @@ pub enum HomeMessage {
     KeyboardEvent(iced::keyboard::Event),
     Overlay(OverlayMessage),
     TimelineScrollFinished {
-        room_id: OwnedRoomId,
+        room_id: Arc<OwnedRoomId>,
         direction: PaginationDirection,
         finished: bool,
     },
@@ -99,9 +100,9 @@ pub enum HomeAction {
     /// The ouput will be fed into the app as a message after
     /// completion.
     Perform(Task<HomeMessage>),
-    LoadTimeline(Task<(OwnedRoomId, ChatMessage)>),
+    LoadTimeline(Task<(Arc<OwnedRoomId>, ChatMessage)>),
     TimelineScroll {
-        room_id: OwnedRoomId,
+        room_id: Arc<OwnedRoomId>,
         direction: PaginationDirection,
         task: Task<bool>,
     },
@@ -118,9 +119,9 @@ pub struct Home {
     #[hash]
     sidebar: Sidebar,
 
-    active_room_id: Option<OwnedRoomId>,
+    active_room_id: Option<Arc<OwnedRoomId>>,
 
-    chats: LruCache<OwnedRoomId, Chat>,
+    chats: LruCache<Arc<OwnedRoomId>, Chat>,
     /// Used when active Room is None
     #[hash]
     empty_chat: EmptyChat,
@@ -302,7 +303,7 @@ impl Home {
     }
 
     fn load_room(&mut self, room: DePlaceRoom) -> Option<HomeAction> {
-        let id = room.room_id().to_owned();
+        let id = room.room_id();
         let previous = self.active_room_id.replace(id.clone());
 
         // Keep chats aware of which one is displayed, so only that one
@@ -325,7 +326,7 @@ impl Home {
         if self.chats.promote(&id) {
             return Some(HomeAction::LoadTimeline(Task::batch([
                 restore_scroll,
-                self.focus_input_task(&id),
+                self.focus_input_task(id.clone()),
             ])));
         }
 
@@ -347,12 +348,12 @@ impl Home {
         Some(HomeAction::LoadTimeline(Task::batch([
             task,
             restore_scroll,
-            self.focus_input_task(&id),
+            self.focus_input_task(id),
         ])))
     }
 
-    fn focus_input_task(&self, id: &OwnedRoomId) -> Task<(OwnedRoomId, ChatMessage)> {
-        let Some(chat) = self.chats.peek(id) else {
+    fn focus_input_task(&self, id: Arc<OwnedRoomId>) -> Task<(Arc<OwnedRoomId>, ChatMessage)> {
+        let Some(chat) = self.chats.peek(&id) else {
             return Task::none();
         };
 
@@ -360,7 +361,6 @@ impl Home {
         // focuses that edit box instead, once the scroll position (and thus the
         // edit box's row existing in the virtualized list at all) is restored --
         // which happens strictly after this, overriding the focus set here.
-        let id = id.clone();
         chat.focus_input::<()>()
             .map(move |_| (id.clone(), ChatMessage::None))
     }
@@ -400,7 +400,11 @@ impl Home {
             .and_then(|id| self.chats.get_mut(id))
     }
 
-    fn dispatch_to_chat(&mut self, room_id: OwnedRoomId, msg: ChatMessage) -> Option<HomeAction> {
+    fn dispatch_to_chat(
+        &mut self,
+        room_id: Arc<OwnedRoomId>,
+        msg: ChatMessage,
+    ) -> Option<HomeAction> {
         let Some(chat) = self.chats.get_mut(&room_id) else {
             tracing::warn!(
                 "Dropping message for room {}: no chat cached for it",
@@ -478,23 +482,13 @@ impl Home {
             OverlayAction::Run(task) => Some(HomeAction::Run(task)),
             OverlayAction::ExitFullscreen => Some(HomeAction::SetFullscreen(false)),
             OverlayAction::ChangeRoom(room) => self.set_active_room_task(room),
-            OverlayAction::SetIsReplyingTo {
-                item_id,
+            OverlayAction::SetIsReplyingTo { item_id, room_id } => self.dispatch_to_chat(
                 room_id,
-                event_id,
-            } => self.dispatch_to_chat(
-                room_id,
-                ChatMessage::Timeline(TimelineMessage::Item {
-                    id: item_id,
-                    message: TimelineItemMessage::SetIsReplyingTo(event_id),
-                }),
+                ChatMessage::Timeline(TimelineMessage::SetIsReplyingTo { id: item_id }),
             ),
             OverlayAction::SetIsEditing { item_id, room_id } => self.dispatch_to_chat(
                 room_id,
-                ChatMessage::Timeline(TimelineMessage::Item {
-                    id: item_id,
-                    message: TimelineItemMessage::SetIsEditing(true),
-                }),
+                ChatMessage::Timeline(TimelineMessage::SetIsEditing { id: item_id }),
             ),
         }
     }
@@ -519,7 +513,7 @@ fn join_call(state: &AppState, room: DePlaceRoom) -> Option<HomeAction> {
 
     // Spamming the button shouldn't try to join the call multiple times, and
     // a join that was left but is still winding down counts as running
-    if room.call().is_joining() || call_registry.get(room.room_id()).is_some() {
+    if room.call().is_joining() || call_registry.get(room.room_id_ref()).is_some() {
         return None;
     }
 
@@ -548,7 +542,7 @@ fn join_call(state: &AppState, room: DePlaceRoom) -> Option<HomeAction> {
 
 /// Leaves the MatrixRTC call in a room, if there is one
 fn leave_call(state: &AppState, room: &DePlaceRoom) -> Option<HomeAction> {
-    let call = state.call_registry().get(room.room_id());
+    let call = state.call_registry().get(room.room_id_ref());
 
     if call.is_none() {
         // No live call is known, but the room can still list us as in the

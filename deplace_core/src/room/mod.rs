@@ -7,7 +7,6 @@ use std::{
 use live::RoomLive;
 use matrix_sdk::Room;
 use ruma::{OwnedRoomId, RoomId, UserId};
-use tokio::sync::OnceCell;
 
 use crate::{
     ProfileLike, Shared,
@@ -24,10 +23,8 @@ pub mod info;
 pub mod live;
 pub mod notifications;
 pub mod store;
-pub mod timelines;
 
 use info::{OwnRoomState, RoomInfo};
-use timelines::RoomTimelines;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DePlaceRoomType {
@@ -77,7 +74,6 @@ pub struct DePlaceRoom {
     pub(crate) info: Arc<Shared<RoomInfo>>,
     pub(crate) live: Arc<Shared<RoomLive>>,
     pub(crate) members: Arc<RoomMembers>,
-    timelines: Arc<OnceCell<RoomTimelines>>,
     pub(crate) call: Arc<RoomCall>,
 
     pub(crate) own_handle: CallParticipantHandle,
@@ -112,21 +108,9 @@ impl DePlaceRoom {
             info: Arc::new(Shared::new(RoomInfo::new(room, cache, eagerly_load))),
             live: Arc::new(Shared::new(RoomLive::new(room))),
             members,
-            timelines: Arc::new(OnceCell::new()),
             call: Arc::new(RoomCall::new(own_device, own_handle.clone())),
             own_handle,
         }
-    }
-
-    /// Returns this room's live and pinned-events timelines, building them
-    /// on first call and reusing the cached result afterwards. Does not
-    /// paginate -- callers that need more than what's already locally
-    /// cached are responsible for that themselves.
-    pub async fn timelines(&self) -> anyhow::Result<RoomTimelines> {
-        self.timelines
-            .get_or_try_init(|| RoomTimelines::build(&self.room))
-            .await
-            .cloned()
     }
 
     pub fn hash_selective<H: Hasher>(
@@ -166,8 +150,12 @@ impl DePlaceRoom {
         self.hash_selective(state, true, true, true, true);
     }
 
-    pub fn room_id(&self) -> &RoomId {
+    pub fn room_id_ref(&self) -> &RoomId {
         &self.room_id
+    }
+
+    pub fn room_id(&self) -> Arc<OwnedRoomId> {
+        self.room_id.clone()
     }
 
     pub fn own_user_id(&self) -> &UserId {

@@ -43,9 +43,9 @@ pub struct QuickSelect {
     #[hash]
     hovered_index: Option<usize>,
 
-    matcher: Arc<Mutex<Nucleo<OwnedRoomId>>>,
-    injector: Injector<OwnedRoomId>,
-    pooled_rooms: Arc<Mutex<HashSet<OwnedRoomId>>>,
+    matcher: Arc<Mutex<Nucleo<Arc<OwnedRoomId>>>>,
+    injector: Injector<Arc<OwnedRoomId>>,
+    pooled_rooms: Arc<Mutex<HashSet<Arc<OwnedRoomId>>>>,
 
     /// Top-left of the list content for relative coords
     /// for scroll_to_reveal
@@ -67,7 +67,7 @@ impl ExtraHash for QuickSelect {
 #[derive(Clone, Debug)]
 pub enum QuickSelectMessage {
     Input(String),
-    SelectRoom(OwnedRoomId),
+    SelectRoom(Arc<OwnedRoomId>),
     KeyboardEvent(Event),
     RoomSwitchDone,
     HoverRoom(usize),
@@ -122,10 +122,10 @@ impl QuickSelect {
         };
 
         for room in self.room_store.get_all_rooms() {
-            if pooled_rooms.contains(room.room_id()) {
+            let room_id = room.room_id();
+            if pooled_rooms.contains(&room_id) {
                 continue;
             }
-            let room_id = room.room_id().to_owned();
             pooled_rooms.insert(room_id.clone());
             let name = room.displayname();
             self.injector.push(room_id, move |_, dst| {
@@ -134,7 +134,7 @@ impl QuickSelect {
         }
     }
 
-    fn get_displayed_rooms(&self) -> Vec<OwnedRoomId> {
+    fn get_displayed_rooms(&self) -> Vec<Arc<OwnedRoomId>> {
         self.sync_room_pool();
 
         if self.input.trim().is_empty() {
@@ -146,6 +146,7 @@ impl QuickSelect {
                 .skip(1)
                 .filter(|id| client.get_room(id).is_some())
                 .cloned()
+                .map(Arc::new)
                 .collect()
         } else if let Ok(mut matcher) = self.matcher.lock() {
             matcher.tick(10);

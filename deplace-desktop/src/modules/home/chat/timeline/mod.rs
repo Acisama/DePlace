@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
-use std::rc::Rc;
 
 use chrono_tz::Tz;
 use deplace_core::PaginationDirection;
 use deplace_core::matrix_api::attachments::download_file_to_picked;
 use deplace_core::matrix_api::messages::RoomSendingExt;
 use deplace_core::settings::{DataSizeUnit, DateFormat, HourFormat, SystemMessageType};
+use deplace_core::timeline::Timeline;
+use deplace_core::timeline::event::message::Message;
+use deplace_core::timeline::event::{TimelineEvent, TimelineEventId};
 use enumset::EnumSet;
 use iced::{
     Vector,
@@ -14,7 +16,7 @@ use iced::{
         operation::scrollable::{AbsoluteOffset, RelativeOffset, scroll_by, snap_to},
     },
     keyboard::Key::Character,
-    widget::operation::{self, scrollable::scroll_to_reveal},
+    widget::operation::scrollable::scroll_to_reveal,
 };
 use macros::iced_cache;
 use matrix_sdk::ruma::EventId;
@@ -22,8 +24,8 @@ use matrix_sdk::ruma::{
     events::{MessageLikeEventType, StateEventType, room::power_levels::RoomPowerLevels},
     room_version_rules::AuthorizationRules,
 };
-use matrix_sdk_ui::{Timeline, eyeball_im::VectorDiff, timeline::TimelineEventItemId};
-use messages::{MessageEvent, TimelineItem, TimelineItemAction, TimelineItemMessage};
+use matrix_sdk_ui::eyeball_im::VectorDiff;
+use message::{MessageUpdateExt, TimelineItemAction, TimelineItemMessage, render_event};
 use sweeten::widget::list;
 
 use crate::modules::home::overlay::OverlayMediaType;
@@ -36,35 +38,43 @@ use crate::{
     },
     modules::home::{
         COPY_ICON, EDIT_ICON, PIN_ICON, REDACT_ICON, REPLY_ICON, SOURCE_ICON, UNPIN_ICON,
-        overlay::{ContextMenu, ContextMenuKind, ModifyItem},
+        overlay::{ContextMenu, ContextMenuKind, Modifymessage},
     },
 };
 
-pub mod messages;
+pub mod formatted_body;
+pub mod message;
 
 const LIST_ID: iced::widget::Id = iced::widget::Id::new("list");
 
 #[derive(Clone)]
 pub enum TimelineMessage {
     Item {
-        id: String,
+        id: TimelineEventId,
         message: TimelineItemMessage,
     },
-    PinnedEventIds(BTreeSet<OwnedEventId>),
     Loaded {
-        timeline: Arc<Timeline>,
-        initial: Arc<IndexMap<String, Arc<TimelineItem>>>,
+        timeline: Timeline,
         power_levels: Arc<RoomPowerLevels>,
     },
-    Diffs(Vec<VectorDiff<(String, Arc<TimelineItem>)>>),
+    Diffs(Vec<VectorDiff<Arc<TimelineEvent>>>),
     None,
     Scroll {
         position: RelativeOffset,
     },
     ScrolledFromTop(ScrollMetrics),
     ButtonsHovered {
-        id: String,
+        item_id: TimelineEventId,
         hovered: bool,
+    },
+    /// Starts showing `id`'s inline edit box, switching over from whichever
+    /// row was previously being edited (if any).
+    SetIsEditing {
+        id: TimelineEventId,
+    },
+    /// Sets `id` as the message the next sent message will reply to.
+    SetIsReplyingTo {
+        id: TimelineEventId,
     },
     ChatAreaBounds(Rectangle),
     /// Bounds of the list's viewport, the part of the timeline that is
@@ -97,7 +107,7 @@ pub enum TimelineMessage {
     /// extension seen by the user), if the window is focused
     /// or get's focused later, the whole room counts as read.
     LastMessageRendered {
-        id: String,
+        id: TimelineEventId,
     },
     /// The window regained focus, so a room whose newest message was
     /// rendered earlier may now count as read.
@@ -115,13 +125,18 @@ impl std::fmt::Debug for TimelineMessage {
                     .field("message", message)
                     .finish();
             }
-            Self::PinnedEventIds(..) => "PinnedEventIds",
             Self::Loaded { .. } => "Loaded",
             Self::Diffs(..) => "Diffs",
             Self::None => "None",
             Self::Scroll { .. } => "Scroll",
             Self::ScrolledFromTop(..) => "ScrolledFromTop",
             Self::ButtonsHovered { .. } => "ButtonsHovered",
+            Self::SetIsEditing { id } => {
+                return f.debug_struct("SetIsEditing").field("id", id).finish();
+            }
+            Self::SetIsReplyingTo { id } => {
+                return f.debug_struct("SetIsReplyingTo").field("id", id).finish();
+            }
             Self::ChatAreaBounds(..) => "ChatAreaBounds",
             Self::ViewportBounds(..) => "ViewportBounds",
             Self::OlderSkeletonBounds(..) => "OlderSkeletonBounds",
@@ -148,8 +163,8 @@ impl std::fmt::Debug for TimelineMessage {
 
 pub enum TimelineAction {
     SetIsReplyingTo {
-        message: Arc<MessageEvent>,
-        event_id: OwnedEventId,
+        message: Arc<Message>,
+        event_id: Arc<OwnedEventId>,
     },
     Run(Task<()>),
     Perform(Task<TimelineMessage>),
@@ -163,7 +178,7 @@ pub enum TimelineAction {
     },
     HelpHover(Option<HelpKey>),
     ContextMenu(Box<ContextMenu>),
-    OpenModifyItem(ModifyItem),
+    OpenModifyItem(Modifymessage),
     OpenMediaOverlay(OverlayMediaType),
     FocusInput,
     JoinCall,
@@ -196,7 +211,7 @@ struct ContentAnchor {
 #[iced_cache(Clone)]
 pub struct ChatTimeline {
     state: AppState,
-    timeline: Option<Arc<Timeline>>,
+    timeline: Option<Timeline>,
 
     // TODO: Add logic to update this
     power_levels: Arc<RoomPowerLevels>,
@@ -220,7 +235,7 @@ pub struct ChatTimeline {
     restored_scroll: bool,
 
     #[hash]
-    room_id: OwnedRoomId,
+    room_id: Arc<OwnedRoomId>,
     own_user_id: OwnedUserId,
 
     #[hash]
@@ -231,11 +246,13 @@ pub struct ChatTimeline {
     loading_top: bool,
     loading_bottom: bool,
 
-    hovered_item: Option<(String, Rectangle)>,
+    hovered_item: Option<(TimelineEventId, Rectangle)>,
+    #[hash]
+    hovered_media_item: Option<TimelineEventId>,
     #[hash]
     buttons_hovered: bool,
     #[hash]
-    replying_to: Option<String>,
+    replying_to: Option<TimelineEventId>,
 
     tile_bounds: Rectangle,
     /// Bounds of the list's viewport, measured once it has been laid out.
@@ -261,25 +278,26 @@ pub struct ChatTimeline {
     /// measure again even if the bounds are identical to the previous chat's.
     measure_generation: u64,
 
-    content: list::Content<String, Arc<TimelineItem>>,
+    content: list::Content<TimelineEventId, Arc<TimelineEvent>>,
     #[hash]
     messages_version: u64,
 
     #[hash]
-    focused_message_id: Option<String>,
+    focused_message_id: Option<TimelineEventId>,
 
     /// Row id of whichever message is currently showing the inline edit box, so
     /// that switching to a different message's edit box can poke just that one
     /// row back to plain text instead of touching every row in the timeline.
-    editing_row_id: Option<String>,
+    #[hash]
+    editing_item: Option<TimelineEventId>,
 
     /// Row id of the newest message from someone else that has been rendered
     /// since it arrived, this is used to determine whether the user has read
     /// the newest messages and then to set local and remote read indicators
-    rendered_last_message_id: Option<String>,
+    rendered_last_message_id: Option<TimelineEventId>,
     /// Row id of the newest message from someone else that the read indication
     /// was already sent for, so it is sent at most once per message.
-    marked_last_message_id: Option<String>,
+    marked_last_message_id: Option<TimelineEventId>,
     /// Whether this chat is the one currently displayed. Only the displayed
     /// chat may short-circuit read marking when a new message arrives.
     active: bool,
@@ -347,7 +365,7 @@ impl ChatTimeline {
             scroll_position: RelativeOffset::START,
             restored_scroll: false,
 
-            room_id: room.room_id().to_owned(),
+            room_id: room.room_id(),
             own_user_id,
 
             previous_pinned_event_ids: initial_pinned_event_ids,
@@ -358,6 +376,7 @@ impl ChatTimeline {
             loading_bottom: false,
 
             hovered_item: None,
+            hovered_media_item: None,
             buttons_hovered: false,
             replying_to: None,
 
@@ -381,7 +400,7 @@ impl ChatTimeline {
             content: list::Content::default(),
             messages_version: 0,
             focused_message_id: None,
-            editing_row_id: None,
+            editing_item: None,
             rendered_last_message_id: None,
             marked_last_message_id: None,
             active: false,
@@ -477,23 +496,15 @@ impl ChatTimeline {
     }
 
     pub fn remove_replying(&mut self) {
-        if let Some(item_id) = self.replying_to.as_ref()
-            && let Some(item) = self.content.get_mut(item_id)
-        {
-            Arc::make_mut(item).remove_replying();
+        if let Some(item_id) = self.replying_to.as_ref() {
+            self.content.get_mut(item_id);
         }
         self.replying_to = None;
     }
 
-    // The hover buttons are rendered via `w::float`, which uses iced's overlay
-    // system and always draws above the rest of the view -- including modal
-    // overlays that are logically stacked on top. Clear hover state whenever a
-    // modal opens so the floating buttons don't visually leak above it.
     pub fn clear_hover(&mut self) {
-        if let Some((item_id, _)) = self.hovered_item.take()
-            && let Some(item) = self.content.get_mut(&item_id)
-        {
-            Arc::make_mut(item).set_is_hovered(false);
+        if let Some((item_id, _)) = self.hovered_item.take() {
+            self.content.get_mut(&item_id);
         }
         self.buttons_hovered = false;
     }
@@ -518,132 +529,8 @@ impl ChatTimeline {
     /// why this is necessary. Used when something outside `self.content`
     /// that every row's view depends on changes, e.g. `system_messages_to_show`.
     pub fn touch_all(&mut self) {
-        // for index in 0..self.content.len() {
-        //     self.content.get_index_mut(index);
-        // }
-    }
-
-    /// Recomputes `connects_previous`/`previous_is_text_message` for a
-    /// single index, applying the update only where it actually changed.
-    /// Both only depend on the *previous* neighbor.
-    fn refresh_previous_linkage(&mut self, index: usize) {
-        let previous = index
-            .checked_sub(1)
-            .and_then(|p| self.content.get_index(p))
-            .cloned();
-
-        let Some(current) = self.content.get_index(index) else {
-            return;
-        };
-
-        let connection = current.compute_connection(previous.as_deref());
-        let prev_is_text = current.compute_prev_is_event(previous.as_deref());
-
-        if connection.is_none() && prev_is_text.is_none() {
-            return;
-        }
-
-        if let Some(item) = self.content.get_index_mut(index) {
-            let item = Arc::make_mut(item);
-            if let Some(connects_before) = connection {
-                item.set_connection(connects_before);
-            }
-            if let Some(prev_is_text) = prev_is_text {
-                item.set_previous_is_event(prev_is_text);
-            }
-        }
-    }
-
-    /// After a structural change at `index` (insert/remove/push/pop),
-    /// refreshes `index` and the item right after it -- since the linkage
-    /// only ever looks backward, those are the only two items whose
-    /// `previous` neighbor could possibly have changed.
-    fn refresh_previous_linkage_near(&mut self, index: usize) {
-        self.refresh_previous_linkage(index);
-        self.refresh_previous_linkage(index + 1);
-    }
-
-    /// Recomputes the previous-neighbor linkage for every item -- used
-    /// after bulk operations (initial load, reset) where structure changed
-    /// too broadly to target specific indices.
-    fn refresh_all_previous_linkage(&mut self) {
         for index in 0..self.content.len() {
-            self.refresh_previous_linkage(index);
-        }
-    }
-
-    /// Index of the nearest `DateDivider` at or before `index`, if any.
-    fn nearest_datedivider_at_or_before(&self, index: usize) -> Option<usize> {
-        (0..=index).rev().find(|&i| {
-            self.content
-                .get_index(i)
-                .is_some_and(|item| item.is_date_divider())
-        })
-    }
-
-    /// Index of the nearest `DateDivider` strictly after `index`, if any.
-    fn nearest_datedivider_after(&self, index: usize) -> Option<usize> {
-        ((index + 1)..self.content.len()).find(|&i| {
-            self.content
-                .get_index(i)
-                .is_some_and(|item| item.is_date_divider())
-        })
-    }
-
-    /// Recomputes `depends_on_system_messages` for the `DateDivider` at
-    /// `divider_index`, from a snapshot of the items after it, up to (not
-    /// including) the next divider -- the only range it depends on.
-    /// Snapshotting first avoids borrowing `self.content` both mutably and
-    /// immutably at once.
-    fn recompute_datedivider(&mut self, divider_index: usize) {
-        let mut rest = Vec::new();
-        for i in (divider_index + 1)..self.content.len() {
-            let Some(item) = self.content.get_index(i) else {
-                break;
-            };
-            if item.is_date_divider() {
-                break;
-            }
-            rest.push(item.clone());
-        }
-
-        if let Some(item) = self.content.get_index_mut(divider_index) {
-            Arc::make_mut(item).recompute_datedivider_types(rest.iter().map(Arc::as_ref));
-        }
-    }
-
-    /// After a structural change at `index` (insert/remove), refreshes the
-    /// nearest `DateDivider` at or before `index` -- since a divider's scan
-    /// only ever looks forward from its own position, that's the only one
-    /// whose range could reach `index`. If a `DateDivider` landed exactly at
-    /// `index` (freshly inserted, or shifted there by a removal), it's a
-    /// boundary the divider after it now depends on, so that one is
-    /// refreshed too.
-    fn refresh_datedivider_near(&mut self, index: usize) {
-        let Some(divider_index) = self.nearest_datedivider_at_or_before(index) else {
-            return;
-        };
-        self.recompute_datedivider(divider_index);
-
-        if divider_index == index
-            && let Some(next_index) = self.nearest_datedivider_after(index)
-        {
-            self.recompute_datedivider(next_index);
-        }
-    }
-
-    /// Recomputes `depends_on_system_messages` for every `DateDivider` --
-    /// used after bulk operations (initial load, reset) where structure
-    /// changed too broadly to target specific indices.
-    fn refresh_all_datedividers(&mut self) {
-        for index in 0..self.content.len() {
-            if self
-                .content
-                .get_index(index)
-                .is_some_and(|item| item.is_date_divider())
-            {
-                self.recompute_datedivider(index);
-            }
+            self.content.get_index_mut(index);
         }
     }
 
@@ -690,7 +577,7 @@ impl ChatTimeline {
                 .content
                 .index_map()
                 .get_index(index)
-                .is_some_and(|(_, item)| item.message_event().is_some())
+                .is_some_and(|(_, item)| item.is_message())
             {
                 return Some(index);
             }
@@ -699,7 +586,7 @@ impl ChatTimeline {
     }
 
     /// The row id and event id of the newest message sent by someone else.
-    fn last_remote_message(&self) -> Option<(String, OwnedEventId)> {
+    fn last_remote_message(&self) -> Option<(TimelineEventId, Arc<OwnedEventId>)> {
         (0..self.content.len()).rev().find_map(|index| {
             let items = self.content.index_map();
             let (id, item) = items.get_index(index)?;
@@ -707,7 +594,7 @@ impl ChatTimeline {
             if is_own {
                 return None;
             }
-            Some((id.clone(), item.event_id()?))
+            Some((*id, item.event_id()?))
         })
     }
 
@@ -727,11 +614,11 @@ impl ChatTimeline {
 
         // The newest message from someone else hasn't been rendered yet, so
         // the room can't count as read.
-        if self.rendered_last_message_id.as_deref() != Some(item_id.as_str()) {
+        if self.rendered_last_message_id != Some(item_id) {
             return None;
         }
         // Already marked so sending again wouldn't move the receipts forward.
-        if self.marked_last_message_id.as_deref() == Some(item_id.as_str()) {
+        if self.marked_last_message_id == Some(item_id) {
             return None;
         }
         // Not focused at rendering time, wait until the window regains focus.
@@ -745,7 +632,7 @@ impl ChatTimeline {
         // for the next sync to confirm the receipts would leave them up for a
         // round trip, and the marker keeps the stale ones from coming back.
         self.state
-            .mark_room_seen(self.room.room_id().to_owned(), event_id.clone());
+            .mark_room_seen(self.room.room_id(), event_id.clone());
         self.room.clear_notification_counts();
 
         if !self.state.settings().get_send_read_markers() {
@@ -754,8 +641,8 @@ impl ChatTimeline {
 
         Some(TimelineAction::Run(Task::future(async move {
             let receipts = matrix_sdk::room::Receipts::new()
-                .fully_read_marker(event_id.clone())
-                .public_read_receipt(event_id);
+                .fully_read_marker(Some((*event_id).clone()))
+                .public_read_receipt(Some((*event_id).clone()));
             if let Err(e) = timeline.send_multiple_receipts(receipts).await {
                 tracing::warn!("Failed to send read receipts: {e}");
             }
@@ -816,36 +703,27 @@ impl ChatTimeline {
 
     pub fn load_timeline(
         &mut self,
-        timeline: Arc<Timeline>,
-        initial: Arc<IndexMap<String, Arc<TimelineItem>>>,
+        timeline: Timeline,
         power_levels: Arc<RoomPowerLevels>,
     ) -> Option<TimelineAction> {
-        let length = initial.len();
-        tracing::debug!(
-            "ChatTimeline for room {} loaded with {} initial items",
-            self.room_id,
-            length
-        );
+        tracing::debug!("ChatTimeline for room {} loaded", self.room_id,);
         self.timeline = Some(timeline);
         self.power_levels = power_levels;
         self.recalculate_with_power_levels();
 
-        self.content = list::Content::with_items((*initial).clone());
-        self.refresh_all_previous_linkage();
-        self.refresh_all_datedividers();
         self.messages_version += 1;
 
         self.restored_scroll = true;
         Some(TimelineAction::Run(self.restore_scroll_task()))
     }
 
-    fn find_event(&self, event_id: &EventId) -> Option<(usize, String)> {
+    fn find_event(&self, event_id: &EventId) -> Option<(usize, TimelineEventId)> {
         self.content
             .index_map()
             .iter()
             .enumerate()
-            .find(|(_, (_, item))| item.event_id_ref().is_some_and(|e| e == event_id))
-            .map(|(index, (id, _))| (index, id.clone()))
+            .find(|(_, (_, item))| item.event_id_ref().is_some_and(|e| e.as_ref() == event_id))
+            .map(|(index, (id, _))| (index, *id))
     }
 }
 
@@ -853,38 +731,16 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
     fn update(&mut self, message: TimelineMessage) -> Option<TimelineAction> {
         match message {
             TimelineMessage::InputAction(typing) => Some(TimelineAction::InputAction(typing)),
-            TimelineMessage::PinnedEventIds(pinned_ids) => {
-                for event_id in self
-                    .previous_pinned_event_ids
-                    .symmetric_difference(&pinned_ids)
-                {
-                    let Some(id) = self.content.index_map().values().find_map(|item| {
-                        if item.event_id_ref() == Some(event_id) {
-                            Some(item.id.clone())
-                        } else {
-                            None
-                        }
-                    }) else {
-                        continue;
-                    };
-
-                    if let Some(item) = self.content.get_mut(&id) {
-                        Arc::make_mut(item).set_pinned(pinned_ids.contains(event_id));
-                    }
-                }
-
-                self.previous_pinned_event_ids = pinned_ids;
-
-                None
-            }
             TimelineMessage::ContextMenu(menu) => Some(TimelineAction::ContextMenu(menu)),
             TimelineMessage::HelpHover(help_key) => Some(TimelineAction::HelpHover(help_key)),
-            TimelineMessage::ButtonsHovered { id, hovered } => {
-                if self
-                    .hovered_item
-                    .as_ref()
-                    .is_some_and(|(old_id, _)| old_id != id.as_str())
+            TimelineMessage::ButtonsHovered {
+                item_id: id,
+                hovered,
+            } => {
+                if let Some((old_id, _)) = self.hovered_item
+                    && old_id != id
                 {
+                    self.content.get_mut(&old_id);
                     return None;
                 }
 
@@ -892,36 +748,38 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                 if !hovered {
                     self.hovered_item = None;
-                    if let Some(item) = self.content.get_mut(&id) {
-                        Arc::make_mut(item).set_is_hovered(false);
-                    }
                 }
+                self.content.get_mut(&id);
                 None
             }
             TimelineMessage::Item { id, message } => {
                 let timeline = self.timeline.clone()?;
 
                 let Some(item) = self.content.get_mut(&id) else {
-                    tracing::warn!("No item found for id {}", id);
+                    tracing::warn!("No item found for id {:?}", id);
                     return None;
                 };
 
-                let res = match Arc::make_mut(item).update(message)? {
-                    TimelineItemAction::InputAction(typing) => {
+                match item.update(message)? {
+                    TimelineItemAction::EditAction(action) => {
+                        let ptr = editing_content_ptr(&self.room_id)?;
+                        let content = unsafe { &mut *ptr };
+                        content.perform(action);
+                        let typing = !content.text().trim().is_empty();
                         Some(TimelineAction::InputAction(typing))
                     }
                     TimelineItemAction::JoinCall => Some(TimelineAction::JoinCall),
-                    TimelineItemAction::CopyText(text) => {
-                        Some(TimelineAction::Run(iced::clipboard::write(text).map(|r| {
+                    TimelineItemAction::CopyText(text) => Some(TimelineAction::Run(
+                        iced::clipboard::write((*text).clone()).map(|r| {
                             if let Err(e) = r {
                                 tracing::error!("Failed to write to clipboard: {:?}", e);
                             }
-                        })))
-                    }
+                        }),
+                    )),
                     TimelineItemAction::DownloadFile { source, file_name } => {
                         let state = self.state.clone();
                         Some(TimelineAction::Run(Task::future(async move {
-                            download_file_to_picked(source, file_name, state).await
+                            download_file_to_picked(source, (*file_name).clone(), state).await
                         })))
                     }
                     TimelineItemAction::OpenMediaOverlay(params) => {
@@ -939,27 +797,16 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         tracing::trace!("Mention click: {:?}", mention);
                         None
                     }
-                    TimelineItemAction::OpenDeleteMenu(identifier) => {
-                        item.message_event().map(|event| {
-                            TimelineAction::OpenModifyItem(ModifyItem::delete(
-                                timeline, identifier, event,
-                            ))
-                        })
-                    }
+                    TimelineItemAction::OpenDeleteMenu(message) => Some(
+                        TimelineAction::OpenModifyItem(Modifymessage::delete(timeline, message)),
+                    ),
                     TimelineItemAction::OpenPinMenu {
                         event_id,
+                        message,
                         is_pinned,
-                    } => {
-                        if let Some(identifier) = item.identifier() {
-                            item.message_event().map(|event| {
-                                TimelineAction::OpenModifyItem(ModifyItem::pin(
-                                    timeline, identifier, event_id, event, is_pinned,
-                                ))
-                            })
-                        } else {
-                            None
-                        }
-                    }
+                    } => Some(TimelineAction::OpenModifyItem(Modifymessage::pin(
+                        timeline, event_id, message, is_pinned,
+                    ))),
                     TimelineItemAction::HelpHover(help) => Some(TimelineAction::HelpHover(help)),
                     TimelineItemAction::OpenProfileOverlay { member, bounds } => {
                         Some(TimelineAction::OpenProfileOverlay {
@@ -971,21 +818,13 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         })
                     }
                     TimelineItemAction::HoverEntered(bounds) => {
-                        if let Some((old_id, _)) = &self.hovered_item
-                            && old_id != &id
-                            && let Some(old_item) = self.content.get_mut(old_id)
+                        if let Some((old_id, _)) = self.hovered_item
+                            && old_id != id
                         {
-                            Arc::make_mut(old_item).set_is_hovered(false);
-                        }
-
-                        if self
-                            .hovered_item
-                            .as_ref()
-                            .is_some_and(|(old_id, _)| old_id != &id)
-                        {
+                            self.content.get_mut(&old_id); // mark for rerender
                             self.buttons_hovered = false;
                         }
-                        self.hovered_item = Some((id.clone(), bounds));
+                        self.hovered_item = Some((id, bounds));
                         None
                     }
                     TimelineItemAction::HoverExited => {
@@ -1000,60 +839,51 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         self.messages_version += 1;
                         None
                     }
-                    TimelineItemAction::Update => {
+                    TimelineItemAction::MediaHoverEntered => {
+                        if let Some(old_id) = self.hovered_media_item
+                            && old_id != id
+                        {
+                            self.content.get_mut(&old_id); // mark for rerender
+                        }
+                        self.hovered_media_item = Some(id);
                         self.messages_version += 1;
                         None
                     }
-                    TimelineItemAction::SetIsReplyingTo { message, event_id } => {
-                        if let Some(prev_replying_to_id) = self.replying_to.as_ref()
-                            && let Some(item) = self.content.get_mut(prev_replying_to_id)
+                    TimelineItemAction::MediaHoverExited => {
+                        self.hovered_media_item = None;
+                        self.messages_version += 1;
+                        None
+                    }
+                    TimelineItemAction::ToggleReaction {
+                        reaction,
+                        identifier,
+                    } => Some(TimelineAction::Run(Task::future(async move {
+                        if let Err(e) = timeline
+                            .toggle_reaction(identifier.as_ref(), reaction.as_ref())
+                            .await
                         {
-                            Arc::make_mut(item).remove_replying();
+                            tracing::error!("Failed to toggle reaction: {}", e);
                         }
-                        self.replying_to = Some(id.clone());
-                        Some(TimelineAction::SetIsReplyingTo { message, event_id })
-                    }
-                    TimelineItemAction::ToggleReaction { reaction, event_id } => {
-                        Some(TimelineAction::Run(Task::future(async move {
-                            if let Err(e) = timeline
-                                .toggle_reaction(
-                                    &matrix_sdk_ui::timeline::TimelineEventItemId::EventId(
-                                        event_id,
-                                    ),
-                                    reaction.as_ref(),
-                                )
-                                .await
-                            {
-                                tracing::error!("Failed to toggle reaction: {}", e);
-                            }
-                        })))
-                    }
-                    TimelineItemAction::SubmitEdit { event_id, text } => {
-                        Arc::make_mut(item).remove_editing();
-                        self.editing_row_id = None;
+                    }))),
+                    TimelineItemAction::SubmitEdit => {
+                        let event_id = item.event_id()?;
+                        let event_id = (*event_id).clone();
+                        let text = editing_content_ptr(&self.room_id)
+                            .map(|ptr| unsafe { &*ptr }.text())
+                            .unwrap_or_default();
+
+                        cancel_editing(&self.room_id);
+                        self.editing_item = None;
+
                         Some(TimelineAction::Run(Task::future(async move {
                             if let Err(e) = timeline.edit_message(event_id, text).await {
                                 tracing::warn!("Failed to edit message: {}", e);
                             }
                         })))
                     }
-                    TimelineItemAction::FocusEditBox => {
-                        tracing::trace!("Starting edit");
-                        // `id`'s own row is already poked for free by the `get_mut`
-                        // above, but the *previous* edit box (if any) needs its own
-                        // targeted poke to revert back to plain text, since it isn't
-                        // the target of this message.
-                        if let Some(old_id) = self.editing_row_id.replace(id.clone())
-                            && old_id != id
-                            && let Some(item) = self.content.get_mut(&old_id)
-                        {
-                            Arc::make_mut(item).remove_editing();
-                        }
-                        Some(TimelineAction::Run(operation::focus::<()>(EDIT_INPUT_ID)))
-                    }
                     TimelineItemAction::CancelEdit => {
-                        Arc::make_mut(item).remove_editing();
-                        self.editing_row_id = None;
+                        cancel_editing(&self.room_id);
+                        self.editing_item = None;
                         None
                     }
                     TimelineItemAction::MessageReplyPressed(event_id) => {
@@ -1072,31 +902,49 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         .map(TimelineMessage::ScrollTo);
                         Some(TimelineAction::Perform(task))
                     }
-                };
-
-                if self
-                    .hovered_item
-                    .as_ref()
-                    .is_some_and(|(hover_id, _)| hover_id == &id)
-                    && self.buttons_hovered
-                    && let Some(item) = self.content.get_mut(&id)
-                {
-                    Arc::make_mut(item).set_is_hovered(true);
                 }
+            }
+            TimelineMessage::SetIsEditing { id } => {
+                let item = self.content.get(&id)?;
+                let message = item.as_message()?;
+                let event_id = item.event_id()?;
+                let text = message
+                    .copyable_text()
+                    .map(|t| (*t).clone())
+                    .unwrap_or_default();
 
-                res
+                if let Some(old_id) = self.editing_item.replace(id)
+                    && old_id != id
+                {
+                    self.content.get_mut(&old_id); // back to plain text
+                }
+                self.content.get_mut(&id); // switch to the edit box
+
+                start_editing(self.room_id.clone(), (*event_id).clone(), &text);
+
+                Some(TimelineAction::Run(iced::widget::operation::focus::<()>(
+                    EDIT_INPUT_ID,
+                )))
+            }
+            TimelineMessage::SetIsReplyingTo { id } => {
+                let item = self.content.get(&id)?;
+                let message = item.as_message()?;
+                let event_id = item.event_id()?;
+
+                if let Some(old_id) = self.replying_to.replace(id)
+                    && old_id != id
+                {
+                    self.content.get_mut(&old_id);
+                }
+                self.content.get_mut(&id);
+
+                Some(TimelineAction::SetIsReplyingTo { message, event_id })
             }
             TimelineMessage::Loaded {
                 timeline,
-                initial,
                 power_levels,
             } => {
-                let length = initial.len();
-                tracing::debug!(
-                    "ChatTimeline for room {} loaded with {} initial items",
-                    self.room_id,
-                    length
-                );
+                tracing::debug!("ChatTimeline for room {} loaded", self.room_id,);
                 self.timeline = Some(timeline);
                 self.power_levels = power_levels;
                 self.recalculate_with_power_levels();
@@ -1104,9 +952,6 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 // again even if their bounds match the previous chat's.
                 self.measure_generation = next_measure_generation();
 
-                self.content = list::Content::with_items((*initial).clone());
-                self.refresh_all_previous_linkage();
-                self.refresh_all_datedividers();
                 self.messages_version += 1;
 
                 self.restored_scroll = true;
@@ -1151,98 +996,46 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 for diff in diffs {
                     match diff {
                         VectorDiff::Append { values } => {
-                            for (key, value) in values {
-                                // The diff already hands us the value, so no
-                                // search is needed -- it can only affect a
-                                // `DateDivider` if it's one itself (needing
-                                // its own first scan); it can never reach
-                                // back into an earlier divider's range.
-                                let is_new_divider = value.is_date_divider();
-                                self.content.push(key, value);
-                                // Last item only: appending never has
-                                // anything after it whose `previous` could
-                                // change.
-                                self.refresh_previous_linkage(self.content.len() - 1);
-                                if is_new_divider {
-                                    self.recompute_datedivider(self.content.len() - 1);
-                                }
+                            for value in values {
+                                self.content.push(value.key(), value);
                             }
                         }
                         VectorDiff::Clear => self.content = list::Content::new(),
-                        VectorDiff::Insert {
-                            index,
-                            value: (key, value),
-                        } => {
-                            self.content.insert(index, key, value);
-                            self.refresh_previous_linkage_near(index);
-                            self.refresh_datedivider_near(index);
+                        VectorDiff::Insert { index, value } => {
+                            self.content.insert(index, value.key(), value);
                         }
-                        // Removing from the end can't change any remaining
-                        // item's `previous` neighbor. The diff doesn't carry
-                        // the removed value, though, so unlike `Append` we
-                        // can't shortcut straight to "was it a divider" --
-                        // do the general search instead.
                         VectorDiff::PopBack => {
                             if !self.content.is_empty() {
                                 self.content.remove(self.content.len() - 1);
-                                self.refresh_datedivider_near(self.content.len());
                             }
                         }
                         VectorDiff::PopFront => {
                             if !self.content.is_empty() {
                                 self.content.remove(0);
-                                self.refresh_previous_linkage(0);
-                                self.refresh_datedivider_near(0);
                             }
                         }
-                        VectorDiff::PushBack {
-                            value: (key, value),
-                        } => {
-                            let is_new_divider = value.is_date_divider();
-                            self.content.push(key, value);
-                            self.refresh_previous_linkage(self.content.len() - 1);
-                            if is_new_divider {
-                                self.recompute_datedivider(self.content.len() - 1);
-                            }
+                        VectorDiff::PushBack { value } => {
+                            self.content.push(value.key(), value);
                         }
-                        VectorDiff::PushFront {
-                            value: (key, value),
-                        } => {
-                            self.content.insert(0, key, value);
-                            self.refresh_previous_linkage_near(0);
-                            self.refresh_datedivider_near(0);
+                        VectorDiff::PushFront { value } => {
+                            self.content.insert(0, value.key(), value);
                         }
                         VectorDiff::Remove { index } => {
                             self.content.remove(index);
-                            self.refresh_previous_linkage(index);
-                            self.refresh_datedivider_near(index);
                         }
                         VectorDiff::Reset { values } => {
-                            self.content = list::Content::with_items(values.into_iter().collect());
-                            self.refresh_all_previous_linkage();
-                            self.refresh_all_datedividers();
+                            self.content = list::Content::with_items(
+                                values
+                                    .into_iter()
+                                    .map(|event| (event.key(), event))
+                                    .collect(),
+                            );
                         }
-                        // Matrix timeline updates (edits, reactions,
-                        // redactions-in-place) never change an item's
-                        // sender, timestamp, or whether it's a message at
-                        // all -- the only things the linkage depends on --
-                        // and don't shift any other item's position either.
-                        // But the replacement `value` is freshly converted
-                        // and always carries `connects_previous`/
-                        // `previous_is_event: false`, so the linkage still
-                        // needs recomputing against the unchanged neighbor.
-                        VectorDiff::Set {
-                            index,
-                            value: (_, value),
-                        } => {
+                        VectorDiff::Set { index, value } => {
                             if let Some(slot) = self.content.get_index_mut(index) {
                                 *slot = value;
                             }
-                            self.refresh_previous_linkage(index);
                         }
-                        // Truncating only removes from the end, which can't
-                        // change any remaining item's `previous` neighbor or
-                        // any `DateDivider`'s dependencies.
                         VectorDiff::Truncate { length } => {
                             while self.content.len() > length {
                                 self.content.remove(self.content.len() - 1);
@@ -1338,28 +1131,20 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     }
 
                     if key == Character("r".into()) {
-                        let timeline_item = self.content.get(self.focused_message_id.as_ref()?)?;
-                        let event = timeline_item.message_event()?;
-                        let event_id = timeline_item.event_id()?;
-
-                        return Some(TimelineAction::SetIsReplyingTo {
-                            message: event,
-                            event_id,
-                        });
+                        let id = self.focused_message_id?;
+                        return self.update(TimelineMessage::SetIsReplyingTo { id });
                     }
 
                     if key == Character("t".into()) {
                         let timeline_item = self.content.get(self.focused_message_id.as_ref()?)?;
 
-                        if let Some(identifier) = timeline_item.identifier() {
-                            let event = timeline_item.message_event()?;
+                        if let Some(message) = timeline_item.as_message() {
                             let event_id = timeline_item.event_id()?;
                             let is_pinned = timeline_item.is_pinned();
-                            return Some(TimelineAction::OpenModifyItem(ModifyItem::pin(
+                            return Some(TimelineAction::OpenModifyItem(Modifymessage::pin(
                                 self.timeline.clone()?,
-                                identifier,
                                 event_id,
-                                event,
+                                message,
                                 is_pinned,
                             )));
                         }
@@ -1367,25 +1152,20 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                     if key == Character("d".into()) {
                         let timeline_item = self.content.get(self.focused_message_id.as_ref()?)?;
-                        let event = timeline_item.message_event()?;
-                        let event_id = timeline_item.event_id()?;
-                        return Some(TimelineAction::OpenModifyItem(ModifyItem::delete(
+                        let message = timeline_item.as_message()?;
+                        return Some(TimelineAction::OpenModifyItem(Modifymessage::delete(
                             self.timeline.clone()?,
-                            TimelineEventItemId::EventId(event_id),
-                            event,
+                            message,
                         )));
                     }
 
                     if key == Character("e".into()) {
-                        let id = self.focused_message_id.clone()?;
+                        let id = self.focused_message_id?;
                         let can_edit = self.user_can_send
                             && self.content.get(&id).is_some_and(|item| item.booleans().1);
 
                         if can_edit {
-                            return self.update(TimelineMessage::Item {
-                                id,
-                                message: TimelineItemMessage::SetIsEditing(true),
-                            });
+                            return self.update(TimelineMessage::SetIsEditing { id });
                         }
 
                         return None;
@@ -1414,7 +1194,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         while let Some((id, item)) =
                             self.content.index_map().get_index(new_focus_index)
                         {
-                            if item.message_event().is_some() {
+                            if item.is_message() {
                                 tracing::debug!("Focusing message on index {new_focus_index}");
 
                                 // Mark the previously and newly focused message to be updated
@@ -1425,7 +1205,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                                 }
                                 self.content.get_mut(id);
 
-                                self.focused_message_id = Some(id.clone());
+                                self.focused_message_id = Some(*id);
 
                                 // A focused last message means the viewport
                                 // is on the room's end: nothing left to load
@@ -1473,7 +1253,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         while let Some((id, item)) =
                             self.content.index_map().get_index(new_focus_index)
                         {
-                            if item.message_event().is_some() {
+                            if item.is_message() {
                                 tracing::debug!("Focusing message on index {new_focus_index}");
 
                                 // Mark the previously and newly focused message to be updated
@@ -1484,7 +1264,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                                 }
                                 self.content.get_mut(id);
 
-                                self.focused_message_id = Some(id.clone());
+                                self.focused_message_id = Some(*id);
 
                                 // A focused last message means the viewport
                                 // is on the room's end: nothing left to load
@@ -1550,14 +1330,25 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
         let reached_top = self.reached_top;
         let reached_bottom = self.reached_bottom;
 
-        let focused_id = Rc::new(self.focused_message_id.clone());
+        let focused_id = self.focused_message_id;
 
         // Only the newest message from someone else carries the read
         // indication, so mark its row so it reports being rendered.
-        let last_remote_id = Rc::new(self.last_remote_message().map(|(id, _)| id));
+        let last_remote_id = self.last_remote_message().map(|(id, _)| id);
 
         let help_state = help_state();
+
+        let timezone = *self.timezone.borrow();
+        let hour_format = *self.hour_format.borrow();
+        let date_format = *self.date_format.borrow();
+        let data_size_unit = *self.data_size_unit.borrow();
+
         let room = self.room.clone();
+
+        let hovered_item = self.hovered_item;
+        let hovered_media_item = self.hovered_media_item;
+        let editing_item = self.editing_item;
+        let replying_to = self.replying_to;
 
         let length = self.content.len();
 
@@ -1576,18 +1367,67 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
         column = column.push_element(fills_parent(
             list(self.content.clone(), move |index, id, item| {
-                let is_focused = focused_id.as_ref().as_ref().is_some_and(|i| *i == id);
+                let is_focused = focused_id.as_ref().is_some_and(|i| *i == id);
+                let is_hovered = hovered_item.as_ref().is_some_and(|(i, _)| *i == id);
+                let media_hovered = hovered_media_item.as_ref().is_some_and(|i| *i == id);
+                let is_editing = editing_item.as_ref().is_some_and(|i| *i == id);
+                let is_being_replied_to = replying_to.as_ref().is_some_and(|i| *i == id);
                 let room = room.clone();
-                let row_id = id.clone();
-                let content =
-                    lazy_editing((item.clone(), is_focused), move |(item, is_focused)| {
-                        let id = id.clone();
-                        item.view(theme, structure, *is_focused, help_state, index, &room)
-                            .map_el(move |msg| TimelineMessage::Item {
-                                id: id.clone(),
-                                message: msg,
-                            })
-                    });
+                let content = lazy_editing(
+                    (
+                        item.clone(),
+                        is_focused,
+                        is_hovered,
+                        media_hovered,
+                        timezone,
+                        hour_format,
+                        date_format,
+                        data_size_unit,
+                    ),
+                    move |(
+                        item,
+                        is_focused,
+                        is_hovered,
+                        media_hovered,
+                        timezone,
+                        hour_format,
+                        date_format,
+                        data_size_unit,
+                    )| {
+                        // Safe the same way `ChatInput`'s own content pointer is: the only other place this
+                        // gets dereferenced mutably is `TimelineItem::update`, which never runs concurrently
+                        // with this view construction.
+                        let editing_content = if is_editing {
+                            unsafe { editing_content_ptr(&room.room_id()).map(|ptr| &*ptr) }
+                        } else {
+                            None
+                        };
+
+                        render_event(
+                            item,
+                            theme,
+                            structure,
+                            *is_focused,
+                            *is_hovered,
+                            *media_hovered,
+                            help_state,
+                            index,
+                            &room,
+                            editing_content,
+                            is_being_replied_to,
+                            *timezone,
+                            *hour_format,
+                            *date_format,
+                            *data_size_unit,
+                        )
+                        .map_el(move |message| TimelineMessage::Item { id, message })
+                        // item.view(theme, structure, *is_focused, help_state, index, &room)
+                        //     .map_el(move |msg| TimelineMessage::Item {
+                        //         id: id.clone(),
+                        //         message: msg,
+                        //     })
+                    },
+                );
                 // Bottom padding on the last row, so the newest
                 // message isn't flush against the input box. The
                 // wrapper must keep the same widget type whether
@@ -1604,8 +1444,8 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                 // Only the newest message from someone else reports
                 // being rendered; the others report a harmless no-op.
-                let message = if last_remote_id.as_ref().as_deref() == Some(row_id.as_str()) {
-                    TimelineMessage::LastMessageRendered { id: row_id }
+                let message = if last_remote_id == Some(id) {
+                    TimelineMessage::LastMessageRendered { id }
                 } else {
                     TimelineMessage::None
                 };
@@ -1657,153 +1497,124 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
         ]
         .height(Fill);
 
-        if let Some(timeline) = self.timeline.clone()
-            && let Some((hovered_item_id, bounds)) = self.hovered_item.clone()
-            && let Some((
-                Some(identifier),
-                event_id,
-                (is_own, is_editable, can_be_replied_to),
-                is_pinned,
-                Some(message),
-                copyable_text,
-                source,
-            )) = self.content.get(&hovered_item_id).map(|item| {
-                (
-                    item.identifier(),
-                    item.event_id(),
-                    item.booleans(),
-                    item.is_pinned(),
-                    item.message_event(),
-                    item.copyable_text(),
-                    item.source(),
-                )
-            })
+        let Some(timeline) = self.timeline.clone() else {
+            return track_bounds(stack, TimelineMessage::ChatAreaBounds).boxed();
+        };
+        let Some((hovered_item_id, bounds)) = self.hovered_item else {
+            return track_bounds(stack, TimelineMessage::ChatAreaBounds).boxed();
+        };
+        let Some(item) = self.content.get(&hovered_item_id) else {
+            return track_bounds(stack, TimelineMessage::ChatAreaBounds).boxed();
+        };
+        let event_id = item.event_id();
+        let (is_own, is_editable, can_be_replied_to) = item.booleans();
+        let is_pinned = item.is_pinned();
+        let message = item.as_message();
+        let copyable_text = item.copyable_text();
+        let source = item.source();
+
+        let can_edit = is_editable && self.user_can_send;
+        let can_reply = can_be_replied_to && self.user_can_send;
+        let can_pin = if self.user_can_pin
+            && let Some(event_id) = event_id.clone()
         {
-            let can_edit = if is_editable
-                && self.user_can_send
-                && let Some(event_id) = event_id.clone()
-            {
-                Some(event_id)
-            } else {
-                None
-            };
-            let can_reply = if can_be_replied_to
-                && self.user_can_send
-                && let Some(event_id) = event_id.clone()
-            {
-                Some(event_id)
-            } else {
-                None
-            };
-            let can_pin = if self.user_can_pin
-                && let Some(event_id) = event_id.clone()
-            {
-                Some(event_id)
-            } else {
-                None
-            };
-            let can_redact = if is_own {
-                self.user_can_redact_own
-            } else {
-                self.user_can_redact_other
-            };
+            Some(event_id)
+        } else {
+            None
+        };
+        let can_redact = if is_own {
+            self.user_can_redact_own
+        } else {
+            self.user_can_redact_other
+        };
 
-            let scrolled_from_top = self.scrolled_from_top;
-            let tile_bounds = self.tile_bounds;
+        let scrolled_from_top = self.scrolled_from_top;
+        let tile_bounds = self.tile_bounds;
 
-            let menu_timeline = timeline.clone();
-            let menu_room_id = self.room_id.clone();
-            let menu_identifier = identifier.clone();
-            let menu_item_id = hovered_item_id.clone();
-            let menu_event = message.clone();
+        let menu_timeline = timeline.clone();
+        let menu_room_id = self.room_id.clone();
+        let menu_message = message.clone();
 
-            let menu_can_edit = can_edit.clone();
-            let menu_can_reply = can_reply.clone();
-            let menu_can_pin = can_pin.clone();
+        let menu_can_pin = can_pin.clone();
 
-            let menu_copyable_text = copyable_text.clone();
-            let menu_source = source.clone();
+        let menu_copyable_text = copyable_text.clone();
+        let menu_source = source.clone();
 
-            let context_menu_catcher: Element<'static, ContextMenu> = w::float(
-                sweeten::widget::mouse_area(
-                    Space::new()
-                        .width(bounds.width)
-                        .height(bounds.height)
-                        .boxed(),
-                )
-                .on_right_press(move |position, _| ContextMenu {
-                    // `position` is local to this catcher's own bounds (per
-                    // sweeten's `position_in`), so shift it by the row's
-                    // absolute position to land in the same window-space
-                    // coordinates as `bounds`.
-                    position: Point::new(
-                        bounds.x + position.x,
-                        bounds.y - scrolled_from_top + position.y,
-                    ),
-                    kind: ContextMenuKind::message(
-                        menu_timeline.clone(),
-                        menu_event.clone(),
-                        menu_room_id.clone(),
-                        menu_identifier.clone(),
-                        menu_item_id.clone(),
-                        is_pinned,
-                        menu_can_edit.clone(),
-                        menu_can_reply.clone(),
-                        menu_can_pin.clone(),
-                        can_redact,
-                        menu_copyable_text.clone(),
-                        menu_source.clone(),
-                    ),
-                }),
+        let context_menu_catcher: Element<'static, ContextMenu> = w::float(
+            sweeten::widget::mouse_area(
+                Space::new()
+                    .width(bounds.width)
+                    .height(bounds.height)
+                    .boxed(),
             )
-            .translate(move |own_bounds, _| {
-                let target_x = bounds.x;
-                let target_y = bounds.y - scrolled_from_top;
+            .on_right_press(move |position, _| ContextMenu {
+                // `position` is local to this catcher's own bounds (per
+                // sweeten's `position_in`), so shift it by the row's
+                // absolute position to land in the same window-space
+                // coordinates as `bounds`.
+                position: Point::new(
+                    bounds.x + position.x,
+                    bounds.y - scrolled_from_top + position.y,
+                ),
+                kind: ContextMenuKind::message(
+                    menu_timeline.clone(),
+                    menu_message.clone(),
+                    menu_source.clone(),
+                    menu_copyable_text.clone(),
+                    hovered_item_id,
+                    menu_room_id.clone(),
+                    is_pinned,
+                    can_edit,
+                    can_reply,
+                    menu_can_pin.clone(),
+                    can_redact,
+                ),
+            }),
+        )
+        .translate(move |own_bounds, _| {
+            let target_x = bounds.x;
+            let target_y = bounds.y - scrolled_from_top;
 
-                Vector::new(target_x - own_bounds.x, target_y - own_bounds.y)
-            })
-            .boxed();
+            Vector::new(target_x - own_bounds.x, target_y - own_bounds.y)
+        })
+        .boxed();
 
-            stack = stack
-                .push_element(
-                    context_menu_catcher
-                        .map_el(|menu| TimelineMessage::ContextMenu(Box::new(menu))),
-                )
-                .push_element(
-                    w::float(render_timeline_item_buttons(
-                        structure,
-                        theme,
-                        identifier.clone(),
-                        hovered_item_id.clone(),
-                        is_pinned,
-                        can_edit,
-                        can_reply,
-                        can_pin,
-                        can_redact,
-                        copyable_text.clone(),
-                        source.clone(),
-                    ))
-                    .translate(move |own_bounds, _| {
-                        let target_x = bounds.x + bounds.width - own_bounds.width;
-                        let target_y = bounds.y - scrolled_from_top - own_bounds.height * 0.75;
+        stack = stack
+            .push_element(
+                context_menu_catcher.map_el(|menu| TimelineMessage::ContextMenu(Box::new(menu))),
+            )
+            .push_element(
+                w::float(render_timeline_item_buttons(
+                    structure,
+                    theme,
+                    message.clone(),
+                    hovered_item_id,
+                    is_pinned,
+                    can_edit,
+                    can_reply,
+                    can_pin,
+                    can_redact,
+                    copyable_text.clone(),
+                    source.clone(),
+                ))
+                .translate(move |own_bounds, _| {
+                    let target_x = bounds.x + bounds.width - own_bounds.width;
+                    let target_y = bounds.y - scrolled_from_top - own_bounds.height * 0.75;
 
-                        // Never let the buttons render outside the chat tile --
-                        // clamp the target into `tile_bounds` before converting
-                        // it into an offset from the float's own position.
-                        let min_x = tile_bounds.x;
-                        let max_x =
-                            (tile_bounds.x + tile_bounds.width - own_bounds.width).max(min_x);
-                        let min_y = tile_bounds.y;
-                        let max_y =
-                            (tile_bounds.y + tile_bounds.height - own_bounds.height).max(min_y);
+                    // Never let the buttons render outside the chat tile --
+                    // clamp the target into `tile_bounds` before converting
+                    // it into an offset from the float's own position.
+                    let min_x = tile_bounds.x;
+                    let max_x = (tile_bounds.x + tile_bounds.width - own_bounds.width).max(min_x);
+                    let min_y = tile_bounds.y;
+                    let max_y = (tile_bounds.y + tile_bounds.height - own_bounds.height).max(min_y);
 
-                        let clamped_x = target_x.clamp(min_x, max_x);
-                        let clamped_y = target_y.clamp(min_y, max_y);
+                    let clamped_x = target_x.clamp(min_x, max_x);
+                    let clamped_y = target_y.clamp(min_y, max_y);
 
-                        Vector::new(clamped_x - own_bounds.x, clamped_y - own_bounds.y)
-                    }),
-                );
-        }
+                    Vector::new(clamped_x - own_bounds.x, clamped_y - own_bounds.y)
+                }),
+            );
 
         track_bounds(stack, TimelineMessage::ChatAreaBounds).boxed()
     }
@@ -1813,12 +1624,12 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 fn render_timeline_item_buttons(
     structure: Structure,
     theme: Theme,
-    identifier: TimelineEventItemId,
-    item_id: String,
+    message: Option<Arc<Message>>,
+    item_id: TimelineEventId,
     is_pinned: bool,
-    can_edit: Option<OwnedEventId>,
-    can_reply: Option<OwnedEventId>,
-    can_pin: Option<OwnedEventId>,
+    can_edit: bool,
+    can_reply: bool,
+    can_pin: Option<Arc<OwnedEventId>>,
     can_redact: bool,
     copyable_text: Option<Arc<String>>,
     source: Option<Arc<String>>,
@@ -1827,7 +1638,7 @@ fn render_timeline_item_buttons(
 
     let button_size = structure.chat.small_icon_size;
     let convert_message = |message| TimelineMessage::Item {
-        id: item_id.clone(),
+        id: item_id,
         message,
     };
 
@@ -1847,20 +1658,36 @@ fn render_timeline_item_buttons(
             )
     };
 
-    if can_edit.is_some() {
-        buttons.push(button(
+    let button_direct = move |icon: &'static str,
+                              message: TimelineMessage,
+                              hover_bg: DePlaceColor,
+                              color: DePlaceColor,
+                              hover_color: DePlaceColor| {
+        animated_button(phosphor_icon(icon).size(button_size))
+            .padding(structure.small_gap / 2.0)
+            .on_press(message)
+            .style(
+                ButtonStyle::default()
+                    .with_hovered_background(hover_bg)
+                    .text_colors(color, hover_color)
+                    .both_borders(border::rounded(structure.semi_small_border_radius())),
+            )
+    };
+
+    if can_edit {
+        buttons.push(button_direct(
             EDIT_ICON,
-            TimelineItemMessage::SetIsEditing(true),
+            TimelineMessage::SetIsEditing { id: item_id },
             theme.solid_hover_bg,
             theme.text.dim,
             theme.text.normal,
         ));
     }
 
-    if let Some(event_id) = can_reply {
-        buttons.push(button(
+    if can_reply {
+        buttons.push(button_direct(
             REPLY_ICON,
-            TimelineItemMessage::SetIsReplyingTo(event_id),
+            TimelineMessage::SetIsReplyingTo { id: item_id },
             theme.solid_hover_bg,
             theme.text.dim,
             theme.text.normal,
@@ -1870,7 +1697,7 @@ fn render_timeline_item_buttons(
     if let Some(copyable_text) = copyable_text {
         buttons.push(button(
             COPY_ICON,
-            TimelineItemMessage::CopyText((*copyable_text).clone()),
+            TimelineItemMessage::CopyText(copyable_text.clone()),
             theme.solid_hover_bg,
             theme.text.dim,
             theme.text.normal,
@@ -1880,18 +1707,21 @@ fn render_timeline_item_buttons(
     if let Some(source) = source {
         buttons.push(button(
             SOURCE_ICON,
-            TimelineItemMessage::CopyText((*source).clone()),
+            TimelineItemMessage::CopyText(source.clone()),
             theme.solid_hover_bg,
             theme.text.dim,
             theme.text.normal,
         ));
     }
 
-    if let Some(event_id) = can_pin {
+    if let Some(event_id) = can_pin
+        && let Some(message) = message.clone()
+    {
         buttons.push(button(
             if is_pinned { UNPIN_ICON } else { PIN_ICON },
             TimelineItemMessage::OpenPinMenu {
                 event_id,
+                message,
                 is_pinned,
             },
             theme.colors.pins,
@@ -1900,10 +1730,10 @@ fn render_timeline_item_buttons(
         ));
     }
 
-    if can_redact {
+    if can_redact && let Some(message) = message {
         buttons.push(button(
             REDACT_ICON,
-            TimelineItemMessage::OpenDeleteMenu(identifier),
+            TimelineItemMessage::OpenDeleteMenu(message),
             theme.colors.error,
             theme.colors.error,
             theme.solid_bg,
@@ -1926,11 +1756,11 @@ fn render_timeline_item_buttons(
         )
         .interaction(mouse::Interaction::Idle)
         .on_enter(TimelineMessage::ButtonsHovered {
-            id: item_id.clone(),
+            item_id,
             hovered: true,
         })
         .on_exit(TimelineMessage::ButtonsHovered {
-            id: item_id,
+            item_id,
             hovered: false,
         })
         .boxed()

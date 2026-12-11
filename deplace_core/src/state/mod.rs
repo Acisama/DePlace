@@ -129,7 +129,7 @@ impl ActiveServer {
     pub fn id(&self) -> ActiveServerId {
         match self {
             ActiveServer::Home => ActiveServerId::Dms,
-            ActiveServer::Server(room) => ActiveServerId::Server(room.room_id().to_owned()),
+            ActiveServer::Server(room) => ActiveServerId::Server(room.room_id()),
         }
     }
 
@@ -138,7 +138,7 @@ impl ActiveServer {
     }
 
     pub fn is_server(&self, server_id: &RoomId) -> bool {
-        matches!(self, ActiveServer::Server(room) if room.room_id() == server_id)
+        matches!(self, ActiveServer::Server(room) if room.room_id_ref() == server_id)
     }
 
     pub fn as_server(&self) -> Option<&DePlaceRoom> {
@@ -176,18 +176,18 @@ impl ActiveServerId {
     }
 
     pub fn is_server(&self, server_id: &RoomId) -> bool {
-        matches!(self, ActiveServerId::Server(id) if id == server_id)
+        matches!(self, ActiveServerId::Server(id) if id.as_ref() == server_id)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum ActiveServerId {
     Dms,
-    Server(OwnedRoomId),
+    Server(Arc<OwnedRoomId>),
 }
 
-impl From<Option<OwnedRoomId>> for ActiveServerId {
-    fn from(room_id: Option<OwnedRoomId>) -> Self {
+impl From<Option<Arc<OwnedRoomId>>> for ActiveServerId {
+    fn from(room_id: Option<Arc<OwnedRoomId>>) -> Self {
         match room_id {
             Some(id) => ActiveServerId::Server(id),
             None => ActiveServerId::Dms,
@@ -228,7 +228,7 @@ pub(crate) struct AppStateInner {
     window_focused: Mutex<bool>,
     /// Newest event we know we have seen per room, so unread counts the server
     /// still reports for it can be recognised as stale and kept off screen.
-    seen_markers: Mutex<HashMap<OwnedRoomId, OwnedEventId>>,
+    seen_markers: Mutex<HashMap<Arc<OwnedRoomId>, Arc<OwnedEventId>>>,
     important_paths: ImportantPaths,
 
     notification_manager: NotificationManager,
@@ -539,7 +539,7 @@ impl AppState {
     /// Sync keeps reporting counts for it until the server has caught up with
     /// our read receipt, so this marker is what tells those counts apart from
     /// ones that actually need a badge.
-    pub fn mark_room_seen(&self, room_id: OwnedRoomId, event_id: OwnedEventId) {
+    pub fn mark_room_seen(&self, room_id: Arc<OwnedRoomId>, event_id: Arc<OwnedEventId>) {
         self.inner
             .seen_markers
             .lock()
@@ -548,7 +548,7 @@ impl AppState {
     }
 
     /// The newest event of `room_id` the frontend has seen, if any.
-    pub fn room_seen_marker(&self, room_id: &RoomId) -> Option<OwnedEventId> {
+    pub fn room_seen_marker(&self, room_id: &OwnedRoomId) -> Option<Arc<OwnedEventId>> {
         self.inner
             .seen_markers
             .lock()
@@ -563,7 +563,7 @@ impl AppState {
             .active_room
             .borrow()
             .as_ref()
-            .is_some_and(|room| room.room_id() == room_id)
+            .is_some_and(|room| room.room_id_ref() == room_id)
     }
 
     /// Subscribes to a tick that fires on every processed sync response,
@@ -657,7 +657,7 @@ impl AppState {
             "Setting active server: {:?}",
             server
                 .as_server()
-                .map(|r| r.room_id().as_str())
+                .map(|r| r.room_id_ref().as_str())
                 .unwrap_or("Dms")
         );
         let mut server_changed = false;
@@ -682,7 +682,7 @@ impl AppState {
             let new_room = match server_id {
                 ActiveServerId::Server(id) => breadcrumbs
                     .last_space_ids
-                    .get(&id)
+                    .get(id.as_ref())
                     .cloned()
                     .and_then(|id| self.inner.room_store.get_room_by_id(&id))
                     .or_else(|| self.inner.room_store.get_first_child_of(&id)),
@@ -723,14 +723,14 @@ impl AppState {
         if let Some(room) = room
             && room_changed
         {
-            let room_id = room.room_id().to_owned();
+            let room_id = room.room_id();
 
             room.update_live_if_modified(|live| {
                 live.notification_counts = NotificationCounts::default();
             });
 
             if let Some(event_id) = room.room.latest_event().event_id() {
-                self.mark_room_seen(room_id.clone(), event_id.clone());
+                self.mark_room_seen(room_id.clone(), Arc::new(event_id.clone()));
 
                 let sdk_room = room.room.clone();
                 tokio::spawn(async move {
@@ -751,21 +751,21 @@ impl AppState {
 
             self.update_breadcrumbs(|breadcrumbs| {
                 // Remove duplicates
-                breadcrumbs.recent_rooms.retain(|id| id != &room_id);
+                breadcrumbs.recent_rooms.retain(|id| id != room_id.as_ref());
                 // Insert visited room at top
-                breadcrumbs.recent_rooms.insert(0, room_id.clone());
+                breadcrumbs.recent_rooms.insert(0, (*room_id).clone());
                 // Truncate to 25
                 breadcrumbs.recent_rooms.truncate(25);
 
                 match active_server {
                     ActiveServer::Home => {
-                        breadcrumbs.last_dm_id = Some(room_id);
+                        breadcrumbs.last_dm_id = Some((*room_id).clone());
                         breadcrumbs.dms_last = true;
                     }
                     ActiveServer::Server(room) => {
                         breadcrumbs
                             .last_space_ids
-                            .insert(room.room_id().to_owned(), room_id);
+                            .insert(room.room_id_ref().to_owned(), (*room_id).clone());
                         breadcrumbs.dms_last = false;
                     }
                 }

@@ -1,6 +1,10 @@
+use deplace_core::timeline::{
+    Timeline,
+    event::{TimelineEvent, TimelineEventId},
+};
 use enumset::{EnumSet, EnumSetType};
 use macros::iced_cache;
-use matrix_sdk_ui::{Timeline, eyeball_im::VectorDiff};
+use matrix_sdk_ui::eyeball_im::VectorDiff;
 use member_list::{MemberList, MemberListAction, MemberListMessage};
 use profilecard::{ProfileCard, ProfileCardAction, ProfileCardMessage};
 use sweeten::widget::list;
@@ -8,8 +12,6 @@ use sweeten::widget::list;
 use crate::{
     common::*, components::help_mode::ChatSidebarHelpKey, modules::home::overlay::OverlayMediaType,
 };
-
-use super::timeline::messages::TimelineItem;
 
 mod member_list;
 mod profilecard;
@@ -27,7 +29,7 @@ pub enum SidebarState {
 #[derive(Debug, Clone)]
 pub enum SidebarMessage {
     DmProfileCard(ProfileCardMessage),
-    PinnedDiffs(Vec<VectorDiff<(String, Arc<TimelineItem>)>>),
+    PinnedDiffs(Vec<VectorDiff<Arc<TimelineEvent>>>),
     MemberList(MemberListMessage),
     HelpHover(Option<HelpKey>),
 }
@@ -51,8 +53,8 @@ pub struct Sidebar {
 
     room: DePlaceRoom,
 
-    pinned_timeline: Option<Arc<Timeline>>,
-    content: list::Content<String, Arc<TimelineItem>>,
+    pinned_timeline: Option<Timeline>,
+    content: list::Content<TimelineEventId, Arc<TimelineEvent>>,
     #[hash]
     pinned_messages_version: u64,
 }
@@ -164,13 +166,8 @@ impl Sidebar {
         .find(|&state| self.visual_state.contains(state));
     }
 
-    pub fn load_timeline(
-        &mut self,
-        pinned_timeline: Arc<Timeline>,
-        pinned_initial: Arc<IndexMap<String, Arc<TimelineItem>>>,
-    ) {
+    pub fn load_timeline(&mut self, pinned_timeline: Timeline) {
         self.pinned_timeline = Some(pinned_timeline);
-        self.content = list::Content::with_items((*pinned_initial).clone());
     }
 }
 
@@ -208,16 +205,13 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 for diff in diffs {
                     match diff {
                         VectorDiff::Append { values } => {
-                            for (key, value) in values {
-                                self.content.push(key, value);
+                            for value in values {
+                                self.content.push(value.key(), value);
                             }
                         }
                         VectorDiff::Clear => self.content = list::Content::new(),
-                        VectorDiff::Insert {
-                            index,
-                            value: (key, value),
-                        } => {
-                            self.content.insert(index, key, value);
+                        VectorDiff::Insert { index, value } => {
+                            self.content.insert(index, value.key(), value);
                         }
                         VectorDiff::PopBack => {
                             if !self.content.is_empty() {
@@ -229,26 +223,24 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                                 self.content.remove(0);
                             }
                         }
-                        VectorDiff::PushBack {
-                            value: (key, value),
-                        } => {
-                            self.content.push(key, value);
+                        VectorDiff::PushBack { value } => {
+                            self.content.push(value.key(), value);
                         }
-                        VectorDiff::PushFront {
-                            value: (key, value),
-                        } => {
-                            self.content.insert(0, key, value);
+                        VectorDiff::PushFront { value } => {
+                            self.content.insert(0, value.key(), value);
                         }
                         VectorDiff::Remove { index } => {
                             self.content.remove(index);
                         }
                         VectorDiff::Reset { values } => {
-                            self.content = list::Content::with_items(values.into_iter().collect());
+                            self.content = list::Content::with_items(
+                                values
+                                    .into_iter()
+                                    .map(|event| (event.key(), event))
+                                    .collect(),
+                            );
                         }
-                        VectorDiff::Set {
-                            index,
-                            value: (_, value),
-                        } => {
+                        VectorDiff::Set { index, value } => {
                             if let Some(slot) = self.content.get_index_mut(index) {
                                 *slot = value;
                             }

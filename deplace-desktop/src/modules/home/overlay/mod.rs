@@ -1,5 +1,5 @@
 use context_menu::{ContextMenuAction, ContextMenuMessage};
-use deplace_core::state::AppState;
+use deplace_core::{state::AppState, timeline::event::TimelineEventId};
 use iced::{
     Length::Fill,
     Task,
@@ -27,7 +27,7 @@ mod settings;
 
 pub use context_menu::{ContextMenu, ContextMenuKind};
 pub use media::OverlayMediaType;
-pub use modify_item::ModifyItem;
+pub use modify_item::Modifymessage;
 
 #[iced_cache(Clone)]
 pub struct Overlay {
@@ -71,7 +71,7 @@ enum OverlayState {
     Settings,
     Profile,
     ContextMenu(ContextMenu),
-    ModifyItem(ModifyItem),
+    ModifyItem(Modifymessage),
     Media(MediaOverlay),
 }
 
@@ -173,7 +173,7 @@ impl Overlay {
         self.overlay_state = Some(OverlayState::ContextMenu(menu));
     }
 
-    pub fn open_modify_item(&mut self, modify: ModifyItem) {
+    pub fn open_modify_item(&mut self, modify: Modifymessage) {
         self.overlay_state = Some(OverlayState::ModifyItem(modify));
     }
 
@@ -188,13 +188,12 @@ pub enum OverlayAction {
     Perform(Task<OverlayMessage>),
     ChangeRoom(Option<DePlaceRoom>),
     SetIsReplyingTo {
-        item_id: String,
-        room_id: OwnedRoomId,
-        event_id: OwnedEventId,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
     },
     SetIsEditing {
-        item_id: String,
-        room_id: OwnedRoomId,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
     },
     HelpHover(Option<HelpKey>),
     /// A video media overlay just closed, so the window should drop out of
@@ -361,17 +360,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
             OverlayMessage::ContextMenu(message) => {
                 if let Some(OverlayState::ContextMenu(menu)) = &mut self.overlay_state {
                     match menu.update(message)? {
-                        ContextMenuAction::SetReplyingTo {
-                            item_id,
-                            room_id,
-                            event_id,
-                        } => {
+                        ContextMenuAction::SetReplyingTo { item_id, room_id } => {
                             self.overlay_state = None;
-                            Some(OverlayAction::SetIsReplyingTo {
-                                item_id,
-                                room_id,
-                                event_id,
-                            })
+                            Some(OverlayAction::SetIsReplyingTo { item_id, room_id })
                         }
                         ContextMenuAction::OpenModifyItem(modify) => {
                             self.overlay_state = Some(OverlayState::ModifyItem(modify));

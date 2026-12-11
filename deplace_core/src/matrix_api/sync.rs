@@ -553,7 +553,7 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
             let already_seen = room.latest_event().event_id().is_some_and(|newest| {
                 state
                     .room_seen_marker(&room_id)
-                    .is_some_and(|seen| seen == newest)
+                    .is_some_and(|seen| seen.as_ref() == &newest)
             });
 
             let notifications = if watching || already_seen {

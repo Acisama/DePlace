@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::advanced::Renderer as _;
@@ -24,7 +25,7 @@ thread_local! {
     // read receipt moving from one message's row to another's) -- it only
     // matches by tree position -- so a freshly mounted instance consults this
     // instead to find out where to animate in from.
-    static LAST_SEEN: RefCell<HashMap<String, Rectangle>> = RefCell::new(HashMap::new());
+    static LAST_SEEN: RefCell<HashMap<Arc<String>, Rectangle>> = RefCell::new(HashMap::new());
 }
 
 /// Wraps `content` under a stable `id`. Whenever a fresh instance of this
@@ -34,7 +35,7 @@ thread_local! {
 /// moves between entirely different rows as what it represents changes.
 pub struct MovingPosition<Message, Content: DePlaceWidget<Message>> {
     content: Content,
-    id: String,
+    id: Arc<String>,
     duration: Duration,
     animation_scale: f32,
     _marker: std::marker::PhantomData<Message>,
@@ -42,11 +43,11 @@ pub struct MovingPosition<Message, Content: DePlaceWidget<Message>> {
 
 pub fn moving_position<Message, Content: DePlaceWidget<Message>>(
     content: Content,
-    id: impl Into<String>,
+    id: Arc<String>,
 ) -> MovingPosition<Message, Content> {
     MovingPosition {
         content,
-        id: id.into(),
+        id,
         duration: DEFAULT_DURATION,
         animation_scale: default_animation_scale(),
         _marker: std::marker::PhantomData,

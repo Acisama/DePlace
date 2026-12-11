@@ -1,0 +1,316 @@
+use std::{collections::HashSet, iter::once, sync::Arc};
+
+use super::event::{
+    NumericIdInterner, SimpleTimelineEvent, TimeStamp, TimelineEvent, TimelineEventId,
+    message::Message,
+};
+use enumset::EnumSet;
+use matrix_sdk_ui::{
+    eyeball_im::{Vector, VectorDiff},
+    timeline::TimelineItem,
+};
+
+use ruma::{OwnedEventId, OwnedRoomId, OwnedUserId};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::{settings::SystemMessageType, state::AppState};
+
+pub struct TimelineState {
+    sender: UnboundedSender<Vec<VectorDiff<Arc<TimelineEvent>>>>,
+    room_id: Arc<OwnedRoomId>,
+    own_user_id: OwnedUserId,
+    state: AppState,
+
+    total_ui_events: Vector<Arc<SimpleTimelineEvent>>,
+    visible: Vector<Arc<TimelineEvent>>,
+
+    numeric_ids: NumericIdInterner,
+    system_messages_to_show: EnumSet<SystemMessageType>,
+    pinned_event_ids: HashSet<OwnedEventId>,
+}
+
+impl TimelineState {
+    pub fn new(
+        sender: UnboundedSender<Vec<VectorDiff<Arc<TimelineEvent>>>>,
+        room_id: Arc<OwnedRoomId>,
+        own_user_id: OwnedUserId,
+        state: AppState,
+    ) -> Self {
+        Self {
+            sender,
+            room_id,
+            own_user_id,
+            state,
+
+            total_ui_events: Vector::new(),
+            visible: Vector::new(),
+
+            system_messages_to_show: EnumSet::new(),
+            pinned_event_ids: HashSet::new(),
+            numeric_ids: NumericIdInterner::default(),
+        }
+    }
+
+    /// Returns the event ids of any replies among `initial` whose target
+    /// hasn't loaded yet, so the caller can fetch them -- see
+    /// `missing_reply_event_id`.
+    pub fn initialize(&mut self, initial: Vec<Arc<TimelineItem>>) -> Vec<OwnedEventId> {
+        let mut missing_replies = Vec::new();
+        for item in initial.into_iter() {
+            if let Some(event_id) = missing_reply_event_id(&item) {
+                missing_replies.push(event_id);
+            }
+            let event = SimpleTimelineEvent::from_sdk(
+                item,
+                &self.room_id,
+                &self.own_user_id,
+                &mut self.numeric_ids,
+                &self.state,
+            );
+            self.total_ui_events.push_back(Arc::new(event));
+        }
+        missing_replies
+    }
+
+    pub fn set_system_messages(&mut self, system_messages_to_show: EnumSet<SystemMessageType>) {
+        self.system_messages_to_show = system_messages_to_show;
+    }
+
+    pub fn set_pinned_event_ids(&mut self, pinned_event_ids: Vec<OwnedEventId>) {
+        self.pinned_event_ids = pinned_event_ids.into_iter().collect();
+    }
+
+    /// Returns the event ids of any replies among `diffs` whose target
+    /// hasn't loaded yet, so the caller can fetch them
+    pub fn apply_vector_diffs(
+        &mut self,
+        diffs: Vec<VectorDiff<Arc<TimelineItem>>>,
+    ) -> Vec<OwnedEventId> {
+        let mut missing_replies = Vec::new();
+        for diff in diffs {
+            diff.map(|item| {
+                if let Some(event_id) = missing_reply_event_id(&item) {
+                    missing_replies.push(event_id);
+                }
+                Arc::new(SimpleTimelineEvent::from_sdk(
+                    item,
+                    &self.room_id,
+                    &self.own_user_id,
+                    &mut self.numeric_ids,
+                    &self.state,
+                ))
+            })
+            .apply(&mut self.total_ui_events);
+        }
+        missing_replies
+    }
+
+    pub fn build_visible(&self) -> Vector<Arc<TimelineEvent>> {
+        let mut visible = Vec::new();
+        // The anchor message of the run of consecutive, same-sender messages
+        let mut current_run: Option<(Arc<Message>, TimeStamp)> = None;
+
+        let filtered_events: Vec<&Arc<SimpleTimelineEvent>> = self
+            .total_ui_events
+            .iter()
+            .filter(|event| {
+                if let SimpleTimelineEvent::System(system) = event.as_ref() {
+                    system.should_show(self.system_messages_to_show)
+                } else {
+                    true
+                }
+            })
+            .collect();
+
+        let prev_iter = once(None).chain(filtered_events.iter().map(Some));
+        let curr_iter = filtered_events.iter().copied();
+        let next_iter = filtered_events.iter().skip(1).map(Some).chain(once(None));
+
+        for (prev, curr, next) in prev_iter
+            .zip(curr_iter)
+            .zip(next_iter)
+            .map(|((prev, curr), next)| (prev, curr, next))
+        {
+            match curr.as_ref() {
+                SimpleTimelineEvent::Message {
+                    message,
+                    replies_to,
+                } => {
+                    let joins_run = replies_to.is_none()
+                        && current_run.as_ref().is_some_and(|(anchor, start)| {
+                            anchor.sender_id() == message.sender_id()
+                                && message.timestamp.is_within_seconds_after(*start, 300)
+                        });
+
+                    if !joins_run {
+                        current_run = Some((message.clone(), message.timestamp));
+                    }
+
+                    let connect_next = if let Some(SimpleTimelineEvent::Message {
+                        message,
+                        replies_to,
+                    }) = next.map(|event| Arc::as_ref(event))
+                    {
+                        replies_to.is_none()
+                            && current_run.as_ref().is_some_and(|(anchor, start)| {
+                                anchor.sender_id() == message.sender_id()
+                                    && message.timestamp.is_within_seconds_after(*start, 300)
+                            })
+                    } else {
+                        false
+                    };
+
+                    let is_pinned = message
+                        .event_id()
+                        .is_some_and(|id| self.pinned_event_ids.contains(id.as_ref()));
+
+                    visible.push(TimelineEvent::Message {
+                        message: message.clone(),
+                        show_header: !joins_run,
+                        replies_to: replies_to.clone(),
+                        connect_previous: joins_run,
+                        connect_next,
+                        is_pinned,
+                    });
+                }
+                SimpleTimelineEvent::DateDivider { id, date } => {
+                    current_run = None;
+
+                    if next.is_none_or(|event| {
+                        matches!(event.as_ref(), SimpleTimelineEvent::DateDivider { .. })
+                    }) {
+                        continue;
+                    }
+
+                    visible.push(TimelineEvent::DateDivider {
+                        id: *id,
+                        date: *date,
+                    })
+                }
+                SimpleTimelineEvent::System(system) => {
+                    let connect_previous = prev.is_some_and(|event| {
+                        matches!(event.as_ref(), SimpleTimelineEvent::System { .. })
+                    });
+                    let connect_next = next.is_some_and(|event| {
+                        matches!(event.as_ref(), SimpleTimelineEvent::System { .. })
+                    });
+
+                    let is_pinned = system
+                        .event_id_ref()
+                        .is_some_and(|id| self.pinned_event_ids.contains(id.as_ref()));
+
+                    current_run = None;
+                    visible.push(TimelineEvent::System {
+                        event: system.clone(),
+                        connect_previous,
+                        connect_next,
+                        is_pinned,
+                    })
+                }
+                SimpleTimelineEvent::TimelineStart => {
+                    current_run = None;
+                    visible.push(TimelineEvent::TimelineStart)
+                }
+                SimpleTimelineEvent::ReadMarker => {
+                    current_run = None;
+                    visible.push(TimelineEvent::ReadMarker)
+                }
+                SimpleTimelineEvent::FailedToParseMessageLike(err) => {
+                    current_run = None;
+                    visible.push(TimelineEvent::FailedToParseMessageLike(err.clone()))
+                }
+                SimpleTimelineEvent::FailedToParseState(err) => {
+                    current_run = None;
+                    visible.push(TimelineEvent::FailedToParseState(err.clone()))
+                }
+                SimpleTimelineEvent::RtcNotification(rtc) => {
+                    current_run = None;
+                    visible.push(TimelineEvent::RtcNotification(rtc.clone()))
+                }
+            }
+        }
+
+        visible.into_iter().map(Arc::new).collect()
+    }
+
+    pub fn compute_and_send_ui_events(&mut self) {
+        let new = self.build_visible();
+
+        let diffs = diff(&self.visible, &new);
+        self.visible = new.into_iter().collect();
+
+        self.send(diffs);
+    }
+
+    pub fn send(&self, event: Vec<VectorDiff<Arc<TimelineEvent>>>) {
+        if let Err(e) = self.sender.send(event) {
+            tracing::error!("Failed to send timeline event: {}", e);
+        }
+    }
+}
+
+fn missing_reply_event_id(item: &TimelineItem) -> Option<OwnedEventId> {
+    let event = item.as_event()?;
+    let reply = event
+        .content()
+        .as_msglike()
+        .and_then(|m| m.in_reply_to.as_ref())?;
+    if !reply.event.is_unavailable() {
+        return None;
+    }
+    event.event_id().map(ToOwned::to_owned)
+}
+
+fn diff(
+    old: &Vector<Arc<TimelineEvent>>,
+    new: &Vector<Arc<TimelineEvent>>,
+) -> Vec<VectorDiff<Arc<TimelineEvent>>> {
+    let mut old_left: HashSet<TimelineEventId> = old.iter().map(|e| e.key()).collect();
+    let mut new_left: HashSet<TimelineEventId> = new.iter().map(|e| e.key()).collect();
+
+    let (mut i, mut j, mut k) = (0, 0, 0);
+    let mut out = Vec::new();
+
+    while i < old.len() || j < new.len() {
+        match (old.get(i), new.get(j)) {
+            (Some(o), Some(n)) if o.key() == n.key() => {
+                if !o.same(n) {
+                    out.push(VectorDiff::Set {
+                        index: k,
+                        value: n.clone(),
+                    });
+                }
+                old_left.remove(&o.key());
+                new_left.remove(&n.key());
+                i += 1;
+                j += 1;
+                k += 1;
+            }
+            (Some(o), _) if !new_left.contains(&o.key()) => {
+                out.push(VectorDiff::Remove { index: k });
+                old_left.remove(&o.key());
+                i += 1;
+            }
+            (_, Some(n)) if !old_left.contains(&n.key()) => {
+                out.push(VectorDiff::Insert {
+                    index: k,
+                    value: n.clone(),
+                });
+                new_left.remove(&n.key());
+                j += 1;
+                k += 1;
+            }
+            // Both still exist, but in a different order: drop the old one here,
+            // it gets re-inserted when the walk reaches it in `new`.
+            (Some(o), Some(_)) => {
+                out.push(VectorDiff::Remove { index: k });
+                old_left.remove(&o.key());
+                i += 1;
+            }
+            (None, _) | (_, None) => {
+                tracing::error!("This should not be reachable")
+            }
+        }
+    }
+    out
+}

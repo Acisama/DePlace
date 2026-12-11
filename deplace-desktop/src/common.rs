@@ -86,7 +86,7 @@ thread_local! {
     static STRUCTURE: Cell<Structure> = Cell::new(Structure::default());
     static HELP: Cell<HelpState<HelpKey>> = Cell::new(HelpState::default());
     static STYLE_GEN: Cell<u64> = const { Cell::new(0) };
-    static EDITING: RefCell<HashMap<OwnedRoomId, RoomEditState>> = RefCell::new(HashMap::new());
+    static EDITING: RefCell<HashMap<Arc<OwnedRoomId>, RoomEditState>> = RefCell::new(HashMap::new());
     // Bumped whenever any room's editing target changes, so every `lazy`/`lazy_view` boundary in
     // the app (which already keys off `style_gen()`/`help_state()` the same way) picks up the
     // switch between plain text and the inline edit widget for the affected message row.
@@ -142,7 +142,7 @@ pub fn editing_event_id(room_id: &OwnedRoomId) -> Option<OwnedEventId> {
 /// Switches `room_id`'s edit content over to `event_id`, seeding it with `text`.
 /// Safe to call again with a different `event_id` to switch which message is
 /// being edited in that room -- it simply overwrites whatever was there.
-pub fn start_editing(room_id: OwnedRoomId, event_id: OwnedEventId, text: &str) {
+pub fn start_editing(room_id: Arc<OwnedRoomId>, event_id: OwnedEventId, text: &str) {
     EDITING.with(|m| {
         let mut map = m.borrow_mut();
         let state = map.entry(room_id).or_insert_with(|| RoomEditState {

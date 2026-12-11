@@ -1,15 +1,12 @@
-use std::time::SystemTime;
-
 use crate::{
     common::*,
     components::{
-        profile::OpenMediaOverlayExt, render_media::render_image, render_media_label,
-        video_controls,
+        profile::OpenMediaOverlayExt,
+        render_media::render_image,
+        render_media_label,
+        video_controls::{video_controls, video_fallback},
     },
-    modules::home::{
-        DOWNLOAD_ICON,
-        chat::{ImageMessage, VideoMessage},
-    },
+    modules::home::DOWNLOAD_ICON,
 };
 use chrono_tz::Tz;
 use deplace_core::{
@@ -17,6 +14,10 @@ use deplace_core::{
     matrix_api::attachments::download_file_to_picked,
     media::cache::Image,
     settings::{DataSizeUnit, DateFormat, HourFormat},
+    timeline::event::{
+        TimeStamp,
+        message::content::{ImageMessage, VideoMessage},
+    },
 };
 use iced::{Alignment, Length};
 use macros::iced_cache;
@@ -31,8 +32,8 @@ pub enum OverlayMediaType {
     Image {
         image: Arc<ImageMessage>,
         sender: Member,
-        timestamp: SystemTime,
-        identifier: TimelineEventItemId,
+        timestamp: TimeStamp,
+        identifier: Arc<TimelineEventItemId>,
     },
     Avatar {
         image: Image,
@@ -45,8 +46,8 @@ impl OverlayMediaType {
     pub fn image(
         image: Arc<ImageMessage>,
         sender: Member,
-        timestamp: SystemTime,
-        identifier: TimelineEventItemId,
+        timestamp: TimeStamp,
+        identifier: Arc<TimelineEventItemId>,
     ) -> Self {
         OverlayMediaType::Image {
             image,
@@ -227,9 +228,9 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
         let header = structure.header;
 
         let (image, header_content, filename, size) = match &self.media {
-            OverlayMediaType::Video(video) => {
+            OverlayMediaType::Video(message) => {
                 return w::container(
-                    video_controls(video.video.clone(), video.fallback(theme))
+                    video_controls(message.video().clone(), video_fallback(message, theme))
                         .fullscreen(true)
                         .on_fullscreen_toggle(MediaOverlayMessage::ExitFullscreenVideo),
                 )
@@ -243,7 +244,7 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 timestamp,
                 ..
             } => (
-                image.image.clone(),
+                image.image().clone(),
                 w::row![
                     sender.render_icon(header.button_size),
                     w::column![
@@ -262,8 +263,8 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 .align_y(Alignment::Center)
                 .spacing(structure.small_gap)
                 .boxed(),
-                image.image.filename().to_string(),
-                image.image.size(),
+                image.image().filename().to_string(),
+                image.image().size(),
             ),
             OverlayMediaType::Avatar { image, source } => (
                 image.clone(),

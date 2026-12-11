@@ -14,6 +14,7 @@ use deplace_core::{
     media::{cache::Image, video::Video},
     rich_text::{FormattedBody, Mention},
     settings::{DataSizeUnit, DateFormat, HourFormat, SystemMessageType},
+    timeline::event::message::Message,
 };
 use enumset::EnumSet;
 use iced::Alignment;
@@ -106,8 +107,8 @@ impl HelpOverMessage for TimelineItemMessage {
 pub enum TimelineItemAction {
     Update,
     SetIsReplyingTo {
-        message: Arc<MessageEvent>,
-        event_id: OwnedEventId,
+        message: Arc<Message>,
+        event_id: Arc<OwnedEventId>,
     },
     HoverEntered(Rectangle),
     HoverExited,
@@ -117,10 +118,11 @@ pub enum TimelineItemAction {
     },
     HelpHover(Option<HelpKey>),
     OpenPinMenu {
-        event_id: OwnedEventId,
+        event_id: Arc<OwnedEventId>,
         is_pinned: bool,
+        identifier: Arc<TimelineEventItemId>,
     },
-    OpenDeleteMenu(TimelineEventItemId),
+    OpenDeleteMenu(Arc<TimelineEventItemId>),
     Mention(Mention),
     LinkClick(String),
     OpenMediaOverlay(OverlayMediaType),

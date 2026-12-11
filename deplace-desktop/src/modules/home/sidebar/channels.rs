@@ -37,9 +37,9 @@ pub enum ChannelsMessage {
     #[default]
     None,
     SetActiveRoom(DePlaceRoom),
-    ToggleCategory(OwnedRoomId),
-    RoomHovered(OwnedRoomId),
-    RoomUnhovered(OwnedRoomId),
+    ToggleCategory(Arc<OwnedRoomId>),
+    RoomHovered(Arc<OwnedRoomId>),
+    RoomUnhovered(Arc<OwnedRoomId>),
     HelpHover(Option<HelpKey>),
     OpenQuickselect,
     ShowProfile {
@@ -47,11 +47,11 @@ pub enum ChannelsMessage {
         bounds: Rectangle,
     },
     CallParticipantHovered {
-        room_id: OwnedRoomId,
+        room_id: Arc<OwnedRoomId>,
         participant: CallMember,
     },
     CallParticipantUnhovered {
-        room_id: OwnedRoomId,
+        room_id: Arc<OwnedRoomId>,
         participant: CallMember,
     },
     /// Open the right-click menu of a call participant.
@@ -93,13 +93,13 @@ pub struct ServerChannels {
     room_store: Arc<RoomStore>,
 
     #[hash]
-    collapsed_categories: BTreeSet<OwnedRoomId>,
+    collapsed_categories: BTreeSet<Arc<OwnedRoomId>>,
 
     #[hash]
-    hovered_room_id: Option<OwnedRoomId>,
+    hovered_room_id: Option<Arc<OwnedRoomId>>,
 
     #[hash]
-    hovered_call_participant: Option<(OwnedRoomId, CallMember)>,
+    hovered_call_participant: Option<(Arc<OwnedRoomId>, CallMember)>,
 
     name_decoration: Receiver<NameDecoration>,
     show_typing_indicators: Receiver<bool>,
@@ -118,7 +118,7 @@ impl ExtraHash for ServerChannels {
         }
 
         let rooms = if let Some(server) = self.active_server.borrow().as_server() {
-            &self.room_store.get_all_children(server.room_id())
+            &self.room_store.get_all_children(server.room_id_ref())
         } else {
             &self.room_store.home_rooms()
         };
@@ -212,11 +212,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
         let structure = structure();
 
         let active_server = self.active_server.borrow().clone();
-        let active_room_id = self
-            .active_room
-            .borrow()
-            .as_ref()
-            .map(|r| r.room_id().to_owned());
+        let active_room_id = self.active_room.borrow().as_ref().map(|r| r.room_id());
 
         let hovered_room_id = self.hovered_room_id.clone();
         let hovered_call_participant = self.hovered_call_participant.clone();
@@ -225,7 +221,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
             ActiveServer::Home => self.room_store.home_rooms(),
             ActiveServer::Server(server) => Arc::new(
                 self.room_store
-                    .get_children(server.room_id())
+                    .get_children(server.room_id_ref())
                     .unwrap_or_default(),
             ),
         };
@@ -369,12 +365,12 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
 fn render_channel(
     theme: Theme,
     structure: Structure,
-    active_room_id: &Option<OwnedRoomId>,
-    hovered_room_id: &Option<OwnedRoomId>,
-    hovered_call_participant: &Option<(OwnedRoomId, CallMember)>,
+    active_room_id: &Option<Arc<OwnedRoomId>>,
+    hovered_room_id: &Option<Arc<OwnedRoomId>>,
+    hovered_call_participant: &Option<(Arc<OwnedRoomId>, CallMember)>,
     room: &DePlaceRoom,
     room_store: &RoomStore,
-    collapsed_categories: &BTreeSet<OwnedRoomId>,
+    collapsed_categories: &BTreeSet<Arc<OwnedRoomId>>,
     name_decoration: NameDecoration,
     show_typing_indicators: bool,
     icon_size: f32,
@@ -382,13 +378,12 @@ fn render_channel(
     index: usize,
     in_server: bool,
 ) -> Element<'static, ChannelsMessage> {
-    let is_active = active_room_id
-        .as_ref()
-        .is_some_and(|id| id == room.room_id());
+    let room_id_ref = room.room_id_ref();
+    let room_id = room.room_id();
 
-    let is_hovered = hovered_room_id
-        .as_ref()
-        .is_some_and(|id| id == room.room_id());
+    let is_active = active_room_id.as_ref().is_some_and(|id| *id == room_id);
+
+    let is_hovered = hovered_room_id.as_ref().is_some_and(|id| *id == room_id);
 
     let live = room.live();
 
@@ -410,11 +405,8 @@ fn render_channel(
 
     let is_space = room.room_type().is_space();
 
-    let id_ref = room.room_id();
-    let id = id_ref.to_owned();
-
-    let expanded = !collapsed_categories.contains(room.room_id());
-    let is_active = active_room_id.as_ref().is_some_and(|id| id == id_ref);
+    let expanded = !collapsed_categories.contains(&room_id);
+    let is_active = active_room_id.as_ref().is_some_and(|id| *id == room_id);
     let is_invite = room.is_invite();
 
     let room_color = room.color();
@@ -511,7 +503,7 @@ fn render_channel(
         // room, so opening a call room never joins it by accident
         .on_press_maybe(if !is_active || is_space {
             if is_space {
-                Some(ChannelsMessage::ToggleCategory(room.room_id().to_owned()))
+                Some(ChannelsMessage::ToggleCategory(room_id.clone()))
             } else {
                 Some(ChannelsMessage::SetActiveRoom(room.clone()))
             }
@@ -536,8 +528,8 @@ fn render_channel(
                 .both_text_colors(text_color),
         ),
     )
-    .on_enter(ChannelsMessage::RoomHovered(id.clone()))
-    .on_exit(ChannelsMessage::RoomUnhovered(id.clone()))
+    .on_enter(ChannelsMessage::RoomHovered(room_id.clone()))
+    .on_exit(ChannelsMessage::RoomUnhovered(room_id.clone()))
     .on_double_click(ChannelsMessage::JoinCall(room.clone()));
 
     let mut items = vec![
@@ -572,7 +564,7 @@ fn render_channel(
 
     let mut column = w::column![w::Stack::with_children(items)].spacing(structure.divider_width);
 
-    if is_space && let Some(children) = room_store.get_children(room.room_id()) {
+    if is_space && let Some(children) = room_store.get_children(room_id_ref) {
         let item_height = icon_size + 1.5 * structure.small_gap;
         if expanded {
             let length = children.len();
@@ -621,8 +613,10 @@ fn render_channel(
                 ]))
                 .padding(padding::left(structure.small_gap)),
             );
-        } else if let Some(active_id) = &active_room_id
-            && let Some(active) = children.iter().find(|room| room.room_id() == active_id)
+        } else if let Some(active_id) = active_room_id.as_ref()
+            && let Some(active) = children
+                .iter()
+                .find(|room| room.room_id_ref() == active_id.as_ref())
         {
             column = column.push_element(
                 w::container(w::stack![
@@ -680,7 +674,7 @@ fn render_channel(
             for p in participants {
                 let is_hovered = hovered_call_participant
                     .as_ref()
-                    .is_some_and(|(r, u)| r == room.room_id() && u == &p);
+                    .is_some_and(|(r, u)| r.as_ref() == room_id_ref && u == &p);
 
                 if p.is_own
                     && let Some(step) = own_join_step

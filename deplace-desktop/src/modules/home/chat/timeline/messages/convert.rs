@@ -458,37 +458,6 @@ fn string_to_option(s: &str) -> Option<String> {
     }
 }
 
-fn get_dimensions(info: Option<(Option<UInt>, Option<UInt>)>, structure: Structure) -> (f32, f32) {
-    let max_width = structure.chat.max_media_width;
-    let max_height = structure.chat.max_media_height;
-
-    let min_width = 10.0;
-    let min_height = structure.chat.text_size * 2.0;
-
-    fit_dimensions(
-        info.as_ref()
-            .and_then(|i| {
-                i.0.map(|w| {
-                    let u: u64 = w.into();
-                    u as f32
-                })
-            })
-            .unwrap_or(max_width),
-        info.as_ref()
-            .and_then(|i| {
-                i.1.map(|h| {
-                    let u: u64 = h.into();
-                    u as f32
-                })
-            })
-            .unwrap_or(max_height),
-        max_width,
-        max_height,
-        min_width,
-        min_height,
-    )
-}
-
 impl MessageContent {
     fn from_ui(value: &MsgLikeKind, state: &AppState) -> Self {
         let settings = state.settings();

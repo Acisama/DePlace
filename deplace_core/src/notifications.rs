@@ -143,7 +143,7 @@ pub async fn on_message(
         .borrow()
         .as_ref()
         .map(|r| r.room_id().to_owned());
-    if focused && current.as_deref() == Some(room.room_id()) {
+    if focused && current.is_some_and(|r| r.as_ref() == room.room_id()) {
         return;
     }
 

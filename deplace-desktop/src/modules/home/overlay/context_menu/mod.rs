@@ -1,12 +1,17 @@
-use deplace_core::room::call::CallMember;
+use deplace_core::{
+    room::call::CallMember,
+    timeline::{
+        Timeline,
+        event::{TimelineEventId, message::Message},
+    },
+};
 use macros::iced_cache;
-use matrix_sdk_ui::{Timeline, timeline::TimelineEventItemId};
 use message::{MessageContextMenu, MessageMessage};
 use participant::{ParticipantContextMenu, ParticipantMessage, percent_to_amplitude};
 
-use crate::{common::*, modules::home::chat::MessageEvent};
+use crate::common::*;
 
-use super::ModifyItem;
+use super::Modifymessage;
 
 mod message;
 mod participant;
@@ -19,15 +24,14 @@ pub enum ContextMenuMessage {
 
 pub enum ContextMenuAction {
     SetReplyingTo {
-        item_id: String,
-        room_id: OwnedRoomId,
-        event_id: OwnedEventId,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
     },
-    OpenModifyItem(ModifyItem),
+    OpenModifyItem(Modifymessage),
     Run(Task<()>),
     SetIsEditing {
-        item_id: String,
-        room_id: OwnedRoomId,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
     },
 }
 
@@ -49,32 +53,42 @@ impl ExtraHash for ContextMenu {
 pub enum ContextMenuKind {
     Message(MessageContextMenu),
     /// One call participant: their playback volume and mute state.
-    Participant(ParticipantContextMenu),
+    Participant(Box<ParticipantContextMenu>),
 }
 
 impl ContextMenuKind {
     pub fn call_participant(room: DePlaceRoom, member: CallMember, own_device: bool) -> Self {
-        Self::Participant(ParticipantContextMenu::new(room, member, own_device))
+        Self::Participant(Box::new(ParticipantContextMenu::new(
+            room, member, own_device,
+        )))
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn message(
-        timeline: Arc<Timeline>,
-        event: Arc<MessageEvent>,
-        room_id: OwnedRoomId,
-        identifier: TimelineEventItemId,
-        item_id: String,
-        is_pinned: bool,
-        can_edit: Option<OwnedEventId>,
-        can_reply: Option<OwnedEventId>,
-        can_pin: Option<OwnedEventId>,
-        can_redact: bool,
-        copy_text: Option<Arc<String>>,
+        timeline: Timeline,
+        message: Option<Arc<Message>>,
         source: Option<Arc<String>>,
+        copyable_text: Option<Arc<String>>,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
+        is_pinned: bool,
+        can_edit: bool,
+        can_reply: bool,
+        can_pin: Option<Arc<OwnedEventId>>,
+        can_redact: bool,
     ) -> Self {
         Self::Message(MessageContextMenu::new(
-            timeline, event, room_id, identifier, item_id, is_pinned, can_edit, can_reply, can_pin,
-            can_redact, copy_text, source,
+            timeline,
+            message,
+            source,
+            copyable_text,
+            item_id,
+            room_id,
+            is_pinned,
+            can_edit,
+            can_reply,
+            can_pin,
+            can_redact,
         ))
     }
 }
@@ -85,9 +99,7 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
             ContextMenuMessage::Message(message) => {
                 let ContextMenuKind::Message(MessageContextMenu {
                     timeline,
-                    event,
                     room_id,
-                    identifier,
                     item_id,
                     ..
                 }) = &mut self.kind
@@ -95,28 +107,25 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
                     return None;
                 };
                 match message {
-                    MessageMessage::SetReplyingTo(event_id) => {
-                        Some(ContextMenuAction::SetReplyingTo {
-                            item_id: item_id.clone(),
-                            room_id: room_id.clone(),
-                            event_id,
-                        })
-                    }
-                    MessageMessage::Delete => Some(ContextMenuAction::OpenModifyItem(
-                        ModifyItem::delete(timeline.clone(), identifier.clone(), event.clone()),
+                    MessageMessage::SetReplyingTo => Some(ContextMenuAction::SetReplyingTo {
+                        item_id: *item_id,
+                        room_id: room_id.clone(),
+                    }),
+                    MessageMessage::Delete(event) => Some(ContextMenuAction::OpenModifyItem(
+                        Modifymessage::delete(timeline.clone(), event),
                     )),
                     MessageMessage::Pin {
                         event_id,
+                        message: event,
                         is_pinned,
-                    } => Some(ContextMenuAction::OpenModifyItem(ModifyItem::pin(
+                    } => Some(ContextMenuAction::OpenModifyItem(Modifymessage::pin(
                         timeline.clone(),
-                        identifier.clone(),
                         event_id,
-                        event.clone(),
+                        event,
                         is_pinned,
                     ))),
-                    MessageMessage::Edit(_event_id) => Some(ContextMenuAction::SetIsEditing {
-                        item_id: item_id.clone(),
+                    MessageMessage::Edit => Some(ContextMenuAction::SetIsEditing {
+                        item_id: *item_id,
                         room_id: room_id.clone(),
                     }),
                     MessageMessage::CopyText(text) => Some(ContextMenuAction::Run(
@@ -125,14 +134,7 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
                 }
             }
             ContextMenuMessage::Participant(message) => {
-                let ContextMenuKind::Participant(ParticipantContextMenu {
-                    room,
-                    member,
-                    own_device,
-                    muted_hovered,
-                    volume_hovered,
-                }) = &mut self.kind
-                else {
+                let ContextMenuKind::Participant(menu) = &mut self.kind else {
                     return None;
                 };
 
@@ -143,24 +145,24 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
                     // 0% mutes them, sliding anywhere above unmutes
                     // them again.
                     ParticipantMessage::Volume(percent) => {
-                        let handle = member.handle();
+                        let handle = menu.member.handle();
                         handle.set_playback_volume(percent_to_amplitude(percent));
                         handle.set_playback_muted(percent <= 0.0);
                     }
                     // The playback volume stays where it is: unmuting
                     // returns to whatever they played at before muting
                     ParticipantMessage::Muted(muted) => {
-                        if *own_device {
-                            room.call().set_own_mic_muted(muted);
+                        if menu.own_device {
+                            menu.room.call().set_own_mic_muted(muted);
                         } else {
-                            member.handle().set_playback_muted(muted);
+                            menu.member.handle().set_playback_muted(muted);
                         }
                     }
                     ParticipantMessage::MutedHovered(hovered) => {
-                        *muted_hovered = hovered;
+                        menu.muted_hovered = hovered;
                     }
                     ParticipantMessage::VolumeHovered(hovered) => {
-                        *volume_hovered = hovered;
+                        menu.volume_hovered = hovered;
                     }
                 }
                 None

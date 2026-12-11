@@ -1,50 +1,53 @@
 use std::{hash::Hash, sync::Arc};
 
+use deplace_core::timeline::Timeline;
+use deplace_core::timeline::event::TimelineEventId;
+use deplace_core::timeline::event::message::Message;
 use deplace_core::{structure::Structure, theme::Theme};
 use iced::{Alignment, Element};
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
-use matrix_sdk_ui::{Timeline, timeline::TimelineEventItemId};
 
 use crate::common::*;
 
 use crate::components::animated_button::AnimatedButton;
 use crate::components::equal_width::equal_width;
+use crate::modules::home::EDIT_ICON;
 use crate::modules::home::{COPY_ICON, PIN_ICON, REDACT_ICON, REPLY_ICON, SOURCE_ICON, UNPIN_ICON};
-use crate::modules::home::{EDIT_ICON, chat::MessageEvent};
 
 #[derive(Clone, Debug)]
 pub enum MessageMessage {
-    SetReplyingTo(OwnedEventId),
-    Delete,
+    SetReplyingTo,
+    Delete(Arc<Message>),
     Pin {
-        event_id: OwnedEventId,
+        event_id: Arc<OwnedEventId>,
+        message: Arc<Message>,
         is_pinned: bool,
     },
-    Edit(OwnedEventId),
+    Edit,
     CopyText(Arc<String>),
 }
 
 #[derive(Clone, Debug)]
 pub struct MessageContextMenu {
-    pub timeline: Arc<Timeline>,
-    pub event: Arc<MessageEvent>,
-    pub room_id: OwnedRoomId,
-    pub identifier: TimelineEventItemId,
-    pub item_id: String,
+    pub timeline: Timeline,
+    pub message: Option<Arc<Message>>,
+    pub item_id: TimelineEventId,
+    pub room_id: Arc<OwnedRoomId>,
+
+    pub source: Option<Arc<String>>,
+    pub copyable_text: Option<Arc<String>>,
 
     pub is_pinned: bool,
 
-    pub can_edit: Option<OwnedEventId>,
-    pub can_reply: Option<OwnedEventId>,
-    pub can_pin: Option<OwnedEventId>,
+    pub can_edit: bool,
+    pub can_reply: bool,
+    pub can_pin: Option<Arc<OwnedEventId>>,
     pub can_redact: bool,
-    pub copy_text: Option<Arc<String>>,
-    pub source: Option<Arc<String>>,
 }
 
 impl PartialEq for MessageContextMenu {
     fn eq(&self, other: &Self) -> bool {
-        self.identifier == other.identifier
+        self.item_id == other.item_id
     }
 }
 
@@ -55,39 +58,37 @@ impl Hash for MessageContextMenu {
 impl MessageContextMenu {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        timeline: Arc<Timeline>,
-        event: Arc<MessageEvent>,
-        room_id: OwnedRoomId,
-        identifier: TimelineEventItemId,
-        item_id: String,
-        is_pinned: bool,
-        can_edit: Option<OwnedEventId>,
-        can_reply: Option<OwnedEventId>,
-        can_pin: Option<OwnedEventId>,
-        can_redact: bool,
-        copy_text: Option<Arc<String>>,
+        timeline: Timeline,
+        message: Option<Arc<Message>>,
         source: Option<Arc<String>>,
+        copyable_text: Option<Arc<String>>,
+        item_id: TimelineEventId,
+        room_id: Arc<OwnedRoomId>,
+        is_pinned: bool,
+        can_edit: bool,
+        can_reply: bool,
+        can_pin: Option<Arc<OwnedEventId>>,
+        can_redact: bool,
     ) -> Self {
         Self {
             timeline,
-            event,
-            room_id,
-            identifier,
+            message,
+            source,
+            copyable_text,
             item_id,
+            room_id,
             is_pinned,
             can_edit,
             can_reply,
             can_pin,
             can_redact,
-            copy_text,
-            source,
         }
     }
 
     pub fn view(&self, theme: Theme, structure: Structure) -> Element<'static, MessageMessage> {
         let mut buttons = Vec::new();
 
-        if let Some(event_id) = &self.can_edit {
+        if self.can_edit {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.text.normal,
@@ -95,11 +96,11 @@ impl MessageContextMenu {
                 theme.solid_hover_bg,
                 EDIT_ICON,
                 "Edit this message",
-                MessageMessage::Edit(event_id.clone()),
+                MessageMessage::Edit,
             ));
         }
 
-        if let Some(event_id) = &self.can_reply {
+        if self.can_reply {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.text.normal,
@@ -107,11 +108,11 @@ impl MessageContextMenu {
                 theme.solid_hover_bg,
                 REPLY_ICON,
                 "Reply to this message",
-                MessageMessage::SetReplyingTo(event_id.clone()),
+                MessageMessage::SetReplyingTo,
             ));
         }
 
-        if let Some(text) = &self.copy_text {
+        if let Some(text) = self.copyable_text.clone() {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.text.normal,
@@ -123,7 +124,7 @@ impl MessageContextMenu {
             ));
         }
 
-        if let Some(source) = &self.source {
+        if let Some(source) = self.source.clone() {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.text.normal,
@@ -135,7 +136,9 @@ impl MessageContextMenu {
             ));
         }
 
-        if let Some(event_id) = &self.can_pin {
+        if let Some(message) = self.message.clone()
+            && let Some(event_id) = &self.can_pin
+        {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.colors.pins,
@@ -149,12 +152,15 @@ impl MessageContextMenu {
                 },
                 MessageMessage::Pin {
                     event_id: event_id.clone(),
+                    message,
                     is_pinned: self.is_pinned,
                 },
             ));
         }
 
-        if self.can_redact {
+        if self.can_redact
+            && let Some(message) = self.message.clone()
+        {
             buttons.push(render_context_menu_button(
                 structure,
                 theme.colors.red,
@@ -162,7 +168,7 @@ impl MessageContextMenu {
                 theme.colors.red,
                 REDACT_ICON,
                 "Redact this message",
-                MessageMessage::Delete,
+                MessageMessage::Delete(message),
             ));
         }
 

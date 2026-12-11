@@ -41,6 +41,7 @@ pub mod search;
 pub mod settings;
 mod shared;
 pub mod state;
+pub mod timeline;
 pub use shared::Shared;
 
 pub mod structure;
@@ -467,6 +468,12 @@ pub trait IntoAny {
 impl IntoAny for Member {
     fn into_any(self) -> AnyProfile {
         AnyProfile::Member(self)
+    }
+}
+
+impl IntoAny for &Member {
+    fn into_any(self) -> AnyProfile {
+        AnyProfile::Member(self.clone())
     }
 }
 

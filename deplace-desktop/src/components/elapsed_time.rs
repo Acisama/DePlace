@@ -48,9 +48,9 @@ pub enum Mode {
     Hms,
 }
 
-pub fn elapsed_time(since: SystemTime) -> ElapsedTime {
+pub fn elapsed_time(since: impl Into<SystemTime>) -> ElapsedTime {
     ElapsedTime {
-        since,
+        since: since.into(),
         mode: Mode::default(),
         size: None,
         color: None,

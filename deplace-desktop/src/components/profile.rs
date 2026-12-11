@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use deplace_core::{
     AnyProfile, DePlaceRoom, IntoAny, OwnProfile, ProfileLike,
     media::ProfileAvatars,
@@ -639,7 +641,7 @@ pub fn render_row_of_icons_with_ids<
     background_color: Color,
     icon_size: f32,
     structure: Structure,
-    ids: Option<&[String]>,
+    ids: Option<&[Arc<String>]>,
 ) -> Element<'a, T> {
     if profiles.is_empty() {
         return EMPTY_WIDGET.boxed();
@@ -655,7 +657,13 @@ pub fn render_row_of_icons_with_ids<
             Some(profiles.len() - MAX_ICONS),
         )
     } else {
-        (profiles.iter().enumerate().collect::<Vec<(usize, &Profile)>>(), None)
+        (
+            profiles
+                .iter()
+                .enumerate()
+                .collect::<Vec<(usize, &Profile)>>(),
+            None,
+        )
     };
 
     let overlap = 1.0 / 3.0;

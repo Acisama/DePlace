@@ -1,0 +1,297 @@
+use std::{collections::HashMap, sync::Arc, time::SystemTime};
+
+use matrix_sdk_ui::timeline::TimelineUniqueId;
+use message::{Message, reply::ReplyToDetails};
+use rtc::RtcNotification;
+use ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId};
+use system::SystemEvent;
+
+pub mod convert;
+pub mod message;
+pub mod rtc;
+pub mod system;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimelineEventId {
+    Number(u64),
+    ReadMarker,
+    TimelineStart,
+}
+
+/// Interns `TimelineUniqueId`s into small, `Copy` `u64`s, stable for the
+/// lifetime of the timeline: once an id has been assigned a number, it keeps
+/// it forever (the counter only ever grows, never reused/reset).
+#[derive(Default)]
+pub(crate) struct NumericIdInterner {
+    next: u64,
+    ids: HashMap<TimelineUniqueId, u64>,
+}
+
+impl NumericIdInterner {
+    pub(crate) fn intern(&mut self, id: &TimelineUniqueId) -> u64 {
+        if let Some(&n) = self.ids.get(id) {
+            return n;
+        }
+        let n = self.next;
+        self.next += 1;
+        self.ids.insert(id.clone(), n);
+        n
+    }
+}
+
+#[derive(Debug, Clone, Hash)]
+pub struct FailedToParseMessageLike {
+    id: u64,
+    event_type: Arc<String>,
+    error: Arc<String>,
+}
+
+impl FailedToParseMessageLike {
+    pub fn event_type(&self) -> &Arc<String> {
+        &self.event_type
+    }
+
+    pub fn error(&self) -> &Arc<String> {
+        &self.error
+    }
+}
+
+#[derive(Debug, Clone, Hash)]
+pub struct FailedToParseState {
+    id: u64,
+    event_type: Arc<String>,
+    state_key: Arc<String>,
+    error: Arc<String>,
+}
+
+impl FailedToParseState {
+    pub fn event_type(&self) -> &Arc<String> {
+        &self.event_type
+    }
+
+    pub fn state_key(&self) -> &Arc<String> {
+        &self.state_key
+    }
+
+    pub fn error(&self) -> &Arc<String> {
+        &self.error
+    }
+}
+
+pub(crate) enum SimpleTimelineEvent {
+    Message {
+        message: Arc<Message>,
+        replies_to: Option<Arc<Vec<ReplyToDetails>>>,
+    },
+    DateDivider {
+        id: u64,
+        date: TimeStamp,
+    },
+    System(Arc<SystemEvent>),
+    TimelineStart,
+    ReadMarker,
+    FailedToParseMessageLike(Arc<FailedToParseMessageLike>),
+    FailedToParseState(Arc<FailedToParseState>),
+    RtcNotification(Arc<RtcNotification>),
+}
+
+#[derive(Debug, Clone, Hash)]
+pub enum TimelineEvent {
+    DateDivider {
+        id: u64,
+        date: TimeStamp,
+    },
+    Message {
+        message: Arc<Message>,
+        show_header: bool,
+        replies_to: Option<Arc<Vec<ReplyToDetails>>>,
+        connect_previous: bool,
+        connect_next: bool,
+        is_pinned: bool,
+    },
+    System {
+        event: Arc<SystemEvent>,
+        connect_previous: bool,
+        connect_next: bool,
+        is_pinned: bool,
+    },
+    TimelineStart,
+    ReadMarker,
+    FailedToParseMessageLike(Arc<FailedToParseMessageLike>),
+    FailedToParseState(Arc<FailedToParseState>),
+    RtcNotification(Arc<RtcNotification>),
+}
+
+impl TimelineEvent {
+    pub fn key(&self) -> TimelineEventId {
+        match self {
+            TimelineEvent::DateDivider { id, .. } => TimelineEventId::Number(*id),
+            TimelineEvent::Message { message, .. } => TimelineEventId::Number(message.id),
+            TimelineEvent::System { event, .. } => TimelineEventId::Number(event.id()),
+            TimelineEvent::TimelineStart => TimelineEventId::TimelineStart,
+            TimelineEvent::ReadMarker => TimelineEventId::ReadMarker,
+            TimelineEvent::FailedToParseMessageLike(event) => TimelineEventId::Number(event.id),
+            TimelineEvent::FailedToParseState(event) => TimelineEventId::Number(event.id),
+            TimelineEvent::RtcNotification(rtc) => TimelineEventId::Number(rtc.id()),
+        }
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                TimelineEvent::Message {
+                    message: a,
+                    show_header: show_a,
+                    connect_previous: prev_a,
+                    connect_next: next_a,
+                    is_pinned: pinned_a,
+                    ..
+                },
+                TimelineEvent::Message {
+                    message: b,
+                    show_header: show_b,
+                    connect_previous: prev_b,
+                    connect_next: next_b,
+                    is_pinned: pinned_b,
+                    ..
+                },
+            ) => {
+                Arc::ptr_eq(a, b)
+                    && show_a == show_b
+                    && prev_a == prev_b
+                    && next_a == next_b
+                    && pinned_a == pinned_b
+            }
+            (
+                TimelineEvent::DateDivider { id: a, .. },
+                TimelineEvent::DateDivider { id: b, .. },
+            ) => a == b,
+            (
+                TimelineEvent::FailedToParseMessageLike(a),
+                TimelineEvent::FailedToParseMessageLike(b),
+            ) => a.id == b.id,
+            (TimelineEvent::FailedToParseState(a), TimelineEvent::FailedToParseState(b)) => {
+                a.id == b.id
+            }
+            (TimelineEvent::TimelineStart, TimelineEvent::TimelineStart) => true,
+            (TimelineEvent::ReadMarker, TimelineEvent::ReadMarker) => true,
+            (
+                TimelineEvent::System {
+                    event,
+                    connect_previous,
+                    connect_next,
+                    is_pinned,
+                },
+                TimelineEvent::System {
+                    event: b,
+                    connect_previous: b_previous,
+                    connect_next: b_next,
+                    is_pinned: b_pinned,
+                },
+            ) => {
+                event.id == b.id
+                    && connect_previous == b_previous
+                    && connect_next == b_next
+                    && is_pinned == b_pinned
+            }
+            _ => false,
+        }
+    }
+
+    pub fn event_id_ref(&self) -> Option<&Arc<OwnedEventId>> {
+        match self {
+            TimelineEvent::Message { message, .. } => message.event_id(),
+            _ => None,
+        }
+    }
+
+    pub fn event_id(&self) -> Option<Arc<OwnedEventId>> {
+        self.event_id_ref().cloned()
+    }
+
+    /// A small, `Copy` id for this event, stable for the lifetime of the
+    /// timeline. `None` for `TimelineStart`/`ReadMarker`, which don't have an
+    /// underlying `TimelineUniqueId`.
+    pub fn numeric_id(&self) -> Option<u64> {
+        match self.key() {
+            TimelineEventId::Number(n) => Some(n),
+            TimelineEventId::ReadMarker | TimelineEventId::TimelineStart => None,
+        }
+    }
+
+    pub fn booleans(&self) -> (bool, bool, bool) {
+        match self {
+            TimelineEvent::Message { message, .. } => (
+                message.is_own(),
+                message.is_editable(),
+                message.can_be_replied_to(),
+            ),
+            _ => (false, false, false),
+        }
+    }
+
+    pub fn is_message(&self) -> bool {
+        matches!(self, TimelineEvent::Message { .. })
+    }
+
+    pub fn as_message(&self) -> Option<Arc<Message>> {
+        match self {
+            TimelineEvent::Message { message, .. } => Some(message.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn source(&self) -> Option<Arc<String>> {
+        match self {
+            TimelineEvent::Message { message, .. } => message.source(),
+            TimelineEvent::System { event, .. } => event.source(),
+            _ => None,
+        }
+    }
+
+    pub fn copyable_text(&self) -> Option<Arc<String>> {
+        match self {
+            TimelineEvent::Message { message, .. } => message.copyable_text(),
+            TimelineEvent::System { event, .. } => event.copyable_text(),
+            _ => None,
+        }
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        match self {
+            TimelineEvent::System { is_pinned, .. } => *is_pinned,
+            TimelineEvent::Message { is_pinned, .. } => *is_pinned,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TimeStamp {
+    pub(crate) timestamp: SystemTime,
+    pub(crate) timestamp_secs: u64,
+}
+
+impl From<MilliSecondsSinceUnixEpoch> for TimeStamp {
+    fn from(timestamp: MilliSecondsSinceUnixEpoch) -> Self {
+        let timestamp_millisecs: u64 = timestamp.get().into();
+        let timestamp =
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(timestamp_millisecs);
+        Self {
+            timestamp,
+            timestamp_secs: timestamp_millisecs / 1000,
+        }
+    }
+}
+
+impl From<TimeStamp> for SystemTime {
+    fn from(timestamp: TimeStamp) -> Self {
+        timestamp.timestamp
+    }
+}
+
+impl TimeStamp {
+    pub(crate) fn is_within_seconds_after(&self, other: TimeStamp, seconds: u64) -> bool {
+        self.timestamp_secs.saturating_sub(other.timestamp_secs) <= seconds
+    }
+}

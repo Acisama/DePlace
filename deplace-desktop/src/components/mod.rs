@@ -15,13 +15,11 @@ use iced::{
     widget::{
         self as w, Button, Column, Container, Row, Scrollable, Stack,
         canvas::{self, Frame, Path, Stroke},
-        image::Handle as ImageHandle,
         rich_text, span,
         text::{IntoFragment, Rich},
     },
 };
 use icon::phosphor_icon;
-use matrix_sdk::ruma::serde::Base64;
 
 pub mod animated_background;
 pub mod animated_button;
@@ -296,33 +294,6 @@ impl StatusExt for sweeten::widget::toggler::Status {
     fn active(&self) -> bool {
         matches!(self, Self::Active { .. })
     }
-}
-
-pub fn blurhash_to_image(hash: &str) -> Option<ImageHandle> {
-    let width = 32;
-    let height = 32;
-
-    let pixels = match blurhash::decode(hash, width, height, 1.2) {
-        Ok(pixels) => pixels,
-        Err(e) => {
-            tracing::error!("Failed to decode blurhash: {:?}", e);
-            return None;
-        }
-    };
-
-    Some(ImageHandle::from_rgba(width, height, pixels))
-}
-
-pub fn thumbhash_to_image(hash: &Base64) -> Option<ImageHandle> {
-    let (width, height, pixels) = match thumbhash::thumb_hash_to_rgba(hash.as_bytes()) {
-        Ok(decoded) => decoded,
-        Err(e) => {
-            tracing::error!("Failed to decode thumbhash: {:?}", e);
-            return None;
-        }
-    };
-
-    Some(ImageHandle::from_rgba(width as u32, height as u32, pixels))
 }
 
 pub fn themed_scrollable<'a, T: 'a, W>(

@@ -6,6 +6,7 @@ use call::render_call_members;
 use deplace_core::PaginationDirection;
 use deplace_core::settings::NameDecoration;
 use deplace_core::state::UserDevice;
+use deplace_core::timeline::{Timeline, build_timelines};
 use header::{Header, HeaderAction, HeaderMessage};
 use iced::Length;
 use iced::futures::{StreamExt, stream};
@@ -14,10 +15,8 @@ use input::{ChatInput, InputAction, InputMessage};
 use invited::render_room_chat_invited;
 use macros::iced_cache;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
-use matrix_sdk_ui::Timeline;
 use sidebar::{Sidebar, SidebarAction, SidebarMessage};
-use timeline::messages::{TimelineItem, ToTimelineItem};
-use timeline::{ChatTimeline, TimelineAction};
+use timeline::{ChatTimeline, TimelineAction, TimelineMessage};
 
 use crate::common::*;
 use crate::components::CopyTextExt;
@@ -30,15 +29,11 @@ mod header;
 mod input;
 mod invited;
 mod sidebar;
-mod timeline;
+pub mod timeline;
 
 pub use sidebar::render_member_numbers;
-pub use timeline::{
-    TimelineMessage,
-    messages::{ImageMessage, MessageEvent, TimelineItemMessage, VideoMessage},
-};
 
-use super::overlay::{ContextMenu, ModifyItem, OverlayMediaType};
+use super::overlay::{ContextMenu, Modifymessage, OverlayMediaType};
 
 #[derive(Clone)]
 pub enum ChatMessage {
@@ -50,10 +45,8 @@ pub enum ChatMessage {
     ToggleOverview,
     KeyboardEvent(iced::keyboard::Event),
     TimelinesLoaded {
-        timeline: Arc<Timeline>,
-        pinned_timeline: Arc<Timeline>,
-        initial: Arc<IndexMap<String, Arc<TimelineItem>>>,
-        pinned_initial: Arc<IndexMap<String, Arc<TimelineItem>>>,
+        timeline: Timeline,
+        pinned_timeline: Timeline,
         power_levels: Arc<RoomPowerLevels>,
     },
     /// Open the right-click menu of a call participant.
@@ -131,7 +124,7 @@ pub enum ChatAction {
     HelpHover(Option<HelpKey>),
     OpenHelpMenu,
     ContextMenu(Box<ContextMenu>),
-    OpenModifyItem(ModifyItem),
+    OpenModifyItem(Modifymessage),
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -153,7 +146,7 @@ pub struct Chat {
     sidebar: Sidebar,
 
     #[hash]
-    pub room_id: OwnedRoomId,
+    pub room_id: Arc<OwnedRoomId>,
 }
 
 impl ExtraHash for Chat {
@@ -164,12 +157,13 @@ impl ExtraHash for Chat {
 }
 
 impl Chat {
-    pub fn new(state: &AppState, room: DePlaceRoom) -> (Self, Task<(OwnedRoomId, ChatMessage)>) {
+    pub fn new(
+        state: &AppState,
+        room: DePlaceRoom,
+    ) -> (Self, Task<(Arc<OwnedRoomId>, ChatMessage)>) {
         let sdk_room = room.room.clone();
 
-        let room_id = room.room_id().to_owned();
-
-        let state_clone = state.clone();
+        let room_id = room.room_id();
 
         let initial_pinned_event_ids: BTreeSet<OwnedEventId> = sdk_room
             .pinned_event_ids()
@@ -177,148 +171,26 @@ impl Chat {
             .into_iter()
             .collect();
 
-        let pinned_ids_clone = initial_pinned_event_ids.clone();
-
-        let room_id_clone = room_id.clone();
-        let own_user_id = state.own_id();
-        let profile_store = state.profile_store();
-        let timelines_room = room.clone();
+        let room_clone = room.clone();
+        let state_clone = state.clone();
 
         let stream = stream::once(async move {
-            tracing::debug!("Loading timelines for room {}", room_id_clone);
-            let timelines = match timelines_room.timelines().await {
-                Ok(t) => t,
-                Err(e) => {
-                    tracing::error!(
-                        "Failed to build timelines for room {}: {:?}",
-                        room_id_clone,
-                        e
-                    );
-                    return stream::pending().left_stream(); // never resolves; room stays empty
-                }
-            };
-            let timeline = timelines.live;
-            let pinned_timeline = timelines.pinned;
-
-            let (initial, updates) = timeline.subscribe().await;
-            for item in &initial {
-                spawn_missing_reply_fetch(&timeline, item);
-            }
-            tracing::debug!(
-                "Subscribed to timeline for room {} with {} initial items",
-                room_id_clone,
-                initial.len()
-            );
-
-            let (pinned_initial, pinned_updates) = pinned_timeline.subscribe().await;
-            tracing::debug!(
-                "Subscribed to pinned timeline for room {} with {} initial items",
-                room_id_clone,
-                initial.len()
-            );
-
             let power_levels = Arc::new(sdk_room.power_levels_or_default().await);
+            let Some((timeline, updates, pinned_timeline, pinned_updates)) =
+                build_timelines(room_clone, state_clone).await
+            else {
+                return stream::pending().left_stream();
+            };
 
-            let initial = Arc::new(
-                initial
-                    .into_iter()
-                    .map(|m| {
-                        (
-                            m.unique_id().0.clone(),
-                            Arc::new(m.convert(
-                                &state_clone,
-                                profile_store.clone(),
-                                room_id_clone.clone(),
-                                &pinned_ids_clone,
-                                &own_user_id,
-                            )),
-                        )
-                    })
-                    .collect(),
-            );
-
-            let pinned_initial = Arc::new(
-                pinned_initial
-                    .into_iter()
-                    .map(|m| {
-                        (
-                            m.unique_id().0.clone(),
-                            Arc::new(m.convert(
-                                &state_clone,
-                                profile_store.clone(),
-                                room_id_clone.clone(),
-                                &pinned_ids_clone,
-                                &own_user_id,
-                            )),
-                        )
-                    })
-                    .collect(),
-            );
-
-            let room_id_clone_clone = room_id_clone.clone();
-            let state_clone_clone = state_clone.clone();
-            let pinned_ids_clone_clone = pinned_ids_clone.clone();
-            let pinned_own_user_id = own_user_id.clone();
-            let profile_store_clone = profile_store.clone();
-            let pinned_profile_store_clone = profile_store.clone();
-            let fetch_timeline = timeline.clone();
             stream::once(future::ready(ChatMessage::TimelinesLoaded {
                 timeline,
                 pinned_timeline,
-                initial,
-                pinned_initial,
                 power_levels,
             }))
             .chain(stream::select(
-                updates.map(move |diffs| {
-                    let diffs = diffs
-                        .into_iter()
-                        .map(|diff| {
-                            diff.map(|item| {
-                                spawn_missing_reply_fetch(&fetch_timeline, &item);
-                                (
-                                    item.unique_id().0.clone(),
-                                    Arc::new(item.convert(
-                                        &state_clone,
-                                        profile_store_clone.clone(),
-                                        room_id_clone.clone(),
-                                        &pinned_ids_clone,
-                                        &own_user_id,
-                                    )),
-                                )
-                            })
-                        })
-                        .collect();
-
-                    ChatMessage::Timeline(TimelineMessage::Diffs(diffs))
-                }),
-                stream::select(
-                    pinned_updates.map(move |diffs| {
-                        let diffs = diffs
-                            .into_iter()
-                            .map(|diff| {
-                                diff.map(|item| {
-                                    (
-                                        item.unique_id().0.clone(),
-                                        Arc::new(item.convert(
-                                            &state_clone_clone,
-                                            pinned_profile_store_clone.clone(),
-                                            room_id_clone_clone.clone(),
-                                            &pinned_ids_clone_clone,
-                                            &pinned_own_user_id,
-                                        )),
-                                    )
-                                })
-                            })
-                            .collect();
-                        ChatMessage::Sidebar(SidebarMessage::PinnedDiffs(diffs))
-                    }),
-                    sdk_room.pinned_event_ids_stream().map(|ids| {
-                        ChatMessage::Timeline(TimelineMessage::PinnedEventIds(
-                            ids.into_iter().collect(),
-                        ))
-                    }),
-                ),
+                updates.map(|diffs| ChatMessage::Timeline(TimelineMessage::Diffs(diffs))),
+                pinned_updates
+                    .map(|diffs| ChatMessage::Sidebar(SidebarMessage::PinnedDiffs(diffs))),
             ))
             .right_stream()
         })
@@ -335,7 +207,7 @@ impl Chat {
 
                 name_decoration: state.settings().watch_name_decoration(),
 
-                room_id: room.room_id().to_owned(),
+                room_id: room.room_id(),
                 room: room.clone(),
             },
             Task::stream(stream).map(move |msg| (room_id.clone(), msg)),
@@ -443,13 +315,11 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             ChatMessage::TimelinesLoaded {
                 timeline,
                 pinned_timeline,
-                initial,
-                pinned_initial,
                 power_levels,
             } => {
                 self.input.timeline = Some(timeline.clone());
-                self.sidebar.load_timeline(pinned_timeline, pinned_initial);
-                match self.timeline.load_timeline(timeline, initial, power_levels) {
+                self.sidebar.load_timeline(pinned_timeline);
+                match self.timeline.load_timeline(timeline, power_levels) {
                     Some(TimelineAction::Run(task)) => Some(ChatAction::Run(task)),
                     Some(TimelineAction::Scroll { direction, task }) => {
                         Some(ChatAction::TimelineScroll { direction, task })
@@ -516,7 +386,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             }
             ChatMessage::DeclineInvite => {
                 let state = self.state.clone();
-                let room_id = self.room.room_id().to_owned();
+                let room_id = self.room.room_id_ref().to_owned();
                 let sdk_room = self.room.room.clone();
                 tracing::trace!("Declining invite for room: {}", room_id);
 
@@ -659,39 +529,4 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
             .radius(structure.outer_border_radius)
             .boxed()
     }
-}
-
-/// The SDK only looks for a replied-to event among the items loaded when the
-/// reply arrives, and never revisits it once the original shows up later.
-/// Replies processed before their target (e.g. during back-pagination) thus
-/// stay `Unavailable` until explicitly fetched. The SDK marks the item
-/// `Pending` and emits a `Set` diff with the result, so a reply in flight or
-/// already resolved is never fetched twice.
-fn spawn_missing_reply_fetch(
-    timeline: &Arc<Timeline>,
-    item: &matrix_sdk_ui::timeline::TimelineItem,
-) {
-    let Some(event) = item.as_event() else {
-        return;
-    };
-    let Some(reply) = event
-        .content()
-        .as_msglike()
-        .and_then(|m| m.in_reply_to.as_ref())
-    else {
-        return;
-    };
-    if !reply.event.is_unavailable() {
-        return;
-    }
-    let Some(event_id) = event.event_id().map(ToOwned::to_owned) else {
-        return;
-    };
-
-    let timeline = timeline.clone();
-    tokio::spawn(async move {
-        if let Err(e) = timeline.fetch_details_for_event(&event_id).await {
-            tracing::warn!("Failed to fetch reply details for {event_id}: {e}");
-        }
-    });
 }

@@ -14,6 +14,7 @@ use deplace_core::media::video::{LoadedVideo, Video};
 use deplace_core::state::media_fetcher::DownloadProgress;
 use deplace_core::structure::Structure;
 use deplace_core::theme::Theme;
+use deplace_core::timeline::event::message::content::VideoMessage;
 use iced::Length::Fill;
 use iced::advanced::shell::Bus;
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
@@ -34,7 +35,7 @@ use crate::modules::home::{DOWNLOAD_ICON, EXIT_FULLSCREEN_ICON, FULLSCREEN_ICON}
 use crate::{EMPTY_WIDGET, MONO_FONT};
 
 use super::animated_button::style::ButtonStyle;
-use super::render_media::Fallback;
+use super::render_media::{Fallback, blur_fallback, render_thumbnail};
 use super::{ColoredRounded, default_button, phosphor_icon};
 
 /// How long the bar takes to slide fully in or out.
@@ -1400,4 +1401,29 @@ where
     fn from(widget: VideoControls<'a, Message>) -> Self {
         widget.boxed()
     }
+}
+
+pub fn video_fallback<'a, T: 'a>(
+    message: &VideoMessage,
+    theme: Theme,
+) -> Box<dyn Fn(Radius, f32) -> Element<'a, T>> {
+    let thumbnail = message.thumbnail().clone();
+    let blur_preview = message.blur_preview().clone();
+
+    let (width, height) = message.video().dimensions();
+
+    Box::new(move |radius, opacity| {
+        thumbnail
+            .clone()
+            .map(|thumbnail| {
+                render_thumbnail(thumbnail.clone(), false)
+                    .width(width)
+                    .height(height)
+                    .radius(radius)
+                    .opacity(opacity)
+                    .fallback(blur_fallback(blur_preview.clone(), theme))
+                    .boxed()
+            })
+            .unwrap_or_else(|| blur_fallback(blur_preview.clone(), theme)(radius, opacity))
+    })
 }

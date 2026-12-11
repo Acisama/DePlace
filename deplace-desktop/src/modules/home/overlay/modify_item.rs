@@ -1,20 +1,25 @@
+use chrono_tz::Tz;
+use deplace_core::{
+    settings::{DataSizeUnit, DateFormat, HourFormat},
+    timeline::{Timeline, event::message::Message},
+};
 use iced::{
     keyboard::{self, Key::Named},
     widget::text::IntoFragment,
 };
 use macros::iced_cache;
-use matrix_sdk_ui::{Timeline, timeline::TimelineEventItemId};
 
 use crate::{
-    common::*, components::animated_button::AnimatedButton, modules::home::chat::MessageEvent,
+    common::*, components::animated_button::AnimatedButton,
+    modules::home::chat::timeline::message::render_message,
 };
 
 #[derive(Clone, Debug)]
 pub enum ModifyItemMessage {
     None,
     Delete { reason: Option<String> },
-    Pin(OwnedEventId),
-    Unpin(OwnedEventId),
+    Pin(Arc<OwnedEventId>),
+    Unpin(Arc<OwnedEventId>),
     Close,
     KeyboardEvent(keyboard::Event),
 }
@@ -27,70 +32,87 @@ pub enum ModifyItemAction {
 
 #[derive(Clone, Hash, Debug, PartialEq)]
 enum ModifyItemKind {
-    Delete(TimelineEventItemId),
-    Pin(OwnedEventId),
-    Unpin(OwnedEventId),
+    Delete,
+    Pin(Arc<OwnedEventId>),
+    Unpin(Arc<OwnedEventId>),
 }
 
 #[iced_cache(Clone, Debug)]
-pub struct ModifyItem {
-    timeline: Arc<Timeline>,
-    event: Arc<MessageEvent>,
+pub struct Modifymessage {
+    timeline: Timeline,
+    message: Arc<Message>,
 
-    #[hash]
-    identifier: TimelineEventItemId,
     #[hash]
     kind: ModifyItemKind,
+
+    timezone: Receiver<Tz>,
+    hour_format: Receiver<HourFormat>,
+    date_format: Receiver<DateFormat>,
+    data_size_unit: Receiver<DataSizeUnit>,
 }
 
-impl PartialEq for ModifyItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.identifier == other.identifier && self.kind == other.kind
+impl ExtraHash for Modifymessage {
+    fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.timezone.borrow().hash(state);
+        self.hour_format.borrow().hash(state);
+        self.date_format.borrow().hash(state);
+        self.data_size_unit.borrow().hash(state);
     }
 }
 
-impl ModifyItem {
-    pub fn delete(
-        timeline: Arc<Timeline>,
-        identifier: TimelineEventItemId,
-        event: Arc<MessageEvent>,
-    ) -> Self {
+impl PartialEq for Modifymessage {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+}
+
+impl Modifymessage {
+    pub fn delete(timeline: Timeline, message: Arc<Message>) -> Self {
+        let settings = timeline.state().settings();
         Self {
+            timezone: settings.watch_timezone(),
+            hour_format: settings.watch_hour_format(),
+            date_format: settings.watch_date_format(),
+            data_size_unit: settings.watch_data_size_unit(),
+
             timeline,
-            identifier: identifier.clone(),
-            event,
-            kind: ModifyItemKind::Delete(identifier),
+            message,
+            kind: ModifyItemKind::Delete,
         }
     }
 
     pub fn pin(
-        timeline: Arc<Timeline>,
-        identifier: TimelineEventItemId,
-        event_id: OwnedEventId,
-        event: Arc<MessageEvent>,
+        timeline: Timeline,
+        event_id: Arc<OwnedEventId>,
+        message: Arc<Message>,
         is_pinned: bool,
     ) -> Self {
+        let settings = timeline.state().settings();
         Self {
+            timezone: settings.watch_timezone(),
+            hour_format: settings.watch_hour_format(),
+            date_format: settings.watch_date_format(),
+            data_size_unit: settings.watch_data_size_unit(),
+
             timeline,
-            identifier,
-            event,
             kind: if is_pinned {
                 ModifyItemKind::Unpin(event_id)
             } else {
                 ModifyItemKind::Pin(event_id)
             },
+            message,
         }
     }
 }
 
-impl IcedWidget<ModifyItemMessage, ModifyItemAction> for ModifyItem {
+impl IcedWidget<ModifyItemMessage, ModifyItemAction> for Modifymessage {
     fn update(&mut self, message: ModifyItemMessage) -> Option<ModifyItemAction> {
         match message {
             ModifyItemMessage::None => None,
             ModifyItemMessage::Close => Some(ModifyItemAction::Close),
             ModifyItemMessage::Delete { reason } => {
                 let timeline = self.timeline.clone();
-                let identifier = self.identifier.clone();
+                let identifier = self.message.identifier();
                 Some(ModifyItemAction::Run(Task::future(async move {
                     if let Err(e) = timeline.redact(&identifier, reason.as_deref()).await {
                         tracing::error!("Failed to redact event: {}", e);
@@ -117,7 +139,7 @@ impl IcedWidget<ModifyItemMessage, ModifyItemAction> for ModifyItem {
                 if let iced::keyboard::Event::KeyPressed { key, .. } = event {
                     if key == Named(keyboard::key::Named::Enter) {
                         match &self.kind {
-                            ModifyItemKind::Delete(_) => {
+                            ModifyItemKind::Delete => {
                                 return Some(ModifyItemAction::Perform(Task::done(
                                     ModifyItemMessage::Delete { reason: None },
                                 )));
@@ -148,12 +170,28 @@ impl IcedWidget<ModifyItemMessage, ModifyItemAction> for ModifyItem {
         let theme = theme();
         let structure = structure();
 
-        let room_id = self.timeline.room().room_id().to_owned();
+        let help_state = help_state();
 
-        let content = self
-            .event
-            .view(room_id, theme, structure, true, help_state(), 0, false)
-            .map(|_| ModifyItemMessage::None);
+        let content = render_message(
+            &self.message,
+            true,
+            &None,
+            false,
+            false,
+            *self.timezone.borrow(),
+            *self.hour_format.borrow(),
+            *self.date_format.borrow(),
+            *self.data_size_unit.borrow(),
+            theme,
+            structure,
+            false,
+            help_state,
+            0,
+            false,
+            false,
+            None,
+        )
+        .map_el(|_| ModifyItemMessage::None);
 
         let cancel_button = render_dialogue_button(
             structure,
@@ -167,7 +205,7 @@ impl IcedWidget<ModifyItemMessage, ModifyItemAction> for ModifyItem {
         );
 
         let (heading, subheading, buttons) = match &self.kind {
-            ModifyItemKind::Delete(_) => (
+            ModifyItemKind::Delete => (
                 "Redact Message",
                 "Are you sure you want to redact this message?",
                 [

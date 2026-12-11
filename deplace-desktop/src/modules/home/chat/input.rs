@@ -1,7 +1,10 @@
+use chrono_tz::Tz;
 use deplace_core::{
     keybinds::Keybinds,
     matrix_api::{attachments::MatrixAttachment, messages::RoomSendingExt},
+    settings::{DataSizeUnit, DateFormat, HourFormat},
     state::media_fetcher::MediaProcessor,
+    timeline::{Timeline, event::message::Message},
 };
 use iced::{
     Alignment,
@@ -13,7 +16,6 @@ use iced::{
 use image::ImageReader;
 use macros::iced_cache;
 use matrix_sdk::send_queue::RoomSendQueueUpdate;
-use matrix_sdk_ui::Timeline;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
@@ -30,7 +32,9 @@ use crate::{
     },
 };
 
-use super::{ChatMessage, timeline::messages::MessageEvent};
+use super::timeline::message::render_message;
+
+use super::ChatMessage;
 
 #[derive(Debug, Clone)]
 pub enum ThumbnailType {
@@ -313,10 +317,10 @@ fn attachment_task(attachment: Option<MatrixAttachment>) -> Task<InputMessage> {
 /// Subscribing happens before queueing, so a tiny upload cannot finish in
 /// between and leave its chip stuck forever.
 fn attachment_upload_task(
-    timeline: Arc<Timeline>,
+    timeline: Timeline,
     id: Uuid,
     attachment: MatrixAttachment,
-    replies_to: Option<OwnedEventId>,
+    replies_to: Option<Arc<OwnedEventId>>,
 ) -> Task<InputMessage> {
     Task::stream(iced::stream::channel::<InputMessage>(
         64,
@@ -342,7 +346,7 @@ fn attachment_upload_task(
             };
 
             let txn_id = match timeline
-                .send_deplace_attachment(attachment, replies_to, None)
+                .send_deplace_attachment(attachment, replies_to.map(|id| (*id).clone()), None)
                 .await
             {
                 Ok(txn_id) => txn_id,
@@ -468,7 +472,7 @@ pub enum InputAction {
 pub struct ChatInput {
     state: AppState,
     media_processor: MediaProcessor,
-    pub timeline: Option<Arc<Timeline>>,
+    pub timeline: Option<Timeline>,
 
     room: DePlaceRoom,
 
@@ -479,8 +483,7 @@ pub struct ChatInput {
 
     /// The `[crate::components::IcedWidget]` crate requires 'static lifetimes for caching, but `text_editor` requires a reference to the content since it stores the data internally.
     content: *mut text_editor::Content,
-    #[hash]
-    replying_to: Option<(Arc<MessageEvent>, OwnedEventId)>,
+    replying_to: Option<(Arc<Message>, Arc<OwnedEventId>)>,
 
     #[hash]
     attachments: Vec<Attachment>,
@@ -492,17 +495,27 @@ pub struct ChatInput {
     keybinds: Receiver<Keybinds>,
 
     show_typing_indicator: Receiver<bool>,
+    timezone: Receiver<Tz>,
+    date_format: Receiver<DateFormat>,
+    hour_format: Receiver<HourFormat>,
+    data_size_unit: Receiver<DataSizeUnit>,
 }
 
 impl ExtraHash for ChatInput {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.room.hash_selective(state, true, true, false, false);
         self.show_typing_indicator.borrow().hash(state);
+        self.timezone.borrow().hash(state);
+        self.date_format.borrow().hash(state);
+        self.hour_format.borrow().hash(state);
+        self.data_size_unit.borrow().hash(state);
+        self.replying_to.as_ref().map(|(_, id)| id).hash(state);
     }
 }
 
 impl ChatInput {
     pub fn new(state: &AppState, room: &DePlaceRoom) -> Self {
+        let settings = state.settings();
         Self {
             state: state.clone(),
             media_processor: state.media_processor(),
@@ -522,7 +535,11 @@ impl ChatInput {
             failed_attachments: BTreeSet::new(),
 
             keybinds: state.keybinds(),
-            show_typing_indicator: state.settings().show_typing_indicators.watch(),
+            show_typing_indicator: settings.show_typing_indicators.watch(),
+            timezone: settings.timezone.watch(),
+            date_format: settings.date_format.watch(),
+            hour_format: settings.hour_format.watch(),
+            data_size_unit: settings.data_size_unit.watch(),
         }
     }
 
@@ -550,7 +567,7 @@ impl ChatInput {
         .then(attachment_task)
     }
 
-    pub fn set_replies_to(&mut self, message: Arc<MessageEvent>, event_id: OwnedEventId) {
+    pub fn set_replies_to(&mut self, message: Arc<Message>, event_id: Arc<OwnedEventId>) {
         self.replying_to = Some((message, event_id));
     }
 
@@ -750,7 +767,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 let Some(timeline) = self.timeline.clone() else {
                     tracing::warn!(
                         "Tried to send message in room {} without a timeline",
-                        self.room.room_id()
+                        self.room.room_id_ref()
                     );
                     return None;
                 };
@@ -799,7 +816,9 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                     let timeline = timeline.clone();
                     async move {
                         if let Some(text) = text
-                            && let Err(e) = timeline.send_message(text, replying_to).await
+                            && let Err(e) = timeline
+                                .send_message(text, replying_to.map(|id| (*id).clone()))
+                                .await
                         {
                             tracing::warn!("Failed to send message: {}", e);
                         }
@@ -1094,14 +1113,24 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                                 .height(structure.border_thickness)
                                 .width(Fill),
                             w::container(
-                                msg.view(
-                                    self.room.room_id().to_owned(),
+                                render_message(
+                                    &msg,
+                                    true,
+                                    &None,
+                                    false,
+                                    false,
+                                    *self.timezone.borrow(),
+                                    *self.hour_format.borrow(),
+                                    *self.date_format.borrow(),
+                                    *self.data_size_unit.borrow(),
                                     theme,
                                     structure,
                                     true,
                                     help_state,
                                     0,
-                                    false
+                                    false,
+                                    false,
+                                    None,
                                 )
                                 .map(|_| InputMessage::None)
                             )

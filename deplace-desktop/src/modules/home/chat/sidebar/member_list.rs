@@ -52,7 +52,7 @@ pub struct MemberList {
     hovered_member: Option<OwnedUserId>,
 
     #[hash]
-    room_id: OwnedRoomId,
+    room_id: Arc<OwnedRoomId>,
 }
 
 impl ExtraHash for MemberList {
@@ -69,7 +69,7 @@ impl MemberList {
             members: room.members(),
             hovered_member: None,
 
-            room_id: room.room_id().to_owned(),
+            room_id: room.room_id(),
         }
     }
 }

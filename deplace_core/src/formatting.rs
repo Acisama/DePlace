@@ -3,7 +3,10 @@ use std::time::SystemTime;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
-use crate::settings::{DataSizeUnit, DateFormat, HourFormat};
+use crate::{
+    settings::{DataSizeUnit, DateFormat, HourFormat},
+    timeline::event::TimeStamp,
+};
 
 pub fn format_bytes(bytes: u64, unit: DataSizeUnit) -> String {
     let (size, units): (f64, [&str; 5]) = match unit {
@@ -28,7 +31,7 @@ pub fn format_bytes(bytes: u64, unit: DataSizeUnit) -> String {
 }
 
 pub fn format_message_long_date(
-    date: SystemTime,
+    date: TimeStamp,
     timezone: Tz,
     hour_format: HourFormat,
     date_format: DateFormat,
@@ -36,7 +39,7 @@ pub fn format_message_long_date(
     let hour_str = hour_format.date_format();
     let date_str = date_format.date_format();
 
-    let date = DateTime::<Utc>::from(date).with_timezone(&timezone);
+    let date = DateTime::<Utc>::from(date.timestamp).with_timezone(&timezone);
     let now = DateTime::<Utc>::from(SystemTime::now()).with_timezone(&timezone);
 
     match (date.date_naive() - now.date_naive()).num_days() {
@@ -51,9 +54,9 @@ pub fn format_message_long_date(
     }
 }
 
-pub fn format_date_divider(date: SystemTime, timezone: Tz) -> String {
+pub fn format_date_divider(date: TimeStamp, timezone: Tz) -> String {
     let now = DateTime::<Utc>::from(SystemTime::now()).with_timezone(&timezone);
-    let date = DateTime::<Utc>::from(date).with_timezone(&timezone);
+    let date = DateTime::<Utc>::from(date.timestamp).with_timezone(&timezone);
 
     let is_today = date.date_naive() == now.date_naive();
     let is_yesterday = date.date_naive() == (now - chrono::Duration::days(1)).date_naive();
@@ -69,14 +72,10 @@ pub fn format_date_divider(date: SystemTime, timezone: Tz) -> String {
     }
 }
 
-pub fn format_message_short_date(
-    date: SystemTime,
-    timezone: Tz,
-    hour_format: HourFormat,
-) -> String {
+pub fn format_message_short_date(date: TimeStamp, timezone: Tz, hour_format: HourFormat) -> String {
     let format_str = hour_format.date_format();
 
-    let date = DateTime::<Utc>::from(date).with_timezone(&timezone);
+    let date = DateTime::<Utc>::from(date.timestamp).with_timezone(&timezone);
     date.format(format_str).to_string()
 }
 

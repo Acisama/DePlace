@@ -18,6 +18,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::EMPTY_WIDGET;
 use crate::helpers::{default_animation_scale, scaled_duration};
 
 use deplace_core::media::DePlaceMedia;
@@ -25,9 +26,11 @@ use deplace_core::media::MediaState;
 use deplace_core::media::cache::DePlaceImage;
 use deplace_core::media::cache::ImageLoader;
 use deplace_core::media::cache::ThumbnailLoader;
+use deplace_core::theme::Theme;
 use iced::Length::Fill;
+use iced::advanced::image::Handle as ImageHandle;
 use iced::{
-    Color, Element, Event, Length, Renderer, Size, Theme, Vector, Widget as _,
+    Color, Element, Event, Length, Renderer, Size, Theme as IcedTheme, Vector, Widget as _,
     advanced::{
         Layout, Shell, Widget, layout, mouse, overlay, renderer,
         widget::{Meta, Operation, Tree, tree},
@@ -36,6 +39,8 @@ use iced::{
     widget::{self as w},
     window,
 };
+
+use super::ColoredRounded;
 
 /// How long the fallback takes to fade out once the real content is ready.
 const FADE_DURATION: Duration = Duration::from_millis(250);
@@ -364,7 +369,7 @@ where
 
 impl<'a, Message, I: Clone, E: Clone> Meta for RenderMedia<'a, Message, I, E> {}
 
-impl<'a, Message, I: Clone, E: Clone> Widget<Message, Theme, Renderer>
+impl<'a, Message, I: Clone, E: Clone> Widget<Message, IcedTheme, Renderer>
     for RenderMedia<'a, Message, I, E>
 where
     Message: 'a,
@@ -544,7 +549,7 @@ where
         &self,
         tree: &Tree,
         renderer: &mut Renderer,
-        theme: &Theme,
+        theme: &IcedTheme,
         style: &renderer::Style,
         layout: Layout,
         cursor: mouse::Cursor,
@@ -574,7 +579,7 @@ where
         viewport: &iced::Rectangle,
         translation: Vector,
         window: Size,
-    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+    ) -> Vec<overlay::Element<'b, Message, IcedTheme, Renderer>> {
         let phase = tree.state.downcast_ref::<State>().phase;
         self.ensure_content(phase).overlay(
             &mut tree.children[0],
@@ -664,4 +669,29 @@ fn render_image_fallback<'a, Message>(radius: Radius, opacity: f32) -> Element<'
                 .background(Color::WHITE.scale_alpha(opacity))
         })
         .boxed()
+}
+
+pub fn blur_fallback<'a, T: 'a>(
+    blur_preview: Option<ImageHandle>,
+    theme: Theme,
+) -> Box<dyn Fn(Radius, f32) -> Element<'a, T>> {
+    if let Some(handle) = blur_preview {
+        Box::new(move |radius, opacity| {
+            w::image(handle.clone())
+                .width(Fill)
+                .height(Fill)
+                .border_radius(radius)
+                .opacity(opacity)
+                .content_fit(iced::ContentFit::Fill)
+                .boxed()
+        })
+    } else {
+        Box::new(move |radius, opacity| {
+            w::container(EMPTY_WIDGET)
+                .width(Fill)
+                .height(Fill)
+                .colored_rounded(theme.colors.offline.scale_alpha(opacity), radius)
+                .boxed()
+        })
+    }
 }

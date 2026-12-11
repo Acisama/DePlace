@@ -1,17 +1,24 @@
 use std::fmt::Display;
 
+#[cfg(feature = "iced")]
+use iced::advanced::image::Handle as ImageHandle;
 use matrix_sdk::{
     Media,
     media::{MediaFormat, MediaRequestParameters},
 };
 use matrix_sdk_ui::timeline::MemberProfileChange;
+#[cfg(feature = "iced")]
+use ruma::serde::Base64;
 use ruma::{
+    UInt,
     events::{
         RedactContent, StateEventContentChange, StaticStateEventContent,
         room::{MediaSource, member::Change},
     },
     presence::PresenceState,
 };
+
+use crate::formatting::fit_dimensions;
 
 pub trait MatrixClientExt {
     fn get_file_content(
@@ -177,4 +184,64 @@ macro_rules! get_change {
             |$arg| $body, // The compiler type-checks $arg as &T::PossiblyRedacted here
         )
     };
+}
+
+pub fn get_dimensions(
+    info: Option<(Option<UInt>, Option<UInt>)>,
+    max_width: f32,
+    max_height: f32,
+    min_width: f32,
+    min_height: f32,
+) -> (f32, f32) {
+    fit_dimensions(
+        info.as_ref()
+            .and_then(|i| {
+                i.0.map(|w| {
+                    let u: u64 = w.into();
+                    u as f32
+                })
+            })
+            .unwrap_or(max_width),
+        info.as_ref()
+            .and_then(|i| {
+                i.1.map(|h| {
+                    let u: u64 = h.into();
+                    u as f32
+                })
+            })
+            .unwrap_or(max_height),
+        max_width,
+        max_height,
+        min_width,
+        min_height,
+    )
+}
+
+#[cfg(feature = "iced")]
+pub fn blurhash_to_image(hash: &str) -> Option<ImageHandle> {
+    let width = 32;
+    let height = 32;
+
+    let pixels = match blurhash::decode(hash, width, height, 1.2) {
+        Ok(pixels) => pixels,
+        Err(e) => {
+            tracing::error!("Failed to decode blurhash: {:?}", e);
+            return None;
+        }
+    };
+
+    Some(ImageHandle::from_rgba(width, height, pixels))
+}
+
+#[cfg(feature = "iced")]
+pub fn thumbhash_to_image(hash: &Base64) -> Option<ImageHandle> {
+    let (width, height, pixels) = match thumbhash::thumb_hash_to_rgba(hash.as_bytes()) {
+        Ok(decoded) => decoded,
+        Err(e) => {
+            tracing::error!("Failed to decode thumbhash: {:?}", e);
+            return None;
+        }
+    };
+
+    Some(ImageHandle::from_rgba(width as u32, height as u32, pixels))
 }

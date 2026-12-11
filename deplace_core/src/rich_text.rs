@@ -5,15 +5,14 @@ use std::hash::Hash;
 
 use linkify::{LinkFinder, LinkKind};
 use ruma::{
-    OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedUserId,
-    matrix_uri::MatrixId,
+    OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, RoomId, matrix_uri::MatrixId,
 };
 use ruma_html::{
     Html, NodeData, NodeRef,
     matrix::{AnchorUri, CodeData, MatrixElement, OrderedListData},
 };
 
-use crate::colors::DePlaceColor;
+use crate::{Member, colors::DePlaceColor, member::ProfileStore};
 
 /// A Matrix message body that has been parsed from its `formatted_body` HTML representation.
 #[derive(Debug, Clone, PartialEq, Default, Hash)]
@@ -45,7 +44,7 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Hash)]
 pub enum Mention {
     User {
-        user_id: OwnedUserId,
+        member: Member,
         display_name: Option<String>,
     },
     Event {
@@ -98,14 +97,25 @@ struct InlineStyle {
 impl FormattedBody {
     /// Parses the `formatted_body` of a `m.text`/`m.emote`/`m.notice` message into a
     /// [`FormattedBody`].
-    pub fn parse_formatted_body(html: &str) -> FormattedBody {
+    pub fn parse_formatted_body(
+        html: &str,
+        profile_store: &ProfileStore,
+        room_id: &RoomId,
+    ) -> FormattedBody {
         let fragment = Html::parse(html);
 
         let mut blocks = Vec::new();
         let mut pending = Vec::new();
 
         for node in fragment.children() {
-            walk_block(node, &InlineStyle::default(), &mut blocks, &mut pending);
+            walk_block(
+                node,
+                &InlineStyle::default(),
+                &mut blocks,
+                &mut pending,
+                profile_store,
+                room_id,
+            );
         }
         flush_paragraph(&mut blocks, &mut pending);
 
@@ -125,9 +135,15 @@ impl FormattedBody {
     pub fn new(
         body: Option<&str>,
         formatted: Option<&ruma::events::room::message::FormattedBody>,
+        profile_store: &ProfileStore,
+        room_id: &RoomId,
     ) -> Option<FormattedBody> {
         if let Some(formatted) = formatted {
-            Some(FormattedBody::parse_formatted_body(&formatted.body))
+            Some(FormattedBody::parse_formatted_body(
+                &formatted.body,
+                profile_store,
+                room_id,
+            ))
         } else {
             body.map(FormattedBody::from_text)
         }
@@ -166,12 +182,24 @@ fn flush_paragraph(blocks: &mut Vec<Block>, pending: &mut Vec<Inline>) {
 
 /// Parses the block-level children of a node (e.g. a `<li>` or `<blockquote>`) into a list of
 /// [`Block`]s.
-fn parse_blocks(node: NodeRef, style: &InlineStyle) -> Vec<Block> {
+fn parse_blocks(
+    node: NodeRef,
+    style: &InlineStyle,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
+) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut pending = Vec::new();
 
     for child in node.children() {
-        walk_block(child, style, &mut blocks, &mut pending);
+        walk_block(
+            child,
+            style,
+            &mut blocks,
+            &mut pending,
+            profile_store,
+            room_id,
+        );
     }
     flush_paragraph(&mut blocks, &mut pending);
 
@@ -185,13 +213,15 @@ fn walk_block(
     style: &InlineStyle,
     blocks: &mut Vec<Block>,
     pending: &mut Vec<Inline>,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
 ) {
     let elem = match node.as_element() {
         Some(elem) => elem,
         // Text (or anything else) found outside of a block tag is still part of the surrounding
         // paragraph.
         None => {
-            walk_inline(node, style, pending);
+            walk_inline(node, style, pending, profile_store, room_id);
             return;
         }
     };
@@ -201,7 +231,7 @@ fn walk_block(
             flush_paragraph(blocks, pending);
             let mut content = Vec::new();
             for child in node.children() {
-                walk_inline(child, style, &mut content);
+                walk_inline(child, style, &mut content, profile_store, room_id);
             }
             trim_trailing_blank(&mut content);
             if !content.is_empty() {
@@ -212,7 +242,7 @@ fn walk_block(
             flush_paragraph(blocks, pending);
             let mut content = Vec::new();
             for child in node.children() {
-                walk_inline(child, style, &mut content);
+                walk_inline(child, style, &mut content, profile_store, room_id);
             }
             blocks.push(Block::Heading {
                 level: heading.level.value(),
@@ -221,12 +251,33 @@ fn walk_block(
         }
         MatrixElement::Blockquote => {
             flush_paragraph(blocks, pending);
-            blocks.push(Block::BlockQuote(parse_blocks(node, style)));
+            blocks.push(Block::BlockQuote(parse_blocks(
+                node,
+                style,
+                profile_store,
+                room_id,
+            )));
         }
-        MatrixElement::Ul => finish_list(node, style, blocks, pending, false, None),
-        MatrixElement::Ol(OrderedListData { start, .. }) => {
-            finish_list(node, style, blocks, pending, true, start)
-        }
+        MatrixElement::Ul => finish_list(
+            node,
+            style,
+            blocks,
+            pending,
+            false,
+            None,
+            profile_store,
+            room_id,
+        ),
+        MatrixElement::Ol(OrderedListData { start, .. }) => finish_list(
+            node,
+            style,
+            blocks,
+            pending,
+            true,
+            start,
+            profile_store,
+            room_id,
+        ),
         MatrixElement::Pre => {
             flush_paragraph(blocks, pending);
             let code_child = node.children().find(|child| {
@@ -257,11 +308,12 @@ fn walk_block(
             blocks.push(Block::ThematicBreak);
         }
         // Not a recognized block tag: treat it like inline content so its text isn't lost.
-        _ => walk_inline(node, style, pending),
+        _ => walk_inline(node, style, pending, profile_store, room_id),
     }
 }
 
 /// Finishes parsing a `<ul>`/`<ol>` element into a [`Block::List`].
+#[allow(clippy::too_many_arguments)]
 fn finish_list(
     node: NodeRef,
     style: &InlineStyle,
@@ -269,6 +321,8 @@ fn finish_list(
     pending: &mut Vec<Inline>,
     ordered: bool,
     start: Option<i64>,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
 ) {
     flush_paragraph(blocks, pending);
     let items = node
@@ -279,7 +333,7 @@ fn finish_list(
                 Some(MatrixElement::Li)
             )
         })
-        .map(|li| parse_blocks(li, style))
+        .map(|li| parse_blocks(li, style, profile_store, room_id))
         .collect();
     blocks.push(Block::List {
         ordered,
@@ -289,7 +343,13 @@ fn finish_list(
 }
 
 /// Walks a node that can appear at inline level, pushing [`Inline`]s into `out`.
-fn walk_inline(node: NodeRef, style: &InlineStyle, out: &mut Vec<Inline>) {
+fn walk_inline(
+    node: NodeRef,
+    style: &InlineStyle,
+    out: &mut Vec<Inline>,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
+) {
     let elem = match node.as_element() {
         Some(elem) => elem,
         None => {
@@ -302,52 +362,92 @@ fn walk_inline(node: NodeRef, style: &InlineStyle, out: &mut Vec<Inline>) {
 
     match elem.to_matrix().element {
         MatrixElement::Br => out.push(Inline::LineBreak),
-        MatrixElement::B | MatrixElement::Strong => with_style(node, style, out, |s| s.bold = true),
-        MatrixElement::I | MatrixElement::Em => with_style(node, style, out, |s| s.italic = true),
-        MatrixElement::U => with_style(node, style, out, |s| s.underline = true),
-        MatrixElement::S | MatrixElement::Del => {
-            with_style(node, style, out, |s| s.strikethrough = true)
+        MatrixElement::B | MatrixElement::Strong => {
+            with_style(node, style, out, |s| s.bold = true, profile_store, room_id)
         }
-        MatrixElement::Code(_) => with_style(node, style, out, |s| s.code = true),
+        MatrixElement::I | MatrixElement::Em => with_style(
+            node,
+            style,
+            out,
+            |s| s.italic = true,
+            profile_store,
+            room_id,
+        ),
+        MatrixElement::U => with_style(
+            node,
+            style,
+            out,
+            |s| s.underline = true,
+            profile_store,
+            room_id,
+        ),
+        MatrixElement::S | MatrixElement::Del => with_style(
+            node,
+            style,
+            out,
+            |s| s.strikethrough = true,
+            profile_store,
+            room_id,
+        ),
+        MatrixElement::Code(_) => {
+            with_style(node, style, out, |s| s.code = true, profile_store, room_id)
+        }
         MatrixElement::Span(span) => {
             let background = span.bg_color.and_then(|c| parse_color(&c));
             let color = span.color.and_then(|c| parse_color(&c));
             let spoiler = span.spoiler.map(|s| s.to_string());
-            with_style(node, style, out, move |s| {
-                if background.is_some() {
-                    s.background = background;
-                }
-                if color.is_some() {
-                    s.color = color;
-                }
-                if spoiler.is_some() {
-                    s.spoiler = spoiler;
-                }
-            });
+            with_style(
+                node,
+                style,
+                out,
+                move |s| {
+                    if background.is_some() {
+                        s.background = background;
+                    }
+                    if color.is_some() {
+                        s.color = color;
+                    }
+                    if spoiler.is_some() {
+                        s.spoiler = spoiler;
+                    }
+                },
+                profile_store,
+                room_id,
+            );
         }
-        MatrixElement::A(anchor) => match anchor.href.and_then(mention_or_link) {
-            Some(LinkTarget::Mention(Mention::User { user_id, .. })) => {
+        MatrixElement::A(anchor) => match anchor
+            .href
+            .and_then(|href| mention_or_link(href, profile_store, room_id))
+        {
+            Some(LinkTarget::Mention(Mention::User { member, .. })) => {
                 let name = extract_text(&node);
                 let name = (!name.trim().is_empty()).then_some(name);
                 out.push(Inline::Mention(Mention::User {
-                    user_id,
+                    member,
                     display_name: name,
                 }));
             }
             Some(LinkTarget::Mention(mention)) => out.push(Inline::Mention(mention)),
             Some(LinkTarget::Url(url)) => {
-                with_style(node, style, out, move |s| s.link = Some(url));
+                with_style(
+                    node,
+                    style,
+                    out,
+                    move |s| s.link = Some(url),
+                    profile_store,
+                    room_id,
+                );
             }
             None => {
                 for child in node.children() {
-                    walk_inline(child, style, out);
+                    walk_inline(child, style, out, profile_store, room_id);
                 }
             }
         },
         // Not a recognized inline tag: keep its text content.
         _ => {
             for child in node.children() {
-                walk_inline(child, style, out);
+                walk_inline(child, style, out, profile_store, room_id);
             }
         }
     }
@@ -360,11 +460,13 @@ fn with_style(
     style: &InlineStyle,
     out: &mut Vec<Inline>,
     apply: impl FnOnce(&mut InlineStyle),
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
 ) {
     let mut child_style = style.clone();
     apply(&mut child_style);
     for child in node.children() {
-        walk_inline(child, &child_style, out);
+        walk_inline(child, &child_style, out, profile_store, room_id);
     }
 }
 
@@ -415,19 +517,31 @@ enum LinkTarget {
 
 /// Recognizes `matrix:` and `https://matrix.to` URIs pointing to a user as mentions; anything
 /// else (including mentions of rooms, aliases or events) is kept as a plain link.
-fn mention_or_link(href: AnchorUri) -> Option<LinkTarget> {
+fn mention_or_link(
+    href: AnchorUri,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
+) -> Option<LinkTarget> {
     match href {
-        AnchorUri::Matrix(uri) => mention_from_id(uri.id().clone()).map(LinkTarget::Mention),
-        AnchorUri::MatrixTo(uri) => mention_from_id(uri.id().clone()).map(LinkTarget::Mention),
+        AnchorUri::Matrix(uri) => {
+            mention_from_id(uri.id().clone(), profile_store, room_id).map(LinkTarget::Mention)
+        }
+        AnchorUri::MatrixTo(uri) => {
+            mention_from_id(uri.id().clone(), profile_store, room_id).map(LinkTarget::Mention)
+        }
         AnchorUri::Other(url) => Some(LinkTarget::Url(url.to_string())),
         _ => None,
     }
 }
 
-fn mention_from_id(id: MatrixId) -> Option<Mention> {
+fn mention_from_id(
+    id: MatrixId,
+    profile_store: &ProfileStore,
+    room_id: &RoomId,
+) -> Option<Mention> {
     match id {
         MatrixId::User(user_id) => Some(Mention::User {
-            user_id,
+            member: profile_store.get_member(room_id, &user_id),
             display_name: None,
         }),
         MatrixId::Event(room_id, event_id) => Some(Mention::Event {

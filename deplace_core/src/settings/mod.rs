@@ -138,7 +138,6 @@ pub enum SystemMessageType {
     CallMember,
     MembershipChange,
     ProfileChange,
-    RtcNotification,
     PolicyRuleRoom,
     PolicyRuleServer,
     PolicyRuleUser,
@@ -164,7 +163,6 @@ pub enum SystemMessageType {
 const DEFAULT_SYSTEM_MESSAGES: EnumSet<SystemMessageType> = enum_set!(
     SystemMessageType::MembershipChange
         | SystemMessageType::ProfileChange
-        | SystemMessageType::RtcNotification
         | SystemMessageType::RoomCreate
         | SystemMessageType::RoomEncryption
         | SystemMessageType::RoomPinnedEvents
@@ -178,11 +176,7 @@ pub const SYSTEM_MESSAGE_MODES: &[(&str, &str, EnumSet<SystemMessageType>)] = &[
     (
         "Discord",
         "Only show discord-like system messages",
-        enum_set!(
-            SystemMessageType::MembershipChange
-                | SystemMessageType::RoomPinnedEvents
-                | SystemMessageType::RtcNotification
-        ),
+        enum_set!(SystemMessageType::MembershipChange | SystemMessageType::RoomPinnedEvents),
     ),
     (
         "Default",

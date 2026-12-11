@@ -180,9 +180,9 @@ where
                     ButtonStyle::default()
                         .text_colors(
                             if is_active {
-                                theme.text.dim
-                            } else {
                                 theme.colors.success
+                            } else {
+                                theme.text.dim
                             },
                             theme.text.normal,
                         )
@@ -228,9 +228,9 @@ where
                 ButtonStyle::default()
                     .text_colors(
                         if is_active {
-                            theme.text.dim
-                        } else {
                             theme.colors.success
+                        } else {
+                            theme.text.dim
                         },
                         theme.text.normal,
                     )

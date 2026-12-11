@@ -310,7 +310,7 @@ impl RoomStore {
 
     pub fn get_all_rooms(&self) -> Vec<DePlaceRoom> {
         let mut rooms: Vec<DePlaceRoom> = self.room_map.iter().map(|e| e.value().clone()).collect();
-        rooms.sort_by(|a, b| a.room_id().cmp(b.room_id()));
+        rooms.sort_by(|a, b| a.room_id_ref().cmp(b.room_id_ref()));
         rooms
     }
 
@@ -372,7 +372,7 @@ impl RoomStore {
         self.home_rooms
             .get()
             .iter()
-            .any(|room| room.room_id() == room_id)
+            .any(|room| room.room_id_ref() == room_id)
     }
 
     pub fn servers(&self) -> Arc<Vec<OwnedRoomId>> {

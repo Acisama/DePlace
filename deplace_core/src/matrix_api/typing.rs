@@ -8,7 +8,7 @@ use crate::{Member, state::AppState};
 pub async fn handle_typing_notice(event: SyncTypingEvent, room: Room, state: Ctx<AppState>) {
     let dp_room = state.room_store_ref().get_room_from_room(&room);
 
-    let room_id = dp_room.room_id();
+    let room_id = dp_room.room_id_ref();
 
     let own_user_id = &state.own_device_ref().user_id;
 
