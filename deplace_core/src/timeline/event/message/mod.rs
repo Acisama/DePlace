@@ -82,7 +82,7 @@ impl Message {
             .map(|(user_id, _)| {
                 (
                     state.profile_store_ref().get_member(room_id, user_id),
-                    Arc::new(format!("read-ny:{identifier:?}:{user_id}")),
+                    Arc::new(format!("read-by:{room_id:?}:{user_id}")),
                 )
             })
             .collect();
