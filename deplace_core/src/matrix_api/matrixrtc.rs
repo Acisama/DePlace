@@ -584,6 +584,21 @@ async fn join_call_in_steps(
         livekit_focus_info.url.to_string(),
     ));
 
+    // Only the one who starts a call rings for it, everyone else joining an
+    // ongoing call just appears
+    let ring = match call_roster(&room.room).await {
+        Ok(roster) => roster.iter().all(|(user, device, _)| {
+            user == own_device.user_id.as_str() && device == own_device.device_id.as_str()
+        }),
+        Err(error) => {
+            event!(
+                Level::WARN,
+                "Could not read who is already in the call, so nobody is rung: {error:#}"
+            );
+            false
+        }
+    };
+
     let call_content = CallMemberEventContent::new(
         Application::Call(CallApplicationContent::new(
             "".to_string(),
@@ -628,6 +643,7 @@ async fn join_call_in_steps(
         response.event_id,
         service_url.to_string(),
         jwt.to_string(),
+        ring,
         audio,
         livekit_room_manager,
         call_registry,
@@ -663,6 +679,7 @@ async fn finish_joining_call(
     joined_event_id: matrix_sdk::ruma::OwnedEventId,
     service_url: String,
     jwt: String,
+    ring: bool,
     audio: AudioThread,
     livekit_room_manager: LiveKitRoomManager,
     call_registry: CallRegistry,
@@ -670,20 +687,23 @@ async fn finish_joining_call(
 ) -> anyhow::Result<Arc<crate::call::LivekitCall>> {
     let mut e2ee_options: Option<E2eeOptions> = None;
 
-    let mut notification_event = RtcNotificationEventContent::new(
-        MilliSecondsSinceUnixEpoch::now(),
-        Duration::from_mins(1),
-        matrix_sdk::ruma::events::rtc::notification::NotificationType::Ring,
-    );
-    notification_event.mentions = Some(Mentions::with_room_mention());
-    notification_event.call_intent =
-        Some(matrix_sdk::ruma::events::rtc::notification::CallIntent::Audio);
-    notification_event.relates_to = Some(Reference::new(joined_event_id));
-
     let room = &dp_room.room;
-    room.send(notification_event).await?;
 
-    event!(Level::DEBUG, "Sent notification event into matrix room");
+    if ring {
+        let mut notification_event = RtcNotificationEventContent::new(
+            MilliSecondsSinceUnixEpoch::now(),
+            Duration::from_mins(1),
+            matrix_sdk::ruma::events::rtc::notification::NotificationType::Ring,
+        );
+        notification_event.mentions = Some(Mentions::with_room_mention());
+        notification_event.call_intent =
+            Some(matrix_sdk::ruma::events::rtc::notification::CallIntent::Audio);
+        notification_event.relates_to = Some(Reference::new(joined_event_id));
+
+        room.send(notification_event).await?;
+
+        event!(Level::DEBUG, "Sent notification event into matrix room");
+    }
 
     if dp_room.room.encryption_state().is_encrypted() {
         let key_provider = KeyProvider::new(KeyProviderOptions {
