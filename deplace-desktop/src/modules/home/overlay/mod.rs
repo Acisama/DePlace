@@ -126,6 +126,7 @@ impl Overlay {
         let was_video =
             matches!(&self.overlay_state, Some(OverlayState::Media(media)) if media.is_video());
         self.overlay_state = None;
+        self.settings.stop_audio_test();
         was_video.then_some(OverlayAction::ExitFullscreen)
     }
 

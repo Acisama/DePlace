@@ -1,9 +1,9 @@
 use crate::{common::*, components::profile::OpenMediaOverlayExt};
+use audio::{AudioSection, AudioSectionMessage};
 use components::{
-    AppearanceSection, AppearanceSectionAction, AppearanceSectionMessage, AudioSection,
-    AudioSectionAction, AudioSectionMessage, ChatsSection, ChatsSectionAction, ChatsSectionMessage,
-    GeneralSection, GeneralSectionAction, GeneralSectionMessage, UpdatesSection,
-    UpdatesSectionAction, UpdatesSectionMessage,
+    AppearanceSection, AppearanceSectionAction, AppearanceSectionMessage, ChatsSection,
+    ChatsSectionAction, ChatsSectionMessage, GeneralSection, GeneralSectionAction,
+    GeneralSectionMessage, UpdatesSection, UpdatesSectionAction, UpdatesSectionMessage,
 };
 use deplace_core::{OwnProfile, settings::SettingsSection};
 use iced::{
@@ -18,6 +18,7 @@ use super::OverlayMediaType;
 
 pub const SETTINGS_INPUT_ID: &str = "settings_input";
 
+mod audio;
 mod components;
 mod widgets;
 
@@ -70,7 +71,7 @@ impl SettingsView {
         Self {
             general: GeneralSection::new(settings.clone()),
             appearance: AppearanceSection::new(settings.clone()),
-            audio: AudioSection::new(settings.clone()),
+            audio: AudioSection::new(state.audio()),
             chats: ChatsSection::new(settings.clone()),
             updates: UpdatesSection::new(settings.clone()),
 
@@ -79,12 +80,21 @@ impl SettingsView {
             own_profile: state.own_profile(),
         }
     }
+
+    /// Stops a running microphone test, so closing the settings doesn't
+    /// leave it recording.
+    pub fn stop_audio_test(&self) {
+        self.audio.stop_test();
+    }
 }
 
 impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
     fn update(&mut self, message: SettingsMessage) -> Option<SettingsAction> {
         match message {
             SettingsMessage::ChangeSection(section) => {
+                if section != SettingsSection::Audio {
+                    self.audio.stop_test();
+                }
                 self.active_section = section;
                 None
             }
@@ -94,9 +104,10 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsMessage::Appearance(msg) => match self.appearance.update(msg)? {
                 AppearanceSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },
-            SettingsMessage::Audio(msg) => match self.audio.update(msg)? {
-                AudioSectionAction::Run(task) => Some(SettingsAction::Run(task)),
-            },
+            SettingsMessage::Audio(msg) => {
+                let _ = self.audio.update(msg);
+                None
+            }
             SettingsMessage::Chats(msg) => match self.chats.update(msg)? {
                 ChatsSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },

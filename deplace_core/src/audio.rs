@@ -57,6 +57,7 @@ use tokio::sync::watch;
 use tracing::{Level, event};
 
 use crate::Shared;
+use crate::call::VolumeCell;
 
 /// The sample rate LiveKit sends and the sound device wants
 const OUTPUT_SAMPLE_RATE: u32 = 48_000;
@@ -64,6 +65,9 @@ const OUTPUT_SAMPLE_RATE: u32 = 48_000;
 const OUTPUT_CHANNELS: u16 = 2;
 /// How much audio may pile up before the oldest samples are dropped
 const MAX_BUFFERED_SAMPLES: usize = 12_000;
+/// The output asks for 10 ms of sound at a time, which keeps the delay
+/// from microphone to speaker short.
+const OUTPUT_BUFFER_FRAMES: u32 = OUTPUT_SAMPLE_RATE / 100;
 /// How often the audio thread checks for device changes
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How long the output may go unused before its connection is closed
@@ -246,6 +250,9 @@ struct MicSlot {
     /// The buffer the microphone fills. Kept so the handle stays valid
     /// across device switches and retry gaps.
     samples: Arc<MicSamples>,
+    /// True while the microphone is played back through the output, so the
+    /// output stays open during a test.
+    monitor: bool,
 }
 
 /// Opens the output the system default points at right now.
@@ -258,7 +265,11 @@ fn open_default_output() -> Result<MixerDeviceSink> {
 /// sound that goes nowhere is blamed on the wrong device otherwise.
 fn open_output(device: &cpal::Device) -> Result<MixerDeviceSink> {
     let device_sink = DeviceSinkBuilder::from_device(device.clone())
-        .and_then(|builder| builder.open_stream())
+        .and_then(|builder| {
+            builder
+                .with_buffer_size(cpal::BufferSize::Fixed(OUTPUT_BUFFER_FRAMES))
+                .open_stream()
+        })
         .with_context(|| format!("Could not open the output device {}", device_name(device)))?;
 
     event!(
@@ -574,6 +585,15 @@ impl Audio {
     /// Starts recording the default or chosen microphone, drop the
     /// handle to stop it.
     fn microphone(&mut self, cmd_tx: &std::sync::mpsc::Sender<Command>) -> Result<Microphone> {
+        self.microphone_with(cmd_tx, None)
+    }
+
+    /// The same, but it can play the recording back while it records.
+    fn microphone_with(
+        &mut self,
+        cmd_tx: &std::sync::mpsc::Sender<Command>,
+        monitor: Option<MicMonitor>,
+    ) -> Result<Microphone> {
         let device = match &self.input_device {
             Some(device) => device.clone(),
             None => default_input_device().context("There is no default microphone")?,
@@ -583,7 +603,10 @@ impl Audio {
             .default_input_config()
             .context("Could not read the microphone's format")?;
 
-        let samples = Arc::new(MicSamples::default());
+        let samples = Arc::new(MicSamples {
+            monitor,
+            ..Default::default()
+        });
         let stream = build_mic_stream(&device, &config, Arc::clone(&samples))?;
         stream.play().context("Could not start the microphone")?;
 
@@ -594,6 +617,7 @@ impl Audio {
             MicSlot {
                 stream: Some(stream),
                 samples: Arc::clone(&samples),
+                monitor: false,
             },
         );
 
@@ -602,6 +626,47 @@ impl Audio {
             samples,
             cmd_tx: cmd_tx.clone(),
         })
+    }
+
+    /// Records the microphone and plays it back right away, and writes how
+    /// loud it is into the level (0.0 for silence, 1.0 for full volume).
+    fn microphone_monitor(
+        &mut self,
+        cmd_tx: &std::sync::mpsc::Sender<Command>,
+        level: Arc<VolumeCell>,
+    ) -> Result<MicrophoneMonitor> {
+        // The recording goes into the same buffer the call players use, so
+        // the test sounds like a call sounds.
+        let playback = Arc::new(SharedSamples::with_target(
+            MAX_BUFFERED_SAMPLES,
+            jitter_target_for(MONITOR_JITTER_TARGET_MILLIS),
+        ));
+        let microphone = self.microphone_with(
+            cmd_tx,
+            Some(MicMonitor {
+                playback: Arc::clone(&playback),
+                level,
+            }),
+        )?;
+        // The microphone runs now, so it counts as keeping the output busy
+        // and the idle check leaves the output open during the test.
+        if let Some(slot) = self.mics.get_mut(&microphone.id) {
+            slot.monitor = true;
+        }
+
+        self.open()?;
+        let sink = Player::connect_new(self.output.as_ref().expect("just opened").mixer());
+        sink.append(FrameSource::new(playback));
+
+        Ok(MicrophoneMonitor {
+            _microphone: microphone,
+            _sound: Sound { sink },
+        })
+    }
+
+    /// True while a microphone test runs, so the output is not closed.
+    fn monitor_open(&self) -> bool {
+        self.mics.values().any(|slot| slot.monitor)
     }
 
     /// Whether live call players are waiting for a working device, so a
@@ -782,6 +847,12 @@ enum Command {
     Microphone {
         reply: oneshot::Sender<Result<Microphone>>,
     },
+    /// Answers over a plain channel, so the caller can wait for it without
+    /// a runtime.
+    MicrophoneMonitor {
+        level: Arc<VolumeCell>,
+        reply: std::sync::mpsc::Sender<Result<MicrophoneMonitor>>,
+    },
     StopMicrophone {
         id: u64,
     },
@@ -863,6 +934,9 @@ impl AudioThread {
                             Command::Microphone { reply } => {
                                 drop(reply.send(audio.microphone(&stop_tx)));
                             }
+                            Command::MicrophoneMonitor { level, reply } => {
+                                drop(reply.send(audio.microphone_monitor(&stop_tx, level)));
+                            }
                             Command::StopMicrophone { id } => {
                                 audio.stop_microphone(id);
                             }
@@ -915,6 +989,7 @@ impl AudioThread {
                             // spins on a single core forever. Kill it
                             if audio.output.is_some()
                                 && !audio.frame_players_open()
+                                && !audio.monitor_open()
                                 && audio.last_output_use.elapsed() >= OUTPUT_IDLE_CLOSE_AFTER
                             {
                                 event!(
@@ -1030,6 +1105,24 @@ impl AudioThread {
 
         reply_rx
             .await
+            .context("The audio thread died mid-request")?
+    }
+
+    /// Records the microphone and plays it back right away, and writes how
+    /// loud it is into the level. This waits for the sound device, so call it
+    /// away from the UI thread.
+    pub fn start_microphone_monitor(&self, level: Arc<VolumeCell>) -> Result<MicrophoneMonitor> {
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+
+        self.cmd_tx
+            .send(Command::MicrophoneMonitor {
+                level,
+                reply: reply_tx,
+            })
+            .context("The audio thread is gone")?;
+
+        reply_rx
+            .recv()
             .context("The audio thread died mid-request")?
     }
 
@@ -1260,6 +1353,21 @@ impl Microphone {
     }
 }
 
+/// A microphone that is played back on the output while it records, so you
+/// can hear yourself. Dropping it stops both.
+pub struct MicrophoneMonitor {
+    /// Dropping the sound stops the playback.
+    _sound: Sound,
+    /// Dropping the microphone stops the recording.
+    _microphone: Microphone,
+}
+
+/// Turns an average volume into 0.0 for silence and 1.0 for full volume,
+/// spread over the 60 dB between the noise floor and the top of the scale.
+fn loudness(rms: f32) -> f32 {
+    ((20.0 * rms.max(1e-4).log10() + 60.0) / 60.0).clamp(0.0, 1.0)
+}
+
 /// The buffer cpal fills and the microphone handle reads from.
 #[derive(Default)]
 struct MicSamples {
@@ -1267,6 +1375,37 @@ struct MicSamples {
     /// True while recording is paused and incoming sound is thrown away.
     muted: AtomicBool,
     overflows: AtomicU64,
+    /// Set while the recording is played back, as in the microphone test.
+    monitor: Option<MicMonitor>,
+}
+
+/// Where a tested microphone plays back, and where its volume is reported.
+struct MicMonitor {
+    playback: Arc<SharedSamples>,
+    level: Arc<VolumeCell>,
+}
+
+impl MicMonitor {
+    /// Adds one recorded chunk to the playback buffer and reports how loud
+    /// it is.
+    fn push(&self, mono: &[f32]) {
+        let mut sum = 0.0;
+        for sample in mono {
+            sum += sample * sample;
+        }
+        self.level.set(loudness((sum / mono.len() as f32).sqrt()));
+
+        let stereo: Vec<f32> = mono.iter().flat_map(|&sample| [sample, sample]).collect();
+        let mut producer = self
+            .playback
+            .producer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (pushed, _remainder) = producer.push_partial_slice(&stereo);
+        if pushed.len() < stereo.len() {
+            self.playback.overflows.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 }
 
 /// How much the microphone buffers before it hands samples over, 10 ms of
@@ -1340,6 +1479,10 @@ fn push_mic_chunk(chunk: &[f32], channels: usize, sample_rate: u32, samples: &Ar
         .collect();
 
     let converted = resample(&mono, sample_rate);
+
+    if let Some(monitor) = &samples.monitor {
+        monitor.push(&converted);
+    }
 
     let mut queue = samples
         .queue
@@ -1506,16 +1649,20 @@ impl SharedSamples {
     /// An empty buffer that fits `capacity` samples (stereo-interleaved)
     /// with the default jitter target of [`JITTER_TARGET_MILLIS`].
     fn new(capacity: usize) -> Self {
-        Self::with_target(capacity, jitter_target_samples())
+        Self::with_target(capacity, jitter_target_for(JITTER_TARGET_MILLIS))
     }
 }
 
 /// How much audio to buffer before playback starts (or resumes).
 const JITTER_TARGET_MILLIS: u64 = 80;
 
-/// [`JITTER_TARGET_MILLIS`] as stereo-interleaved samples at 48 kHz.
-const fn jitter_target_samples() -> usize {
-    (JITTER_TARGET_MILLIS * OUTPUT_SAMPLE_RATE as u64 * OUTPUT_CHANNELS as u64 / 1000) as usize
+/// The same for the microphone test. Nothing travels over a network there,
+/// so a short buffer is enough and you hear yourself sooner.
+const MONITOR_JITTER_TARGET_MILLIS: u64 = 20;
+
+/// Turns a length in milliseconds into that many stereo samples at 48 kHz.
+const fn jitter_target_for(millis: u64) -> usize {
+    (millis * OUTPUT_SAMPLE_RATE as u64 * OUTPUT_CHANNELS as u64 / 1000) as usize
 }
 
 /// Turns a LiveKit frame into the f32 stereo 48 kHz samples the device wants.
