@@ -118,7 +118,7 @@ impl MatrixAttachment {
             .pick_files()
             .await
         else {
-            tracing::warn!("No files selected");
+            tracing::debug!("No files selected");
             return Vec::new();
         };
 
@@ -188,7 +188,7 @@ impl MatrixAttachment {
             .pick_folder()
             .await
         else {
-            tracing::warn!("No folder selected");
+            tracing::debug!("No folder selected");
             return None;
         };
 
@@ -309,7 +309,7 @@ pub async fn download_file_to_picked(source: MediaSource, filename: String, stat
         .save_file()
         .await
     else {
-        tracing::error!("No path to save file selected");
+        tracing::debug!("No path to save file selected");
         return;
     };
 
