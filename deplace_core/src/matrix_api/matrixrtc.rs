@@ -53,6 +53,7 @@ use matrix_sdk::ruma::events::{
     StateEventType, SyncStateEvent,
 };
 use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId};
 use matrix_sdk::{Client, ruma::RoomId};
 // use ringbuf::HeapCons;
 // use ringbuf::traits::{Consumer, Observer, Producer, Split};
@@ -1287,6 +1288,55 @@ fn build_encryption_keys_payload(
     })
 }
 
+/// How often we try to reach everyone, and the pause between tries.
+const KEY_DISTRIBUTION_ATTEMPTS: usize = 3;
+const KEY_DISTRIBUTION_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// Looks a device up, asking the server for its user's device list when we do
+/// not know it yet. Without that, a device we have never seen gets no key and
+/// its owner stays silent for us.
+async fn resolve_device(
+    client: &Client,
+    user: &OwnedUserId,
+    device_id: &OwnedDeviceId,
+) -> Option<matrix_sdk::encryption::identities::Device> {
+    let encryption = client.encryption();
+
+    if let Ok(Some(device)) = encryption.get_device(user, device_id).await {
+        return Some(device);
+    }
+
+    event!(
+        Level::DEBUG,
+        "{device_id} of {user} is unknown to us, asking the server for its device list"
+    );
+    if let Err(e) = encryption.request_user_identity(user).await {
+        event!(
+            Level::WARN,
+            "Could not request the device list of {user}: {e}"
+        );
+        return None;
+    }
+
+    match encryption.get_device(user, device_id).await {
+        Ok(Some(device)) => Some(device),
+        Ok(None) => {
+            event!(
+                Level::DEBUG,
+                "{device_id} of {user} is in the call but unknown to us, skipping it in call key distribution"
+            );
+            None
+        }
+        Err(e) => {
+            event!(
+                Level::WARN,
+                "Could not look up {device_id} of {user} for call key distribution: {e}"
+            );
+            None
+        }
+    }
+}
+
 /// Sends one of our call encryption keys to every other device in the call
 /// via per-device encrypted to-device events, the way Element does and god intended
 async fn send_encryption_keys(
@@ -1312,8 +1362,10 @@ async fn send_encryption_keys(
         state_events.len()
     );
 
-    let mut recipients = Vec::new();
     let client = room.client();
+
+    // Everyone in the call we owe a copy of our key
+    let mut wanted: Vec<(OwnedUserId, OwnedDeviceId)> = Vec::new();
 
     for raw in state_events {
         let Ok(SyncOrStrippedState::Sync(ev)) = raw.deserialize() else {
@@ -1356,37 +1408,8 @@ async fn send_encryption_keys(
                 continue;
             }
 
-            match client.encryption().get_device(user, device_id).await {
-                Ok(Some(device)) => recipients.push(device),
-                Ok(None) => event!(
-                    Level::INFO,
-                    "{device_id} of {user} is in the call but unknown to us, skipping it in call key distribution"
-                ),
-                Err(e) => event!(
-                    Level::WARN,
-                    "Could not look up {device_id} of {user} for call key distribution: {e}"
-                ),
-            }
+            wanted.push((user.to_owned(), device_id.to_owned()));
         }
-    }
-
-    event!(
-        Level::DEBUG,
-        "Call key distribution: {} recipient device(s) resolved: {:?}, sending index {}",
-        recipients.len(),
-        recipients
-            .iter()
-            .map(|device| format!("{}:{}", device.user_id(), device.device_id()))
-            .collect::<Vec<_>>(),
-        index
-    );
-
-    if recipients.is_empty() {
-        event!(
-            Level::INFO,
-            "No other call participants to send an encryption key to"
-        );
-        return Ok(());
     }
 
     // The shape of Element Call's current dialect, which every reader in the
@@ -1403,29 +1426,60 @@ async fn send_encryption_keys(
     let raw_payload: Raw<AnyToDeviceEventContent> =
         serde_json::from_str(&serde_json::to_string(&payload)?)?;
 
-    let recipient_count = recipients.len();
-    let failures = room
-        .client()
-        .encryption()
-        .encrypt_and_send_raw_to_device(
-            recipients.iter().collect(),
-            "io.element.call.encryption_keys",
-            raw_payload,
-            Default::default(),
-        )
-        .await?;
+    // A client that just logged in knows no devices yet, so its first send can
+    // reach nobody. That is why we try a few times instead of once.
+    for attempt in 1..=KEY_DISTRIBUTION_ATTEMPTS {
+        let mut recipients = Vec::new();
+        let mut unresolved = 0;
 
-    if failures.is_empty() {
+        for (user, device_id) in &wanted {
+            match resolve_device(&client, user, device_id).await {
+                Some(device) => recipients.push(device),
+                None => unresolved += 1,
+            }
+        }
+
         event!(
-            Level::INFO,
-            "Finished distributing the call encryption key to {recipient_count} device(s)"
+            Level::DEBUG,
+            "Call key distribution: {} recipient device(s) resolved, {unresolved} still unknown, sending index {index}",
+            recipients.len()
         );
-    } else {
-        event!(
-            Level::WARN,
-            "Could not send the call encryption key to {} of {recipient_count} device(s)",
-            failures.len()
-        );
+
+        if recipients.is_empty() {
+            event!(
+                Level::INFO,
+                "No other call participants to send an encryption key to"
+            );
+        } else {
+            let recipient_count = recipients.len();
+            let failures = client
+                .encryption()
+                .encrypt_and_send_raw_to_device(
+                    recipients.iter().collect(),
+                    "io.element.call.encryption_keys",
+                    raw_payload.clone(),
+                    Default::default(),
+                )
+                .await?;
+
+            if failures.is_empty() {
+                event!(
+                    Level::INFO,
+                    "Finished distributing the call encryption key to {recipient_count} device(s)"
+                );
+            } else {
+                event!(
+                    Level::WARN,
+                    "Could not send the call encryption key to {} of {recipient_count} device(s)",
+                    failures.len()
+                );
+            }
+        }
+
+        if unresolved == 0 || attempt == KEY_DISTRIBUTION_ATTEMPTS {
+            break;
+        }
+        tokio::time::sleep(KEY_DISTRIBUTION_RETRY_DELAY).await;
     }
 
     Ok(())
