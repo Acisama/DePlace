@@ -225,6 +225,10 @@ impl TimelineState {
                     })
                 }
                 SimpleTimelineEvent::TimelineStart => {
+                    if next.is_none() {
+                        continue;
+                    }
+
                     current_run = None;
                     visible.push(TimelineEvent::TimelineStart)
                 }
