@@ -359,6 +359,15 @@ impl RoomCall {
         self.join_cancel_token().is_cancelled()
     }
 
+    /// Called when a join failed. There is no stream left to wait for, so
+    /// our own card stops showing spinners.
+    pub(crate) fn reset_own_streams(&self) {
+        self.own_handle.participant.change(|p| {
+            p.microphone = CallStreamState::Connected;
+            p.speaker = CallStreamState::Connected;
+        });
+    }
+
     /// Called by the join task when it is through, whether it made it or
     /// not, so the next join is not held up by it.
     pub fn end_join(&self) {

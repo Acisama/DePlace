@@ -418,13 +418,14 @@ pub async fn join_matrixrtc_call(
     };
 
     if result.is_err() {
-        // Dropped mid-step, so the join could not take back what it wrote
-        // itself. The membership is only out from the signaling step on.
-        if cancel.is_cancelled() {
-            undo_stopped_join(&undo_room, &undo_device, &undo_manager).await;
-        }
+        // However the join failed, take back what it already wrote to the
+        // room, so a failed join does not leave us looking like we are in the
+        // call. Before the membership is sent this does nothing.
+        undo_stopped_join(&undo_room, &undo_device, &undo_manager).await;
 
-        // Through, one way or another: the room may join again
+        // The room may join again now, and our card stops showing the
+        // streams as still being set up
+        progress_room.call.reset_own_streams();
         progress_room.call.end_join();
         progress_wake.send_modify(|_| ());
     }
@@ -723,6 +724,11 @@ async fn finish_joining_call(
     let cancellationtoken = CancellationToken::new();
     let mut room_options = livekit::RoomOptions::default();
     room_options.encryption = e2ee_options;
+    // The sdk waits only 5 seconds for the signal connection, which a slow
+    // link does not manage. Wait longer instead, and retry once less, so a
+    // server that is really gone does not hold the join up for long
+    room_options.connect_timeout = Duration::from_secs(20);
+    room_options.join_retries = 1;
 
     event!(Level::INFO, "Connecting to LiveKit room");
     report_join_step(dp_room, &state_wake, CallJoinStep::Connecting);
