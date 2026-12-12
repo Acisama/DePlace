@@ -27,7 +27,7 @@ use crate::DePlaceRoom;
 use crate::audio::{AudioThread, Microphone};
 use crate::call::{
     CallConnectionState, CallEndReason, CallEvent, CallJoinStep, CallParticipantHandle,
-    CallParticipantId, CallRegistry, LivekitCall,
+    CallParticipantId, CallRegistry, CallStreamState, LivekitCall,
 };
 use crate::member::ProfileStore;
 use crate::state::{AppState, UserDevice};
@@ -839,11 +839,13 @@ async fn finish_joining_call(
                 Err(e) => {
                     // The call continues without a microphone if publishing fails
                     event!(Level::WARN, "Could not publish the microphone track: {e}");
+                    call.change_own_participant(|p| p.microphone = CallStreamState::Failed);
                 }
             }
         }
         Err(e) => {
             event!(Level::WARN, "Joining the call without a microphone: {e:#}");
+            call.change_own_participant(|p| p.microphone = CallStreamState::Failed);
         }
     }
 

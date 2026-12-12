@@ -1,5 +1,8 @@
 use deplace_core::{
-    call::VolumeCell, room::call::CallMember, settings::NameDecoration, state::UserDevice,
+    call::{CallEncryptionState, CallStreamState, VolumeCell},
+    room::call::CallMember,
+    settings::NameDecoration,
+    state::UserDevice,
 };
 use iced::{Alignment, Length, Radians, border::Radius, gradient::Linear};
 
@@ -9,7 +12,7 @@ use crate::{
         PushElement, call_grid::call_grid, right_click::right_click, volume_bar,
         volume_bar::Direction,
     },
-    modules::home::MUTE_ICON,
+    modules::home::{KEY_ICON, MIC_ICON, MUTE_ICON, SPEAKER_ICON},
 };
 
 use crate::modules::home::overlay::{ContextMenu, ContextMenuKind};
@@ -164,6 +167,104 @@ pub fn render_call_members(
     }
 }
 
+/// The small icons next to a name on a call card: a turning spinner while one
+/// of the participant's audio streams is still being set up, a red icon when
+/// that stream cannot arrive, and a red key when their audio cannot be
+/// decrypted at all. Each icon explains itself on hover.
+fn stream_badges(
+    member: &CallMember,
+    is_own: bool,
+    theme: Theme,
+    structure: Structure,
+) -> Vec<Element<'static, ChatMessage>> {
+    let size = structure.font_size * 1.2;
+    let thickness = structure.font_size * 0.14;
+
+    let badge = |icon: &'static str,
+                 state: CallStreamState,
+                 connecting: &'static str,
+                 failed: &'static str| {
+        if state.is_connecting() {
+            Some(
+                themed_tooltip_text(
+                    spinner(icon, size, theme.accent, thickness),
+                    connecting,
+                    structure,
+                    theme,
+                )
+                .boxed(),
+            )
+        } else if state == CallStreamState::Failed {
+            Some(
+                themed_tooltip_text(
+                    phosphor_icon(icon)
+                        .size(size)
+                        .color(theme.colors.error)
+                        .boxed(),
+                    failed,
+                    structure,
+                    theme,
+                )
+                .boxed(),
+            )
+        } else {
+            None
+        }
+    };
+
+    if is_own {
+        // Our own microphone and speaker each show how far the join got
+        let microphone = badge(
+            MIC_ICON,
+            member.microphone(),
+            "Connecting your microphone",
+            "Your microphone is not connected",
+        );
+        let speaker = badge(
+            SPEAKER_ICON,
+            member.speaker(),
+            "Connecting your speaker",
+            "Your speaker is not connected",
+        );
+
+        return [microphone, speaker].into_iter().flatten().collect();
+    }
+
+    // A missing key is worse than a track that is still on its way, so the
+    // warning takes the place of the spinner
+    let key_missing = matches!(
+        member.encryption(),
+        CallEncryptionState::MissingKey
+            | CallEncryptionState::EncryptionFailed
+            | CallEncryptionState::DecryptionFailed
+            | CallEncryptionState::InternalError
+    );
+
+    if key_missing {
+        return vec![
+            themed_tooltip_text(
+                phosphor_icon(KEY_ICON)
+                    .size(size)
+                    .color(theme.colors.error)
+                    .boxed(),
+                "Their audio cannot be decrypted, a key is missing",
+                structure,
+                theme,
+            )
+            .boxed(),
+        ];
+    }
+
+    badge(
+        MIC_ICON,
+        member.microphone(),
+        "Connecting their microphone",
+        "Their microphone did not arrive",
+    )
+    .into_iter()
+    .collect()
+}
+
 fn divider<'a>(
     theme: Theme,
     width: impl Into<Length>,
@@ -211,6 +312,10 @@ fn render_call_member(
             .size(structure.font_size)
             .color(theme.text.normal),
     );
+
+    for badge in stream_badges(&member, is_own, theme, structure) {
+        name_row = name_row.push_element(badge);
+    }
 
     if own_in_call && playback_muted {
         name_row = name_row.push_element(

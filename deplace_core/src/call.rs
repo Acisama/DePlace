@@ -25,7 +25,8 @@ use dashmap::DashMap;
 use indexmap::IndexMap;
 use livekit::RoomEvent;
 use livekit::prelude::{
-    ConnectionState, Participant, ParticipantIdentity, RemoteTrackPublication, TrackSource,
+    ConnectionState, Participant, ParticipantIdentity, RemoteTrack, RemoteTrackPublication,
+    TrackSource,
 };
 use livekit::track::LocalAudioTrack;
 use matrix_sdk::Room;
@@ -182,6 +183,12 @@ pub struct CallParticipant {
     /// Whether they share their screen right now
     pub screensharing: bool,
     pub encryption: CallEncryptionState,
+    /// Their microphone. On our own entry this is our published microphone
+    /// instead. The call cards show it as a spinner or a warning icon.
+    pub microphone: CallStreamState,
+    /// Our speaker, that is whether the sound of the others reaches us. Only
+    /// used on our own entry.
+    pub speaker: CallStreamState,
 }
 
 impl Default for CallParticipant {
@@ -191,7 +198,29 @@ impl Default for CallParticipant {
             muted: false,
             screensharing: false,
             encryption: CallEncryptionState::NotConnected,
+            microphone: CallStreamState::Connected,
+            speaker: CallStreamState::Connected,
         }
+    }
+}
+
+/// How one of a participant's two audio streams, microphone and speaker, is
+/// doing. The call cards show it as an icon next to the name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CallStreamState {
+    /// Works, so there is nothing to show
+    #[default]
+    Connected,
+    /// Still being set up, the card shows a spinner
+    Connecting,
+    /// Broken, the card shows a warning icon
+    Failed,
+}
+
+impl CallStreamState {
+    /// Whether this stream is still being set up.
+    pub fn is_connecting(self) -> bool {
+        matches!(self, Self::Connecting)
     }
 }
 
@@ -289,6 +318,13 @@ impl RoomCall {
     pub fn begin_join(&self) {
         self.join_cancel.set(CancellationToken::new());
         self.join_progress.set(Some(CallJoinStep::Authenticating));
+
+        // Both of our streams start out as being set up, so our own card
+        // shows spinners from the moment the call button was pressed
+        self.own_handle.participant.change(|p| {
+            p.microphone = CallStreamState::Connecting;
+            p.speaker = CallStreamState::Connecting;
+        });
     }
 
     /// The token the join task races its work against. Once cancelled, the
@@ -667,6 +703,13 @@ impl LivekitCall {
             handle.volume.set(0.0);
             self.change_participant(handle, |p| *p = CallParticipant::default());
         }
+
+        // Our own entry too, so leaving a call never leaves a spinner on
+        // our card
+        self.change_own_participant(|p| {
+            p.microphone = CallStreamState::Connected;
+            p.speaker = CallStreamState::Connected;
+        });
     }
 
     pub(crate) fn wake(&self) {
@@ -851,6 +894,9 @@ impl LivekitCall {
                     self.change_participant(&self.call_handle(&id), |p| *p = joined.clone());
                 }
                 self.change_own_connection(CallConnectionState::Connected);
+                // The connection stands, so our speaker is no longer being
+                // set up
+                self.change_own_participant(|p| p.speaker = CallStreamState::Connected);
                 self.emit(CallEvent::Connected);
             }
             RoomEvent::ParticipantConnected(participant) => {
@@ -868,6 +914,8 @@ impl LivekitCall {
                         muted: true,
                         screensharing: false,
                         encryption: CallEncryptionState::Unknown,
+                        microphone: CallStreamState::Connected,
+                        speaker: CallStreamState::Connected,
                     }
                 });
 
@@ -926,7 +974,12 @@ impl LivekitCall {
             } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 let muted = publication.is_muted();
-                self.change_participant(&self.call_handle(&id), |p| p.muted = muted);
+                // Their track is announced but their audio has not arrived
+                // yet, so their card shows a spinner
+                self.change_participant(&self.call_handle(&id), |p| {
+                    p.muted = muted;
+                    p.microphone = CallStreamState::Connecting;
+                });
                 self.maybe_play_signature_sound(
                     room_id,
                     &id,
@@ -950,7 +1003,12 @@ impl LivekitCall {
                 publication,
             } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
-                self.change_participant(&self.call_handle(&id), |p| p.muted = true);
+                // Nothing of theirs is on its way anymore, so no spinner is
+                // left on their card
+                self.change_participant(&self.call_handle(&id), |p| {
+                    p.muted = true;
+                    p.microphone = CallStreamState::Connected;
+                });
                 self.maybe_play_signature_sound(room_id, &id, SignatureEvent::Muted);
             }
             RoomEvent::TrackUnpublished {
@@ -960,6 +1018,25 @@ impl LivekitCall {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 self.change_participant(&self.call_handle(&id), |p| p.screensharing = false);
                 self.maybe_play_signature_sound(room_id, &id, SignatureEvent::StoppedScreenShare);
+            }
+            // Their audio arrived, so their card stops showing a spinner
+            RoomEvent::TrackSubscribed {
+                track: RemoteTrack::Audio(_),
+                participant,
+                ..
+            } => {
+                let id = CallParticipantId::from_identity(&participant.identity());
+                self.change_participant(&self.call_handle(&id), |p| {
+                    p.microphone = CallStreamState::Connected;
+                });
+            }
+            // The server could not hand us their track, so their card shows a
+            // warning until their audio arrives some other way
+            RoomEvent::TrackSubscriptionFailed { participant, .. } => {
+                let id = CallParticipantId::from_identity(&participant.identity());
+                self.change_participant(&self.call_handle(&id), |p| {
+                    p.microphone = CallStreamState::Failed;
+                });
             }
             RoomEvent::E2eeStateChanged {
                 participant,
@@ -977,6 +1054,13 @@ impl LivekitCall {
                     participant: id,
                     state: encryption,
                 });
+            }
+            // Our microphone is published, so our card stops showing the
+            // spinner for it
+            RoomEvent::LocalTrackPublished { publication, .. }
+                if publication.source() == TrackSource::Microphone =>
+            {
+                self.change_own_participant(|p| p.microphone = CallStreamState::Connected);
             }
             RoomEvent::ConnectionStateChanged(connection) => {
                 let connection = match connection {
@@ -1019,6 +1103,10 @@ fn participant_from_publications(publications: &[RemoteTrackPublication]) -> Cal
             .iter()
             .any(|publication| publication.source() == TrackSource::Screenshare),
         encryption: CallEncryptionState::Unknown,
+        // Everything they published is there as soon as the connection comes
+        // up, so nothing is pending for them
+        microphone: CallStreamState::Connected,
+        speaker: CallStreamState::Connected,
     }
 }
 

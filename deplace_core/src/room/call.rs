@@ -13,7 +13,7 @@ use ruma::{
 
 use crate::{
     Member, OrderKey,
-    call::{CallParticipantHandle, RoomCall, VolumeCell},
+    call::{CallEncryptionState, CallParticipantHandle, CallStreamState, RoomCall, VolumeCell},
     member::{ProfileStore, synth::SignatureEvent},
     state::UserDevice,
 };
@@ -219,6 +219,24 @@ impl CallMember {
 
     pub fn is_screensharing(&self) -> bool {
         self.handle.participant.read().screensharing
+    }
+
+    /// Their microphone, or ours on our own entry. The call cards show it as
+    /// a spinner while it is being set up and as a warning when it failed.
+    pub fn microphone(&self) -> CallStreamState {
+        self.handle.participant.read().microphone
+    }
+
+    /// Our speaker, that is whether the sound of the others reaches us. Only
+    /// meaningful on our own entry.
+    pub fn speaker(&self) -> CallStreamState {
+        self.handle.participant.read().speaker
+    }
+
+    /// Whether their audio can be decrypted. A missing key means we hear
+    /// nothing from them even though their track arrives.
+    pub fn encryption(&self) -> CallEncryptionState {
+        self.handle.participant.read().encryption
     }
 
     pub fn is_own(&self, own_device: &UserDevice) -> bool {

@@ -41,6 +41,7 @@ pub const SPACE_ICON: &str = icons::house_simple::BOLD;
 pub const DEFAULT_ROOM_ICON: &str = icons::hash::BOLD;
 pub const MIC_ICON: &str = icons::microphone::FILL;
 pub const MUTE_ICON: &str = icons::microphone_slash::FILL;
+pub const KEY_ICON: &str = icons::key::FILL;
 
 pub const HEADPHONES_ICON: &str = icons::headphones::FILL;
 
