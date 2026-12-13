@@ -229,6 +229,9 @@ pub(crate) struct AppStateInner {
     /// Newest event we know we have seen per room, so unread counts the server
     /// still reports for it can be recognised as stale and kept off screen.
     seen_markers: Mutex<HashMap<Arc<OwnedRoomId>, Arc<OwnedEventId>>>,
+    /// The room whose chat shows its newest message, and whether it does, as
+    /// told by the frontend. Only then is a new message seen as it arrives.
+    viewing_room: Mutex<Option<(Arc<OwnedRoomId>, bool)>>,
     important_paths: ImportantPaths,
 
     notification_manager: NotificationManager,
@@ -379,6 +382,7 @@ impl AppState {
                 // this, so a default of false would block read marking forever.
                 window_focused: Mutex::new(true),
                 seen_markers: Mutex::new(HashMap::new()),
+                viewing_room: Mutex::new(None),
                 important_paths,
 
                 own_display_name,
@@ -564,6 +568,27 @@ impl AppState {
             .borrow()
             .as_ref()
             .is_some_and(|room| room.room_id_ref() == room_id)
+    }
+
+    /// Records whether the chat of `room_id` is scrolled down to its newest
+    /// message, so that messages arriving below an older part of the chat
+    /// still raise a badge.
+    pub fn set_room_at_bottom(&self, room_id: Arc<OwnedRoomId>, at_bottom: bool) {
+        *self
+            .inner
+            .viewing_room
+            .lock()
+            .unwrap_or_else(|posion| posion.into_inner()) = Some((room_id, at_bottom));
+    }
+
+    /// Whether the chat of `room_id` shows its newest message right now.
+    pub fn room_at_bottom(&self, room_id: &RoomId) -> bool {
+        self.inner
+            .viewing_room
+            .lock()
+            .unwrap_or_else(|posion| posion.into_inner())
+            .as_ref()
+            .is_some_and(|(room, at_bottom)| *at_bottom && room.as_ref() == room_id)
     }
 
     /// Subscribes to a tick that fires on every processed sync response,

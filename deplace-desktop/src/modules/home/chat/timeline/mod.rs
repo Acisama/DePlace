@@ -201,13 +201,6 @@ fn next_measure_generation() -> u64 {
     MEASURE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Where the view was before content grew below it.
-#[derive(Clone, Copy)]
-struct ContentAnchor {
-    translation: f32,
-    content: f32,
-}
-
 #[iced_cache(Clone)]
 pub struct ChatTimeline {
     state: AppState,
@@ -265,9 +258,13 @@ pub struct ChatTimeline {
     last_translation: f32,
     /// Height of the list's content, which the scroll range follows.
     last_content_height: f32,
-    /// Content grew below the view while it was scrolled up, so the view has to
-    /// be held still: the offset is measured from the end, and the end moved.
-    pending_append: Option<ContentAnchor>,
+    /// Translation to keep while content grew below the view, which moved the
+    /// end the offset is measured from. Rows are measured over a few frames, so
+    /// this stays until the growing has stopped.
+    holding: Option<f32>,
+    /// Whether the content already changed since the view was held, so a report
+    /// without a change means it has settled.
+    hold_growth: bool,
     /// Whether the newest messages are on screen, in which case content below
     /// them should scroll along instead of being held still.
     at_bottom: bool,
@@ -392,7 +389,8 @@ impl ChatTimeline {
             newer_skeleton_bounds: None,
             last_translation: 0.0,
             last_content_height: 0.0,
-            pending_append: None,
+            holding: None,
+            hold_growth: false,
             at_bottom: true,
             pagination_retries: 0,
             measure_generation: next_measure_generation(),
@@ -560,6 +558,25 @@ impl ChatTimeline {
     /// so that no indicator flashes.
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
+
+        if active {
+            // A new message counts as seen the moment it arrives only while
+            // the newest one is on screen, which the next sync asks about.
+            self.state
+                .set_room_at_bottom(self.room_id.clone(), self.at_bottom);
+        }
+    }
+
+    /// Records whether the newest message is on screen, and tells the app state,
+    /// which decides from it whether a new message still needs a badge.
+    fn set_at_bottom(&mut self, at_bottom: bool) {
+        self.state
+            .set_room_at_bottom(self.room_id.clone(), at_bottom);
+
+        if self.at_bottom != at_bottom {
+            self.at_bottom = at_bottom;
+            self.poke_read_marker();
+        }
     }
 
     /// Rebuilds the unread line although its content did not change, so it
@@ -624,6 +641,11 @@ impl ChatTimeline {
         }
         // Not focused at rendering time, wait until the window regains focus.
         if !self.state.window_focused() {
+            return None;
+        }
+        // Reading older messages means the newest one isn't seen yet, and
+        // moving the unread line now would drag the messages out of place.
+        if !self.at_bottom {
             return None;
         }
 
@@ -974,6 +996,11 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     match diff {
                         VectorDiff::PushFront { .. } => prepended = true,
                         VectorDiff::Insert { index, .. } if *index == 0 => prepended = true,
+                        // An insert at the very end lands below the view just
+                        // like a push back does.
+                        VectorDiff::Insert { index, .. } if *index >= self.content.len() => {
+                            appended = true;
+                        }
                         VectorDiff::PushBack { .. } | VectorDiff::Append { .. } => appended = true,
                         _ => {}
                     }
@@ -981,14 +1008,13 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                 // New messages below the view move the end the offset is
                 // measured from, so the view would drift up by their height.
-                self.pending_append = if appended && !self.at_bottom {
-                    Some(ContentAnchor {
-                        translation: self.last_translation,
-                        content: self.last_content_height,
-                    })
-                } else {
-                    None
-                };
+                // The scroll handler holds the view where it was.
+                if prepended {
+                    self.holding = None;
+                } else if appended && !self.at_bottom {
+                    self.holding = Some(self.last_translation);
+                    self.hold_growth = false;
+                }
 
                 if prepended || appended {
                     self.pagination_retries = 0;
@@ -1071,33 +1097,41 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 }
             }
             TimelineMessage::Scroll { position } => {
+                // Whether the newest message is on screen is measured
+                // from the list's geometry below, which every frame reports.
                 self.scroll_position = position;
-                // Relative offset zero is the bottom of a list anchored there.
-                let was_at_bottom = self.at_bottom;
-                self.at_bottom = !matches!(
-                    position.y.partial_cmp(&0.001),
-                    Some(std::cmp::Ordering::Greater)
-                );
                 self.pagination_retries = 0;
-
-                if self.at_bottom != was_at_bottom {
-                    self.poke_read_marker();
-                }
 
                 None
             }
             TimelineMessage::ScrolledFromTop(metrics) => {
+                let previous_content = self.last_content_height;
+
                 self.scrolled_from_top = metrics.translation;
                 self.last_translation = metrics.translation;
                 self.last_content_height = metrics.content;
 
-                // Content landed below the view while it was scrolled up, so put
-                // the messages that were on screen back where they were.
-                if let Some(anchor) = self.pending_append {
-                    if metrics.content - anchor.content > 0.5 {
-                        self.pending_append = None;
+                // The offset counts from the bottom, so how far the list sits
+                // from it says whether the newest message is on screen.
+                let was_at_bottom = self.at_bottom;
+                let viewport = self.viewport_bounds.height;
+                if viewport > 0.0 {
+                    let scroll_range = (metrics.content - viewport).max(0.0);
+                    self.set_at_bottom(scroll_range - metrics.translation <= 0.5);
+                }
+                let reached_bottom = self.at_bottom && !was_at_bottom;
 
-                        let delta = metrics.translation - anchor.translation;
+                // The offset is measured from the newest message, so content
+                // growing below the view slides the rows on screen up with it.
+                let content_changed = (metrics.content - previous_content).abs() >= 0.5;
+
+                if self.at_bottom {
+                    self.holding = None;
+                } else if let Some(held) = self.holding {
+                    if content_changed {
+                        self.hold_growth = true;
+
+                        let delta = metrics.translation - held;
 
                         if delta.abs() >= 0.5 {
                             return Some(TimelineAction::Run(operate(scroll_by(
@@ -1106,12 +1140,22 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                                 w::operation::Animation::Instant,
                             ))));
                         }
-                    } else if (metrics.translation - anchor.translation).abs() >= 0.5 {
-                        self.pending_append = None;
+                    } else if self.hold_growth {
+                        self.holding = None;
                     }
                 }
 
-                self.pagination_for_visible_skeleton()
+                if let Some(action) = self.pagination_for_visible_skeleton() {
+                    return Some(action);
+                }
+
+                // Scrolled back down to the newest message, which read tracking
+                // had to hold back while older ones were on screen.
+                if reached_bottom {
+                    return self.try_mark_remote_message_read();
+                }
+
+                None
             }
             TimelineMessage::ChatAreaBounds(bounds) => {
                 self.tile_bounds = bounds;

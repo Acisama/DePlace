@@ -549,7 +549,11 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
             // The open chat marks messages read as soon as they render, and the
             // server keeps reporting counts until it has caught up with our
             // receipt, so those must not pop a badge up in the meantime.
-            let watching = state.window_focused() && state.is_active_room(&room_id);
+            // Only while the chat is scrolled down to the newest message, with
+            // older messages on screen the new one is not visible yet.
+            let watching = state.window_focused()
+                && state.is_active_room(&room_id)
+                && state.room_at_bottom(&room_id);
             let already_seen = room.latest_event().event_id().is_some_and(|newest| {
                 state
                     .room_seen_marker(&room_id)

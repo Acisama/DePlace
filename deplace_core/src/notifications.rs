@@ -143,7 +143,11 @@ pub async fn on_message(
         .borrow()
         .as_ref()
         .map(|r| r.room_id().to_owned());
-    if focused && current.is_some_and(|r| r.as_ref() == room.room_id()) {
+    // Older messages can be on screen in the open chat, which hides the new
+    // one, so only a chat scrolled to its newest message counts as seen.
+    let seen = current.is_some_and(|r| r.as_ref() == room.room_id())
+        && state.room_at_bottom(room.room_id());
+    if focused && seen {
         return;
     }
 
