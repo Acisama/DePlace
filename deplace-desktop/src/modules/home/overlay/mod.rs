@@ -412,7 +412,14 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                 self.settings.view().map_el(OverlayMessage::Settings),
             ),
             OverlayState::Media(media) => {
-                render_with_backdrop(theme, structure, media.view().map_el(OverlayMessage::Media))
+                let content = media.view().map_el(OverlayMessage::Media);
+
+                // A video plays edge to edge while the window is fullscreen,
+                // so it must not sit in a padded dialog.
+                match media.is_video() {
+                    true => content,
+                    false => render_with_backdrop(theme, structure, content),
+                }
             }
             OverlayState::ModifyItem(modify) => render_with_backdrop(
                 theme,
