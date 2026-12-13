@@ -123,17 +123,7 @@ impl Root {
 
         if let AppMessage::Tray(TrayAction::Exit) = message {
             tracing::debug!("Received tray exit request.");
-            // Every ongoing call is left before the app exits, else our
-            // call memberships stay behind in the rooms and ghost us
-            // into calls we are not in anymore.
-            if let Screen::Home(home) = &self.screen {
-                let state = home.state().clone();
-                return Task::future(async move {
-                    state.call_registry().leave_all().await;
-                })
-                .map(|()| AppMessage::Exit);
-            }
-            return iced::exit();
+            return self.quit();
         }
 
         if let AppMessage::Exit = message {
@@ -156,10 +146,38 @@ impl Root {
             && self.id.is_some_and(|i| i == id)
         {
             tracing::info!("Closing window");
-            self.id = None
+            self.id = None;
+
+            // Closing the window only hides the app while it minimizes to the
+            // tray, with that turned off the app ends here.
+            if !self.minimizes_to_tray() {
+                return self.quit();
+            }
         }
 
         self.update_screen(message).unwrap_or(Task::none())
+    }
+
+    /// Whether closing the window keeps the app running in the tray, which is
+    /// what the setting says. Before the account is loaded it does.
+    fn minimizes_to_tray(&self) -> bool {
+        match &self.screen {
+            Screen::Home(home) => home.state().settings().minimize_to_tray.value(),
+            _ => true,
+        }
+    }
+
+    /// Ends the app, which also leaves every ongoing call first, else our call
+    /// memberships stay behind in the rooms and ghost us into calls.
+    fn quit(&self) -> Task<AppMessage> {
+        if let Screen::Home(home) = &self.screen {
+            let state = home.state().clone();
+            return Task::future(async move {
+                state.call_registry().leave_all().await;
+            })
+            .map(|()| AppMessage::Exit);
+        }
+        iced::exit()
     }
 
     fn update_screen(&mut self, message: AppMessage) -> Option<Task<AppMessage>> {
