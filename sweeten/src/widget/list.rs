@@ -718,18 +718,21 @@ where
             // If view was recreated, we repopulate the visible elements
             // out of the internal visible layouts
             if self.visible_elements.is_empty() {
-                self.visible_elements = state
-                    .visible_layouts
-                    .iter()
-                    .map(|(i, _, _)| {
-                        let (key, value) = self
-                            .content
-                            .items
-                            .get_index(*i)
-                            .expect("Indexing should work");
-                        (self.view_item)(*i, key.clone(), value.clone())
-                    })
-                    .collect();
+                // A row can change shape, so the rebuilt element is
+                // diffed into the tree kept for it. Handing the old tree
+                // to a different root widget panics inside the row.
+                for (i, _, tree) in &mut state.visible_layouts {
+                    let (key, value) = self
+                        .content
+                        .items
+                        .get_index(*i)
+                        .expect("Indexing should work");
+                    let mut element =
+                        (self.view_item)(*i, key.clone(), value.clone());
+                    element.diff(tree);
+
+                    self.visible_elements.push(element);
+                }
             }
 
             // Clear no longer visible elements
