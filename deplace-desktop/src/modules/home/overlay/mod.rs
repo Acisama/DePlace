@@ -123,11 +123,10 @@ impl Overlay {
     }
 
     pub fn close(&mut self) -> Option<OverlayAction> {
-        let was_video =
-            matches!(&self.overlay_state, Some(OverlayState::Media(media)) if media.is_video());
+        let was_fullscreen = matches!(&self.overlay_state, Some(OverlayState::Media(media)) if media.wants_fullscreen());
         self.overlay_state = None;
         self.settings.stop_audio_test();
-        was_video.then_some(OverlayAction::ExitFullscreen)
+        was_fullscreen.then_some(OverlayAction::ExitFullscreen)
     }
 
     pub fn toggle_quick_select(&mut self) -> Option<Task<()>> {
@@ -348,7 +347,7 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         MediaOverlayAction::HelpHover(help_key) => {
                             Some(OverlayAction::HelpHover(help_key))
                         }
-                        MediaOverlayAction::ExitFullscreenVideo => self.close(),
+                        MediaOverlayAction::LeaveFullscreen => self.close(),
                         MediaOverlayAction::OpenMediaOverlay(media) => {
                             Some(OverlayAction::OpenMediaOverlay(media))
                         }
@@ -414,9 +413,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
             OverlayState::Media(media) => {
                 let content = media.view().map_el(OverlayMessage::Media);
 
-                // A video plays edge to edge while the window is fullscreen,
-                // so it must not sit in a padded dialog.
-                match media.is_video() {
+                // Fullscreen media plays edge to edge, so it must not sit in a
+                // padded dialog.
+                match media.wants_fullscreen() {
                     true => content,
                     false => render_with_backdrop(theme, structure, content),
                 }

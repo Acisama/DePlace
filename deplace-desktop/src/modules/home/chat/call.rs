@@ -9,13 +9,13 @@ use iced::{Alignment, Length, Radians, border::Radius, gradient::Linear};
 use crate::{
     common::*,
     components::{
-        PushElement, call_grid::call_grid, right_click::right_click, volume_bar,
-        volume_bar::Direction,
+        PushElement, call_grid::call_grid, default_button, right_click::right_click, screen_share,
+        volume_bar, volume_bar::Direction,
     },
-    modules::home::{KEY_ICON, MIC_ICON, MUTE_ICON, SPEAKER_ICON},
+    modules::home::{FULLSCREEN_ICON, KEY_ICON, MIC_ICON, MUTE_ICON, SPEAKER_ICON},
 };
 
-use crate::modules::home::overlay::{ContextMenu, ContextMenuKind};
+use crate::modules::home::overlay::{ContextMenu, ContextMenuKind, OverlayMediaType};
 
 use super::ChatMessage;
 
@@ -40,11 +40,68 @@ pub fn render_call_members(
 
         let room_clone = room.clone();
 
+        // Everybody gets their normal card, and every shared screen gets a card
+        // of its own next to it
+        let cards = members.iter().cloned().map(|member| (member, false)).chain(
+            members
+                .iter()
+                .filter(|member| member.is_screensharing())
+                .cloned()
+                .map(|member| (member, true)),
+        );
+
         call_grid(
-            members,
-            |member| (*member.device_id).clone(),
-            move |member| {
-                render_call_member(
+            cards,
+            |(member, is_share)| ((*member.device_id).clone(), *is_share),
+            move |(member, is_share)| match is_share {
+                true => {
+                    // A card for a share says whose it is, with the name only
+                    // while the pointer is over the call area
+                    let plate = hovered.then(|| {
+                        let name_row = w::Row::new().push_element(
+                            w::text(member.displayname())
+                                .size(structure.font_size)
+                                .color(theme.text.normal),
+                        );
+
+                        name_plate(name_row, theme, structure, gap)
+                    });
+
+                    // Opens the share in the overlay, like a video. It sits in
+                    // the opposite corner from the name.
+                    let fullscreen = hovered.then(|| {
+                        w::container(name_plate(
+                            default_button(
+                                phosphor_icon(FULLSCREEN_ICON)
+                                    .size(structure.font_size)
+                                    .color(theme.text.normal),
+                            )
+                            .on_press(ChatMessage::OpenMediaOverlay(
+                                OverlayMediaType::screen_share(member.screen_share()),
+                            )),
+                            theme,
+                            structure,
+                            gap,
+                        ))
+                        .width(Fill)
+                        .height(Fill)
+                        .align_x(Alignment::End)
+                        .align_y(Alignment::End)
+                    });
+
+                    // Black behind the picture, so the card is there to see
+                    // while the first frame is still on its way.
+                    w::stack![
+                        w::container(screen_share(member.screen_share(), rounding.into()))
+                            .width(Fill)
+                            .height(Fill)
+                            .colored_rounded(Color::BLACK, rounding),
+                        plate,
+                        fullscreen
+                    ]
+                    .boxed()
+                }
+                false => render_call_member(
                     member,
                     room_clone.clone(),
                     theme,
@@ -55,7 +112,7 @@ pub fn render_call_members(
                     &own_device,
                     own_in_call,
                     hovered,
-                )
+                ),
             },
         )
         .spacing(rounding)
@@ -286,6 +343,33 @@ fn divider<'a>(
         .style(move |_| ContainerStyle::default().background(theme.border))
 }
 
+/// The little box at the bottom of a card: on a member card it holds the icons
+/// and the name, on a shared screen only the name of who shares it.
+fn name_plate(
+    content: impl DePlaceWidget<ChatMessage> + 'static,
+    theme: Theme,
+    structure: Structure,
+    gap: f32,
+) -> Element<'static, ChatMessage> {
+    w::container(
+        w::container(content)
+            .style(move |_| ContainerStyle {
+                background: Some(theme.solid_bg.into()),
+                border: Border {
+                    color: theme.border.into(),
+                    width: structure.border_thickness,
+                    radius: structure.semi_small_border_radius().into(),
+                },
+                ..Default::default()
+            })
+            .padding(one_and_half_padding(structure.small_gap)),
+    )
+    .padding(gap * 4.0)
+    .height(Fill)
+    .align_y(Alignment::End)
+    .boxed()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_call_member(
     member: CallMember,
@@ -344,24 +428,7 @@ fn render_call_member(
         );
     }
 
-    let name_plate = (hovered || has_icon).then(|| {
-        w::container(
-            w::container(name_row)
-                .style(move |_| ContainerStyle {
-                    background: Some(theme.solid_bg.into()),
-                    border: Border {
-                        color: theme.border.into(),
-                        width: structure.border_thickness,
-                        radius: structure.semi_small_border_radius().into(),
-                    },
-                    ..Default::default()
-                })
-                .padding(one_and_half_padding(structure.small_gap)),
-        )
-        .padding(gap * 4.0)
-        .height(Fill)
-        .align_y(Alignment::End)
-    });
+    let plate = (hovered || has_icon).then(|| name_plate(name_row, theme, structure, gap));
 
     let has_border = playback_muted || is_speaking;
 
@@ -412,7 +479,7 @@ fn render_call_member(
                 width: if has_border { gap } else { 0.0 },
                 radius: rounding.into(),
             })),
-            name_plate,
+            plate,
             own_in_call.then(|| w::container(volume_bar(
                 if member.is_muted() {
                     Arc::new(VolumeCell::default())

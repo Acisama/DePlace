@@ -37,6 +37,7 @@ pub mod notifications;
 pub mod polyicon;
 pub mod rich_text;
 pub mod room;
+pub mod screen_share;
 pub mod search;
 pub mod settings;
 mod shared;

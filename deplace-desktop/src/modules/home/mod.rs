@@ -21,7 +21,7 @@ use sidebar::{Sidebar, SidebarAction, SidebarMessage};
 
 pub mod overlay;
 
-use overlay::{Overlay, OverlayAction, OverlayMediaType, OverlayMessage};
+use overlay::{Overlay, OverlayAction, OverlayMessage};
 use phosphor_svgs::icon as icons;
 
 mod chat;
@@ -457,9 +457,9 @@ impl Home {
                 }
                 ChatAction::OpenMediaOverlay(media) => {
                     chat.clear_hover();
-                    let is_video = matches!(media, OverlayMediaType::Video(_));
+                    let wants_fullscreen = media.wants_fullscreen();
                     self.overlay.open_media_overlay(media);
-                    is_video.then_some(HomeAction::SetFullscreen(true))
+                    wants_fullscreen.then_some(HomeAction::SetFullscreen(true))
                 }
             }
         } else {

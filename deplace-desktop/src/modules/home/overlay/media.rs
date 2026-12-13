@@ -1,18 +1,20 @@
 use crate::{
     common::*,
     components::{
+        default_button,
         profile::OpenMediaOverlayExt,
         render_media::render_image,
-        render_media_label,
+        render_media_label, screen_share,
         video_controls::{video_controls, video_fallback},
     },
-    modules::home::DOWNLOAD_ICON,
+    modules::home::{DOWNLOAD_ICON, EXIT_FULLSCREEN_ICON},
 };
 use chrono_tz::Tz;
 use deplace_core::{
     formatting::format_message_long_date,
     matrix_api::attachments::download_file_to_picked,
     media::cache::Image,
+    screen_share::ScreenShareSlot,
     settings::{DataSizeUnit, DateFormat, HourFormat},
     timeline::event::{
         TimeStamp,
@@ -40,6 +42,9 @@ pub enum OverlayMediaType {
         source: AnyProfile,
     },
     Video(Arc<VideoMessage>),
+    /// Somebody in the call shares their screen, which keeps updating while it
+    /// is shown here.
+    ScreenShare(Arc<ScreenShareSlot>),
 }
 
 impl OverlayMediaType {
@@ -64,6 +69,18 @@ impl OverlayMediaType {
     pub fn video(video: Arc<VideoMessage>) -> Self {
         OverlayMediaType::Video(video)
     }
+
+    pub fn screen_share(slot: Arc<ScreenShareSlot>) -> Self {
+        OverlayMediaType::ScreenShare(slot)
+    }
+
+    /// Media that takes over the whole window while it is open.
+    pub fn wants_fullscreen(&self) -> bool {
+        matches!(
+            self,
+            OverlayMediaType::Video(_) | OverlayMediaType::ScreenShare(_)
+        )
+    }
 }
 
 impl Hash for OverlayMediaType {
@@ -76,6 +93,10 @@ impl Hash for OverlayMediaType {
                 image.extension().hash(state);
             }
             OverlayMediaType::Video { .. } => 2.hash(state),
+            OverlayMediaType::ScreenShare(slot) => {
+                3.hash(state);
+                slot.id().hash(state);
+            }
         }
     }
 }
@@ -84,7 +105,7 @@ impl Hash for OverlayMediaType {
 pub enum MediaOverlayMessage {
     Close,
     HelpHover(Option<HelpKey>),
-    ExitFullscreenVideo,
+    LeaveFullscreen,
     OpenMediaOverlay(OverlayMediaType),
     DownloadFile {
         source: MediaSource,
@@ -107,7 +128,7 @@ impl OpenMediaOverlayExt for MediaOverlayMessage {
 pub enum MediaOverlayAction {
     Close,
     HelpHover(Option<HelpKey>),
-    ExitFullscreenVideo,
+    LeaveFullscreen,
     OpenMediaOverlay(OverlayMediaType),
     Run(Task<()>),
 }
@@ -138,6 +159,9 @@ impl PartialEq for MediaOverlay {
             ) | (
                 OverlayMediaType::Video { .. },
                 OverlayMediaType::Video { .. }
+            ) | (
+                OverlayMediaType::ScreenShare(_),
+                OverlayMediaType::ScreenShare(_)
             )
         )
     }
@@ -192,19 +216,17 @@ impl MediaOverlay {
         }
     }
 
-    /// Whether the overlaid media is a video, so callers know to drive the
-    /// window's fullscreen state alongside opening/closing this overlay.
-    pub fn is_video(&self) -> bool {
-        matches!(self.media, OverlayMediaType::Video(_))
+    /// Whether the overlaid media fills the window itself, so callers can drive
+    /// the window's fullscreen state along with opening and closing it.
+    pub fn wants_fullscreen(&self) -> bool {
+        self.media.wants_fullscreen()
     }
 }
 
 impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
     fn update(&mut self, message: MediaOverlayMessage) -> Option<MediaOverlayAction> {
         match message {
-            MediaOverlayMessage::ExitFullscreenVideo => {
-                Some(MediaOverlayAction::ExitFullscreenVideo)
-            }
+            MediaOverlayMessage::LeaveFullscreen => Some(MediaOverlayAction::LeaveFullscreen),
             MediaOverlayMessage::HelpHover(help_key) => {
                 Some(MediaOverlayAction::HelpHover(help_key))
             }
@@ -232,10 +254,33 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 return w::container(
                     video_controls(message.video().clone(), video_fallback(message, theme))
                         .fullscreen(true)
-                        .on_fullscreen_toggle(MediaOverlayMessage::ExitFullscreenVideo),
+                        .on_fullscreen_toggle(MediaOverlayMessage::LeaveFullscreen),
                 )
                 .width(Fill)
                 .height(Fill)
+                .boxed();
+            }
+            OverlayMediaType::ScreenShare(slot) => {
+                // The share keeps arriving, so the only control offered is the
+                // way out
+                return w::stack![
+                    w::container(screen_share(slot.clone(), 0.0.into()))
+                        .width(Fill)
+                        .height(Fill),
+                    w::container(
+                        default_button(
+                            phosphor_icon(EXIT_FULLSCREEN_ICON)
+                                .size(header.icon_size)
+                                .color(theme.text.normal)
+                        )
+                        .on_press(MediaOverlayMessage::LeaveFullscreen)
+                    )
+                    .width(Fill)
+                    .height(Fill)
+                    .padding(structure.gap)
+                    .align_x(Alignment::End)
+                    .align_y(Alignment::End)
+                ]
                 .boxed();
             }
             OverlayMediaType::Image {

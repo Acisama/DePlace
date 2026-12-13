@@ -9,7 +9,7 @@ use futures::{Stream, StreamExt};
 use livekit::e2ee::EncryptionType;
 use livekit::e2ee::key_provider::{KeyProvider, KeyProviderOptions};
 use livekit::prelude::TrackSid;
-use livekit::track::{RemoteAudioTrack, RemoteTrack};
+use livekit::track::{RemoteAudioTrack, RemoteTrack, RemoteVideoTrack};
 use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::{ProcessedToDeviceEvent, SyncOrStrippedState};
 use matrix_sdk::event_handler::Ctx;
@@ -30,6 +30,7 @@ use crate::call::{
     CallParticipantId, CallRegistry, CallStreamState, LivekitCall,
 };
 use crate::member::ProfileStore;
+use crate::screen_share::ScreenShareSlot;
 use crate::state::{AppState, UserDevice};
 // use cpal::traits::{DeviceTrait, HostTrait};
 use livekit::options::TrackPublishOptions;
@@ -40,6 +41,7 @@ use livekit::webrtc::audio_source::{AudioSourceOptions, RtcAudioSource};
 use livekit::webrtc::audio_stream::native::NativeAudioStream;
 use livekit::webrtc::native::frame_cryptor::EncryptionState;
 use livekit::webrtc::prelude::AudioFrame;
+use livekit::webrtc::video_stream::native::NativeVideoStream;
 use livekit::{E2eeOptions, RoomEvent};
 use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::events::call::member::{
@@ -214,6 +216,69 @@ fn spawn_remote_audio_pump(
             );
         })
         .expect("could not spawn the audio pump thread");
+
+    pump_token
+}
+
+/// Decodes what the SFU sends for somebody's shared screen and drops each
+/// picture into their slot, where the ui picks it up, until the share ends.
+fn spawn_screen_share_pump(
+    track: RemoteVideoTrack,
+    slot: Arc<ScreenShareSlot>,
+    call: Arc<LivekitCall>,
+    cancellationtoken: CancellationToken,
+) -> CancellationToken {
+    event!(
+        Level::DEBUG,
+        "Starting to decode shared screen {}",
+        track.sid()
+    );
+
+    // A child token, so cancelling it stops this pump without ending the call
+    let pump_token = cancellationtoken.child_token();
+    let thread_token = pump_token.clone();
+
+    std::thread::Builder::new()
+        .name(format!("deplace-screen-share-{}", track.sid()))
+        .spawn(move || {
+            let waker = std::task::Waker::from(Arc::new(UnparkWaker(std::thread::current())));
+            let mut context = std::task::Context::from_waker(&waker);
+
+            // Only the newest frame matters to a viewer, anything older is out
+            // of date by the time we could read it
+            let mut stream = std::pin::pin!(NativeVideoStream::new(track.rtc_track()));
+
+            loop {
+                if thread_token.is_cancelled() {
+                    break;
+                }
+
+                match stream.as_mut().poll_next(&mut context) {
+                    std::task::Poll::Ready(Some(frame)) => {
+                        // Only worth drawing when the frame was readable
+                        if slot.publish(&frame) {
+                            call.wake();
+                        }
+                    }
+                    // The track is gone, nothing more will arrive
+                    std::task::Poll::Ready(None) => break,
+
+                    // Nothing arrived yet, the waker unparks us for the next one
+                    std::task::Poll::Pending => std::thread::park(),
+                }
+            }
+
+            // Nobody shares anything anymore, so the card shows no picture
+            slot.clear();
+            call.wake();
+
+            event!(
+                Level::DEBUG,
+                "Stopped decoding shared screen {}",
+                track.sid()
+            );
+        })
+        .expect("could not spawn the screen share pump thread");
 
     pump_token
 }
@@ -916,6 +981,10 @@ async fn finish_joining_call(
         let mut audio_pumps: HashMap<TrackSid, (CallParticipantHandle, CancellationToken)> =
             HashMap::new();
 
+        // One decoder per shared screen, so the pictures stop arriving when
+        // the share does
+        let mut screen_share_pumps: HashMap<TrackSid, CancellationToken> = HashMap::new();
+
         // How the call ended, left on purpose counts as Left, anything
         // else (channel closed, SFU disconnect) as Disconnected.
         let mut end_reason = CallEndReason::Disconnected;
@@ -1000,6 +1069,36 @@ async fn finish_joining_call(
                                     pump.cancel();
                                 }
                             }
+                            else if let RoomEvent::TrackSubscribed {
+                                track: RemoteTrack::Video(video_track),
+                                participant,
+                                ..
+                            } = &ev
+                            {
+                                event!(Level::DEBUG, "Subscribed to new video track: {:?} from {:?}", video_track, participant);
+                                let participant_id =
+                                    CallParticipantId::from_identity(&participant.identity());
+                                let handle = call_loop.call_handle(&participant_id);
+
+                                let pump = spawn_screen_share_pump(
+                                    video_track.clone(),
+                                    handle.screen_share(),
+                                    call_loop.clone(),
+                                    cancellationtoken_clone.clone(),
+                                );
+                                screen_share_pumps.insert(video_track.sid(), pump);
+                            }
+                            else if let RoomEvent::TrackUnsubscribed {
+                                track: RemoteTrack::Video(video_track),
+                                ..
+                            } = &ev
+                            {
+                                event!(Level::DEBUG, "Unsubscribed from video track: {:?}", video_track);
+                                if let Some(pump) = screen_share_pumps.remove(&video_track.sid())
+                                {
+                                    pump.cancel();
+                                }
+                            }
                         }
                         None => {
                             event!(Level::INFO, "LiveKit event channel closed by remote host.");
@@ -1014,6 +1113,11 @@ async fn finish_joining_call(
         // measured volume with it
         for (_, (handle, pump)) in audio_pumps {
             call_loop.clear_participant_volume(&handle);
+            pump.cancel();
+        }
+
+        // Nobody shares anything anymore once we are out of the call
+        for (_, pump) in screen_share_pumps {
             pump.cancel();
         }
 

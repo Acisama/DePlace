@@ -15,6 +15,7 @@ use crate::{
     Member, OrderKey,
     call::{CallEncryptionState, CallParticipantHandle, CallStreamState, RoomCall, VolumeCell},
     member::{ProfileStore, synth::SignatureEvent},
+    screen_share::ScreenShareSlot,
     state::UserDevice,
 };
 
@@ -219,6 +220,12 @@ impl CallMember {
 
     pub fn is_screensharing(&self) -> bool {
         self.handle.participant.read().screensharing
+    }
+
+    /// The newest picture of their shared screen. Empty as long as they
+    /// share nothing or nothing arrived yet.
+    pub fn screen_share(&self) -> Arc<ScreenShareSlot> {
+        self.handle.screen_share()
     }
 
     /// Their microphone, or ours on our own entry. The call cards show it as

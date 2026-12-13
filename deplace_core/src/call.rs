@@ -42,6 +42,7 @@ use crate::matrix_api::matrixrtc::{LiveKitRoomManager, leave_matrixrtc_call};
 use crate::member::synth::SignatureEvent;
 use crate::member::{Member, ProfileStore};
 use crate::room::call::{CallMember, CallMembers};
+use crate::screen_share::ScreenShareSlot;
 use crate::state::UserDevice;
 use crate::theme::Theme;
 
@@ -120,6 +121,9 @@ pub struct CallParticipantHandle {
     /// Whether we muted them ourselves, again set by the ui
     /// and read by the call thread and applied to frames
     pub(crate) playback_muted: Arc<AtomicBool>,
+    /// The newest picture of their shared screen: the call thread fills it in
+    /// while they share, the ui reads it while it draws.
+    pub(crate) screen_share: Arc<ScreenShareSlot>,
 }
 
 impl Default for CallParticipantHandle {
@@ -129,6 +133,7 @@ impl Default for CallParticipantHandle {
             volume: Arc::new(VolumeCell::default()),
             playback_volume: Arc::new(VolumeCell::with_value(1.0)),
             playback_muted: Arc::new(AtomicBool::new(false)),
+            screen_share: Arc::new(ScreenShareSlot::default()),
         }
     }
 }
@@ -172,6 +177,12 @@ impl CallParticipantHandle {
         } else {
             self.playback_volume()
         }
+    }
+
+    /// The newest picture of this participant's shared screen, for the ui to
+    /// draw. The call thread fills it in.
+    pub fn screen_share(&self) -> Arc<ScreenShareSlot> {
+        Arc::clone(&self.screen_share)
     }
 }
 
@@ -406,6 +417,7 @@ impl RoomCall {
                 volume: self.own_volume.clone(),
                 playback_muted: Arc::new(AtomicBool::new(false)),
                 playback_volume: Arc::new(VolumeCell::with_value(1.0)),
+                screen_share: Arc::clone(&self.own_handle.screen_share),
             }
         } else {
             CallParticipantHandle::default()
@@ -681,6 +693,7 @@ impl LivekitCall {
                 volume: self.own_volume.clone(),
                 playback_muted: Arc::new(AtomicBool::new(false)),
                 playback_volume: Arc::new(VolumeCell::with_value(1.0)),
+                screen_share: Arc::clone(&self.own_handle.screen_share),
             }
         } else {
             CallParticipantHandle::default()
