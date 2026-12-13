@@ -558,13 +558,14 @@ impl ChatTimeline {
     /// Marks this chat as the one currently displayed or not. Only the
     /// displayed chat short-circuits read marking when new messages arrive
     /// so that no indicator flashes.
-    ///
-    /// TODO: This still needs to be implemented, the sidebar and timeline
-    /// must coordinate so that if the window is focused and the timeline
-    /// is at the bottom, then the unread message marker shouldn't flash or
-    /// something.
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
+    }
+
+    /// Rebuilds the unread line although its content did not change, so it
+    /// follows whether it is shown or hidden right now.
+    fn poke_read_marker(&mut self) {
+        self.content.get_mut(&TimelineEventId::ReadMarker);
     }
 
     /// The index of the bottom-most item that is an actual message,
@@ -993,6 +994,14 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     self.pagination_retries = 0;
                 }
 
+                // A row is only rebuilt when something asks for it, so remember
+                // the one that stops being last and rebuild it below.
+                let previous_last = if appended {
+                    self.content.len().checked_sub(1)
+                } else {
+                    None
+                };
+
                 for diff in diffs {
                     match diff {
                         VectorDiff::Append { values } => {
@@ -1044,6 +1053,14 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     }
                 }
 
+                // It still has the padding and spacing of a last message, so
+                // rebuild it now that it is not the last one anymore.
+                if let Some(index) = previous_last
+                    && index + 1 < self.content.len()
+                {
+                    self.content.get_index_mut(index);
+                }
+
                 self.messages_version += 1;
 
                 if !self.restored_scroll && !self.content.is_empty() {
@@ -1056,11 +1073,16 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
             TimelineMessage::Scroll { position } => {
                 self.scroll_position = position;
                 // Relative offset zero is the bottom of a list anchored there.
+                let was_at_bottom = self.at_bottom;
                 self.at_bottom = !matches!(
                     position.y.partial_cmp(&0.001),
                     Some(std::cmp::Ordering::Greater)
                 );
                 self.pagination_retries = 0;
+
+                if self.at_bottom != was_at_bottom {
+                    self.poke_read_marker();
+                }
 
                 None
             }
@@ -1318,7 +1340,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 self.rendered_last_message_id = Some(id);
                 self.try_mark_remote_message_read()
             }
-            TimelineMessage::WindowFocused => self.try_mark_remote_message_read(),
+            TimelineMessage::WindowFocused => {
+                self.poke_read_marker();
+                self.try_mark_remote_message_read()
+            }
             TimelineMessage::None => None,
         }
     }
@@ -1352,6 +1377,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
         let length = self.content.len();
 
+        // Focused and at the bottom means everything is in view anyway, so the
+        // unread line is hidden instead of flashing until our receipt arrives.
+        let hide_read_marker = self.at_bottom && self.state.window_focused();
+
         let skeleton_row =
             |padding: Padding| w::container(skeleton(structure, theme.text.dim)).padding(padding);
 
@@ -1367,6 +1396,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
         column = column.push_element(fills_parent(
             list(self.content.clone(), move |index, id, item| {
+                if hide_read_marker && matches!(&**item, TimelineEvent::ReadMarker) {
+                    return EMPTY_WIDGET.boxed();
+                }
+
                 let is_focused = focused_id.as_ref().is_some_and(|i| *i == id);
                 let is_hovered = hovered_item.as_ref().is_some_and(|(i, _)| *i == id);
                 let media_hovered = hovered_media_item.as_ref().is_some_and(|i| *i == id);

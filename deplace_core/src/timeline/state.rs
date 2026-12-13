@@ -124,7 +124,24 @@ impl TimelineState {
 
         let prev_iter = once(None).chain(filtered_events.iter().map(Some));
         let curr_iter = filtered_events.iter().copied();
-        let next_iter = filtered_events.iter().skip(1).map(Some).chain(once(None));
+        // The read marker sits inside a run of messages, so every row looks
+        // past it. Otherwise the row above it draws the gap of a last message.
+        let next_of: Vec<Option<&Arc<SimpleTimelineEvent>>> = {
+            let mut nexts = vec![None; filtered_events.len()];
+            let mut upcoming = None;
+
+            for (index, event) in filtered_events.iter().copied().enumerate().rev() {
+                nexts[index] = upcoming;
+
+                if !matches!(event.as_ref(), SimpleTimelineEvent::ReadMarker) {
+                    upcoming = Some(event);
+                }
+            }
+
+            nexts
+        };
+
+        let next_iter = next_of.into_iter();
 
         for (prev, curr, next) in prev_iter
             .zip(curr_iter)
@@ -149,7 +166,7 @@ impl TimelineState {
                     let connect_next = if let Some(SimpleTimelineEvent::Message {
                         message,
                         replies_to,
-                    }) = next.map(|event| Arc::as_ref(event))
+                    }) = next.map(Arc::as_ref)
                     {
                         replies_to.is_none()
                             && current_run.as_ref().is_some_and(|(anchor, start)| {
@@ -212,7 +229,9 @@ impl TimelineState {
                     visible.push(TimelineEvent::TimelineStart)
                 }
                 SimpleTimelineEvent::ReadMarker => {
-                    current_run = None;
+                    // The read marker only sits between two messages, so a run
+                    // continues over it. Else the message below it briefly shows
+                    // a name and avatar of its own.
                     visible.push(TimelineEvent::ReadMarker)
                 }
                 SimpleTimelineEvent::FailedToParseMessageLike(err) => {

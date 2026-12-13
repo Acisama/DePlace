@@ -318,7 +318,10 @@ impl NotificationManager {
             drop(entry);
 
             let Some(response) = response else {
-                notifications.remove_room_notification(&event_id);
+                // The wait can end without a response. Stop tracking the
+                // notification, but leave its popup to the notification server.
+                tracing::debug!("Notification {event_id} stopped without a response");
+                notifications.forget_room_notification(&event_id);
                 return;
             };
 
@@ -394,6 +397,12 @@ impl NotificationManager {
         if let Some((_, handle)) = self.room_notifications.remove(event_id) {
             handle.close();
         }
+    }
+
+    /// Stops tracking a notification and leaves its popup to the notification
+    /// server, so it is not closed under the user.
+    fn forget_room_notification(&self, event_id: &EventId) {
+        self.room_notifications.remove(event_id);
     }
 
     pub fn update_room_notification(
