@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 use std::future;
 use std::path::PathBuf;
 
+use std::cell::Cell;
+
 use call::render_call_members;
 use deplace_core::PaginationDirection;
 use deplace_core::settings::NameDecoration;
@@ -54,6 +56,8 @@ pub enum ChatMessage {
     HelpHover(Option<HelpKey>),
     JoinCall,
     LeaveCall,
+    /// The pointer entered or left the area where the call cards are drawn.
+    HoverCallArea(bool),
     OpenMediaOverlay(OverlayMediaType),
     CopyText(String),
     AcceptInvite,
@@ -80,6 +84,10 @@ impl std::fmt::Debug for ChatMessage {
             ChatMessage::HelpHover(msg) => f.debug_struct("HelpHover").field("msg", msg).finish(),
             ChatMessage::JoinCall => f.debug_struct("JoinCall").finish(),
             ChatMessage::LeaveCall => f.debug_struct("LeaveCall").finish(),
+            ChatMessage::HoverCallArea(hovered) => f
+                .debug_struct("HoverCallArea")
+                .field("hovered", hovered)
+                .finish(),
             ChatMessage::OpenMediaOverlay(msg) => f
                 .debug_struct("OpenMediaOverlay")
                 .field("msg", msg)
@@ -136,6 +144,10 @@ pub struct Chat {
 
     name_decoration: Receiver<NameDecoration>,
 
+    /// Whether the pointer is over the call cards. Their names are only drawn
+    /// while it is, the icons on the cards stay visible either way.
+    call_area_hovered: Cell<bool>,
+
     #[hash]
     header: Header,
     #[hash]
@@ -153,6 +165,7 @@ impl ExtraHash for Chat {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.room.hash_selective(state, true, false, false, true);
         self.name_decoration.borrow().hash(state);
+        self.call_area_hovered.get().hash(state);
     }
 }
 
@@ -206,6 +219,7 @@ impl Chat {
                 own_device: state.own_device(),
 
                 name_decoration: state.settings().watch_name_decoration(),
+                call_area_hovered: Cell::new(false),
 
                 room_id: room.room_id(),
                 room: room.clone(),
@@ -305,6 +319,10 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                     .discard(),
             )),
             ChatMessage::LeaveCall => Some(ChatAction::LeaveCall),
+            ChatMessage::HoverCallArea(hovered) => {
+                self.call_area_hovered.set(hovered);
+                None
+            }
             ChatMessage::None => None,
             ChatMessage::HelpHover(help) => Some(ChatAction::HelpHover(help)),
             ChatMessage::ToggleOverview => {
@@ -455,6 +473,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                         Direction::Bottom
                     },
                     *self.name_decoration.borrow(),
+                    self.call_area_hovered.get(),
                 )
             } else {
                 w::container(w::Space::new()).width(0).height(0).boxed()

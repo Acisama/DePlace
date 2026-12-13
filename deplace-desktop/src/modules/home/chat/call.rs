@@ -19,6 +19,7 @@ use crate::modules::home::overlay::{ContextMenu, ContextMenuKind};
 
 use super::ChatMessage;
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_call_members(
     room: DePlaceRoom,
     members: Vec<CallMember>,
@@ -27,6 +28,7 @@ pub fn render_call_members(
     structure: Structure,
     direction: Direction,
     decoration: NameDecoration,
+    hovered: bool,
 ) -> Element<'static, ChatMessage> {
     let own_in_call = room.call().own_user_device_is_in_call();
     let icon_size = structure.chat.icon_size * 2.0;
@@ -52,12 +54,20 @@ pub fn render_call_members(
                     gap,
                     &own_device,
                     own_in_call,
+                    hovered,
                 )
             },
         )
         .spacing(rounding)
         .padding(rounding)
         .height(Fill)
+    };
+
+    // The cards only show their names while the pointer is over them
+    let hoverable_grid = || {
+        w::mouse_area(grid())
+            .on_enter(ChatMessage::HoverCallArea(true))
+            .on_exit(ChatMessage::HoverCallArea(false))
     };
 
     // While our own join runs the overlay says how far it got
@@ -105,7 +115,7 @@ pub fn render_call_members(
 
     let content = w::stack![
         w::column![
-            grid(),
+            hoverable_grid(),
             own_in_call.then(|| {
                 w::row![
                     animated_button("Leave Call")
@@ -287,6 +297,7 @@ fn render_call_member(
     gap: f32,
     own_device: &UserDevice,
     own_in_call: bool,
+    hovered: bool,
 ) -> w::Element<'static, ChatMessage> {
     let color = member.color().to_iced();
     let is_speaking = member.is_speaking();
@@ -299,7 +310,12 @@ fn render_call_member(
         .spacing(structure.small_gap / 2.0)
         .align_y(Alignment::Center);
 
+    // Icons describe how the call is doing, so they stay on the card while the
+    // names only appear once the pointer is over the call area
+    let mut has_icon = false;
+
     if own_in_call && is_muted {
+        has_icon = true;
         name_row = name_row.push_element(
             phosphor_icon(MUTE_ICON)
                 .size(structure.font_size * 0.9)
@@ -307,23 +323,45 @@ fn render_call_member(
         );
     }
 
-    name_row = name_row.push_element(
-        w::text(member.displayname())
-            .size(structure.font_size)
-            .color(theme.text.normal),
-    );
+    if hovered {
+        name_row = name_row.push_element(
+            w::text(member.displayname())
+                .size(structure.font_size)
+                .color(theme.text.normal),
+        );
+    }
 
     for badge in stream_badges(&member, is_own, theme, structure) {
+        has_icon = true;
         name_row = name_row.push_element(badge);
     }
 
-    if own_in_call && playback_muted {
+    if hovered && own_in_call && playback_muted {
         name_row = name_row.push_element(
             w::text("(muted by you)")
                 .size(structure.font_size)
                 .color(theme.text.dim),
         );
     }
+
+    let name_plate = (hovered || has_icon).then(|| {
+        w::container(
+            w::container(name_row)
+                .style(move |_| ContainerStyle {
+                    background: Some(theme.solid_bg.into()),
+                    border: Border {
+                        color: theme.border.into(),
+                        width: structure.border_thickness,
+                        radius: structure.semi_small_border_radius().into(),
+                    },
+                    ..Default::default()
+                })
+                .padding(one_and_half_padding(structure.small_gap)),
+        )
+        .padding(gap * 4.0)
+        .height(Fill)
+        .align_y(Alignment::End)
+    });
 
     let has_border = playback_muted || is_speaking;
 
@@ -374,22 +412,7 @@ fn render_call_member(
                 width: if has_border { gap } else { 0.0 },
                 radius: rounding.into(),
             })),
-            w::container(
-                w::container(name_row)
-                    .style(move |_| ContainerStyle {
-                        background: Some(theme.solid_bg.into()),
-                        border: Border {
-                            color: theme.border.into(),
-                            width: structure.border_thickness,
-                            radius: structure.semi_small_border_radius().into()
-                        },
-                        ..Default::default()
-                    })
-                    .padding(one_and_half_padding(structure.small_gap))
-            )
-            .padding(gap * 4.0)
-            .height(Fill)
-            .align_y(Alignment::End),
+            name_plate,
             own_in_call.then(|| w::container(volume_bar(
                 if member.is_muted() {
                     Arc::new(VolumeCell::default())
