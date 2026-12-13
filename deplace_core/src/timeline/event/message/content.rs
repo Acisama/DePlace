@@ -228,9 +228,12 @@ impl MessageContent {
                         structure.chat.text_size * 2.0,
                     );
 
+                    // A video plays the whole file, so its request must name the
+                    // file as well. The download reports its progress under this
+                    // exact key, which is how the player finds it.
                     let parameters = MediaRequestParameters {
                         source: video.source.clone(),
-                        format: thumbnail_format(width as u64, height as u64),
+                        format: matrix_sdk::media::MediaFormat::File,
                     };
 
                     let filename = sanitize_filename(video.filename());
