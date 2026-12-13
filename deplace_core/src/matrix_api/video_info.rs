@@ -29,28 +29,6 @@ const THUMBNAIL_MAX_WIDTH: u32 = 800;
 /// The pipeline stops itself after the first decoded frame.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Raises the rank of VA-API hardware decoders above the software ones so
-/// `decodebin`/`uridecodebin` plug them automatically.
-pub(crate) fn prefer_hardware_decoders() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        for name in [
-            "vah264dec",
-            "vah265dec",
-            "vaav1dec",
-            "vampeg2dec",
-            "vajpegdec",
-            "vavp8dec",
-            "vavp9dec",
-        ] {
-            if let Some(factory) = gstreamer::ElementFactory::find(name) {
-                // Above avdec/software decoders (rank PRIMARY = 256).
-                factory.set_rank(gstreamer::Rank::from(512));
-            }
-        }
-    });
-}
-
 /// Probes one decoded frame for width, height, duration and blurhash, on
 /// failure the upload still proceeds with less metadata.
 #[allow(clippy::let_underscore_must_use)]
@@ -84,16 +62,18 @@ pub fn probe_video(data: &[u8], source: Option<&Path>, file_suffix: &str) -> Vid
         remove_temp_file(temp_path);
         return metadata;
     }
-    prefer_hardware_decoders();
-
     let Ok(uri) = gstreamer::glib::filename_to_uri(&probe_path, None) else {
         tracing::warn!("Failed to build URI from video file");
         remove_temp_file(temp_path);
         return metadata;
     };
 
-    let pipeline_description =
-        format!("uridecodebin uri={uri} ! videoconvert ! jpegenc ! appsink name=sink");
+    // Software decoding keeps the value range of the video. Hardware decoders
+    // leave it unstated, and the frame would then be encoded as a washed out
+    // thumbnail. Converting to RGB makes GStreamer scale the colors properly.
+    let pipeline_description = format!(
+        "uridecodebin uri={uri} force-sw-decoders=true ! videoconvert ! video/x-raw,format=RGB ! jpegenc ! appsink name=sink"
+    );
 
     let probed = match gstreamer::parse::launch(&pipeline_description)
         .ok()
