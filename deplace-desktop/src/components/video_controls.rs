@@ -1049,7 +1049,9 @@ where
                     let state = tree.state.downcast_mut::<State>();
 
                     let hovered = cursor.is_over(bounds);
-                    let target_shown = hovered || video.paused();
+                    // Only hovering shows the bar, a paused video keeps
+                    // nothing on screen but the picture itself.
+                    let target_shown = hovered || state.dragging.is_some();
                     if target_shown != state.shown {
                         state.transition = scaled_duration(SLIDE_DURATION, self.animation_scale)
                             .map(|duration| (state.shown, Instant::now(), duration));
