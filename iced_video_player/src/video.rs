@@ -112,8 +112,9 @@ pub(crate) struct Internal {
     pub(crate) alive: Arc<AtomicBool>,
     pub(crate) worker: Option<std::thread::JoinHandle<()>>,
 
-    pub(crate) width: i32,
-    pub(crate) height: i32,
+    /// Kept up to date by the appsink's caps, not fixed at startup: a rotation
+    /// tag only reaches the pipeline after the first frames were negotiated.
+    pub(crate) size: Arc<Mutex<(i32, i32)>>,
     pub(crate) framerate: f64,
     pub(crate) duration: Duration,
     pub(crate) speed: f64,
@@ -135,6 +136,12 @@ pub(crate) struct Internal {
 }
 
 impl Internal {
+    /// Size of the frame that is shown as `(width, height)`, so a rotated
+    /// stream reports its swapped size.
+    pub(crate) fn size(&self) -> (i32, i32) {
+        *self.size.lock().expect("lock size")
+    }
+
     pub(crate) fn seek(&self, position: impl Into<Position>, accurate: bool) -> Result<(), Error> {
         let position = position.into();
 
@@ -324,8 +331,11 @@ impl Video {
     pub fn new(uri: &url::Url) -> Result<Self, Error> {
         gst::init()?;
 
+        // Videos can be stored in landscape with the rotation kept as a tag.
+        // `video-direction=auto` picks that tag up and turns the frames, so
+        // they are not shown on their side.
         let pipeline = format!(
-            "playbin uri=\"{}\" text-sink=\"appsink name=iced_text sync=true drop=true\" video-sink=\"videoscale ! videoconvert ! appsink name=iced_video drop=true caps=video/x-raw,format=NV12,pixel-aspect-ratio=1/1\"",
+            "playbin uri=\"{}\" text-sink=\"appsink name=iced_text sync=true drop=true\" video-sink=\"videoflip video-direction=auto ! videoscale ! videoconvert ! appsink name=iced_video drop=true caps=video/x-raw,format=NV12,pixel-aspect-ratio=1/1\"",
             uri.as_str()
         );
         let pipeline = gst::parse::launch(pipeline.as_ref())?
@@ -452,6 +462,27 @@ impl Video {
 
         let sync_av = pipeline.has_property("av-offset", None);
 
+        // `videoflip` swaps the frame size once it saw the rotation tag, which
+        // happens after the caps above were read, so follow the pad's caps
+        // instead of trusting that first reading.
+        let size = Arc::new(Mutex::new((width, height)));
+        let size_ref = Arc::clone(&size);
+        pad.connect_notify(Some("caps"), move |pad, _| {
+            let Some(caps) = pad.current_caps() else {
+                return;
+            };
+            let Some(structure) = caps.structure(0) else {
+                return;
+            };
+            let (Ok(width), Ok(height)) = (
+                structure.get::<i32>("width"),
+                structure.get::<i32>("height"),
+            ) else {
+                return;
+            };
+            *size_ref.lock().expect("lock") = (width, height);
+        });
+
         // NV12 = 12bpp
         let frame = Arc::new(Mutex::new(Frame::empty()));
         let upload_frame = Arc::new(AtomicBool::new(false));
@@ -565,8 +596,7 @@ impl Video {
             alive,
             worker: Some(worker),
 
-            width,
-            height,
+            size,
             framerate,
             duration,
             speed: 1.0,
@@ -602,7 +632,7 @@ impl Video {
 
     /// Get the size/resolution of the video as `(width, height)`.
     pub fn size(&self) -> (i32, i32) {
-        (self.read().width, self.read().height)
+        self.read().size()
     }
 
     /// Get the framerate of the video as frames per second.
@@ -766,8 +796,7 @@ impl Video {
 
         let out = {
             let inner = self.read();
-            let width = inner.width;
-            let height = inner.height;
+            let (width, height) = inner.size();
             positions
                 .into_iter()
                 .map(|pos| {
@@ -783,8 +812,8 @@ impl Video {
                         frame_guard.uv_offset(stride.unwrap_or(width as u32), height as u32);
 
                     Ok(img::Handle::from_rgba(
-                        inner.width as u32 / downscale,
-                        inner.height as u32 / downscale,
+                        width as u32 / downscale,
+                        height as u32 / downscale,
                         yuv_to_rgba(
                             frame.as_slice(),
                             width as _,

@@ -71,8 +71,10 @@ pub fn probe_video(data: &[u8], source: Option<&Path>, file_suffix: &str) -> Vid
     // Software decoding keeps the value range of the video. Hardware decoders
     // leave it unstated, and the frame would then be encoded as a washed out
     // thumbnail. Converting to RGB makes GStreamer scale the colors properly.
+    // `videoflip` applies the stream's rotation tag, so the thumbnail is not
+    // grabbed on its side.
     let pipeline_description = format!(
-        "uridecodebin uri={uri} force-sw-decoders=true ! videoconvert ! video/x-raw,format=RGB ! jpegenc ! appsink name=sink"
+        "uridecodebin uri={uri} force-sw-decoders=true ! videoflip video-direction=auto ! videoconvert ! video/x-raw,format=RGB ! jpegenc ! appsink name=sink"
     );
 
     let probed = match gstreamer::parse::launch(&pipeline_description)

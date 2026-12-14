@@ -176,7 +176,8 @@ where
         let mut inner = self.video.write();
 
         // bounds based on `Image::draw`
-        let image_size = iced::Size::new(inner.width as f32, inner.height as f32);
+        let (video_width, video_height) = inner.size();
+        let image_size = iced::Size::new(video_width as f32, video_height as f32);
         let bounds = layout.bounds();
         let adjusted_fit = self.content_fit.fit(image_size, bounds.size());
         let scale = iced::Vector::new(
@@ -216,7 +217,7 @@ where
                     inner.id,
                     Arc::clone(&inner.alive),
                     Arc::clone(&inner.frame),
-                    (inner.width as _, inner.height as _),
+                    (video_width as _, video_height as _),
                     upload_frame,
                     [
                         self.radius.top_left,
