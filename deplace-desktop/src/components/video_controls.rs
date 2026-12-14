@@ -423,10 +423,11 @@ fn video_element<'a, Message: Clone + 'a>(
     video: Arc<IcedVideo>,
     radius: Radius,
     opacity: f32,
+    content_fit: iced::ContentFit,
 ) -> Element<'a, Message> {
     w::container(
         VideoPlayer::new(video)
-            .content_fit(iced::ContentFit::Cover)
+            .content_fit(content_fit)
             .radius(radius),
     )
     .width(Fill)
@@ -487,6 +488,15 @@ where
         self
     }
 
+    /// Fill the space in timeline videos, but fit the whole picture in
+    /// fullscreen so nothing is cut off and black bars fill the rest.
+    fn content_fit(&self) -> iced::ContentFit {
+        match self.is_fullscreen {
+            true => iced::ContentFit::Contain,
+            false => iced::ContentFit::Cover,
+        }
+    }
+
     fn content_for(&self, phase: Phase) -> Element<'a, Message> {
         match phase {
             Phase::Pending | Phase::NotStarted => (self.fallback)(self.radius, 1.0),
@@ -495,7 +505,7 @@ where
 
                 match self.video() {
                     Some(video) => w::stack![
-                        video_element(video, self.radius, t),
+                        video_element(video, self.radius, t, self.content_fit()),
                         (self.fallback)(self.radius, 1.0 - t),
                     ]
                     .width(Fill)
@@ -508,7 +518,7 @@ where
                 }
             }
             Phase::Done => match self.video() {
-                Some(video) => video_element(video, self.radius, 1.0),
+                Some(video) => video_element(video, self.radius, 1.0, self.content_fit()),
                 None => (self.fallback)(self.radius, 1.0),
             },
         }

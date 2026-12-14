@@ -264,9 +264,12 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 // The share keeps arriving, so the only control offered is the
                 // way out
                 return w::stack![
+                    // A black background so that media that didn't fit the aspect ratio has
+                    // black bars
                     w::container(screen_share(slot.clone(), 0.0.into()))
                         .width(Fill)
-                        .height(Fill),
+                        .height(Fill)
+                        .colored_rounded(Color::BLACK, iced::border::Radius::from(0.0)),
                     w::container(
                         default_button(
                             phosphor_icon(EXIT_FULLSCREEN_ICON)
