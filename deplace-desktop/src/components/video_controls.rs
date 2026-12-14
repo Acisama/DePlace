@@ -238,6 +238,7 @@ fn build_not_started(phase: Phase, cached: bool) -> Element<'static, Local> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_bar(
     radius: Radius,
     paused: bool,
@@ -246,6 +247,7 @@ fn build_bar(
     volume: f32,
     is_fullscreen: bool,
     at_end: bool,
+    scrubbing: bool,
 ) -> Element<'static, Local> {
     let theme = theme();
     let structure = structure();
@@ -266,6 +268,10 @@ fn build_bar(
     } else {
         (phosphor_svgs::icon::pause::FILL, None)
     };
+
+    // The big play button in the middle is in the way while a seek is
+    // dragged, and the drag itself pauses the video, so it would pop up
+    let overlay_icon = if scrubbing { None } else { overlay_icon };
 
     let volume_icon = if muted || volume <= 0.0 {
         phosphor_svgs::icon::speaker_slash::FILL
@@ -353,11 +359,12 @@ fn build_bar(
     ]
     .boxed();
 
-    if let Some(overlay_icon) = overlay_icon {
-        w::stack![content, play_overlay(overlay_icon, Local::VideoPressed)].boxed()
-    } else {
-        content
-    }
+    let overlay = match overlay_icon {
+        Some(overlay_icon) => play_overlay(overlay_icon, Local::VideoPressed),
+        None => EMPTY_WIDGET.boxed(),
+    };
+
+    w::stack![content, overlay].boxed()
 }
 
 /// The big centred button a video shows while it is paused
@@ -573,6 +580,7 @@ where
                     volume.volume(),
                     self.is_fullscreen,
                     video.eos(),
+                    false,
                 )
             }
             None => EMPTY_WIDGET.boxed(),
@@ -601,6 +609,7 @@ where
         volume: f32,
         is_fullscreen: bool,
         at_end: bool,
+        scrubbing: bool,
     ) -> f32 {
         let mut bar = build_bar(
             self.radius,
@@ -610,6 +619,7 @@ where
             volume,
             is_fullscreen,
             at_end,
+            scrubbing,
         );
         tree.children[1].diff(&mut bar);
         bar.layout(
@@ -1092,6 +1102,7 @@ where
                     volume.volume(),
                     self.is_fullscreen,
                     video.eos(),
+                    dragging_active,
                 );
                 tree.children[1].translation =
                     Vector::new(0.0, bounds.height - bar_height * amount);
@@ -1139,7 +1150,8 @@ where
 
             if amount >= 0.5 {
                 let paused = video.paused();
-                let progress = self.progress(tree.state.downcast_ref::<State>().dragging);
+                let dragging = tree.state.downcast_ref::<State>().dragging;
+                let progress = self.progress(dragging);
                 let volume = video.volume_state();
 
                 self.rebuild_bar(
@@ -1153,6 +1165,7 @@ where
                     volume.volume(),
                     self.is_fullscreen,
                     video.eos(),
+                    dragging.is_some(),
                 );
 
                 if let Some((bar_layout, bar_tree)) = layout.iter_mut(&mut tree.children).nth(1)
