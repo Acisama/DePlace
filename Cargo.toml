@@ -91,8 +91,3 @@ git = "https://github.com/acisama/iced"
 version = "0.15.0-dev"
 features = ["advanced", "canvas", "crisp", "debug", "image", "svg", "time-travel", "tokio"]
 
-# [patch."https://github.com/acisama/iced"]
-# iced = { path = "/home/eriko/iced" }
-# iced_core = { path = "../iced/core" }
-# iced_graphics = { path = "../iced/graphics" }
-# iced_wgpu = { path = "../iced/wgpu" }
