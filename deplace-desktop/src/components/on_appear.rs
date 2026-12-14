@@ -53,6 +53,12 @@ impl<Message: Clone, Content: DePlaceWidget<Message>> Widget<Message, iced::Them
     }
 
     fn diff(&mut self, tree: &mut Tree) {
+        // A parent can hand over a tree that belongs to another widget, leaving
+        // the flag below nowhere to live. Start over so update cannot panic.
+        if tree.tag != self.tag() || matches!(tree.state, tree::State::None) {
+            *tree = Tree::new(&*self);
+        }
+
         tree.diff_children(&mut [&mut self.content]);
     }
 

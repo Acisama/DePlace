@@ -641,12 +641,21 @@ where
     ) {
         let state = tree.state.downcast_mut::<State>();
         let offset = layout.position() - Point::ORIGIN;
+        let last_limits = state.last_limits;
 
         for (element, (index, layout, tree)) in self
             .visible_elements
             .iter_mut()
             .zip(&mut state.visible_layouts)
         {
+            // A row can turn into a different widget while its tree is kept.
+            // Such a tree holds no state for the row, so build a fresh one.
+            if tree.tag != element.tag() {
+                *tree = Tree::new(&*element);
+                element.diff(tree);
+                element.layout(tree, renderer, &last_limits);
+            }
+
             element.update(
                 tree,
                 event,
@@ -718,9 +727,8 @@ where
             // If view was recreated, we repopulate the visible elements
             // out of the internal visible layouts
             if self.visible_elements.is_empty() {
-                // A row can change shape, so the rebuilt element is
-                // diffed into the tree kept for it. Handing the old tree
-                // to a different root widget panics inside the row.
+                // A row can change shape, so the rebuilt element is diffed into
+                // the tree kept for it rather than into a new one.
                 for (i, _, tree) in &mut state.visible_layouts {
                     let (key, value) = self
                         .content
@@ -729,7 +737,7 @@ where
                         .expect("Indexing should work");
                     let mut element =
                         (self.view_item)(*i, key.clone(), value.clone());
-                    element.diff(tree);
+                    tree.diff(&mut element);
 
                     self.visible_elements.push(element);
                 }
