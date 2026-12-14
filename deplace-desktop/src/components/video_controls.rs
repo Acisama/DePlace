@@ -21,7 +21,6 @@ use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::border::{self, Radius};
 use iced::mouse::Interaction;
-use iced::widget::Space;
 use iced::{Alignment, widget as w};
 use iced::{
     Color, Element, Event, Length, Rectangle, Renderer, Size, Theme as IcedTheme, Vector,
@@ -279,69 +278,61 @@ fn build_bar(
         phosphor_svgs::icon::speaker_high::FILL
     };
 
-    let content = w::column![
-        w::row![
-            default_button(phosphor_icon(play_icon).size(icon_size).color(icon_color))
-                .on_press(Local::TogglePause),
-            Space::new().width(Fill),
-            default_button(phosphor_icon(volume_icon).size(icon_size).color(icon_color))
-                .on_press(Local::ToggleMute),
-            w::slider(0.0..=1.0, volume, Local::SetVolume)
-                .step(0.01)
-                .width(80.0)
-                .style(move |_, _| w::slider::Style {
-                    rail: w::slider::Rail {
-                        backgrounds: (theme.accent.into(), theme.solid_hover_bg.into()),
-                        width: structure.font_size / 4.0,
-                        border: border::rounded(structure.font_size / 8.0),
+    let content = w::row![
+        default_button(phosphor_icon(play_icon).size(icon_size).color(icon_color))
+            .on_press(Local::TogglePause),
+        w::slider(0.0..=1.0, progress, Local::Seek)
+            .step(0.001)
+            .width(Fill)
+            .on_release(Local::SeekReleased)
+            .style(move |_, _| w::slider::Style {
+                rail: w::slider::Rail {
+                    backgrounds: (theme.accent.into(), theme.solid_hover_bg.into()),
+                    width: structure.font_size / 2.0,
+                    border: border::rounded(structure.font_size / 4.0),
+                },
+                handle: w::slider::Handle {
+                    shape: w::slider::HandleShape::Circle {
+                        radius: structure.font_size / 2.0
                     },
-                    handle: w::slider::Handle {
-                        shape: w::slider::HandleShape::Circle {
-                            radius: structure.font_size / 4.0
-                        },
-                        background: theme.accent.into(),
-                        border_color: Color::TRANSPARENT,
-                        border_width: 0.0,
+                    background: theme.accent.into(),
+                    border_color: Color::TRANSPARENT,
+                    border_width: 0.0,
+                },
+            }),
+        default_button(phosphor_icon(volume_icon).size(icon_size).color(icon_color))
+            .on_press(Local::ToggleMute),
+        w::slider(0.0..=1.0, volume, Local::SetVolume)
+            .step(0.01)
+            .width(80.0)
+            .style(move |_, _| w::slider::Style {
+                rail: w::slider::Rail {
+                    backgrounds: (theme.accent.into(), theme.solid_hover_bg.into()),
+                    width: structure.font_size / 4.0,
+                    border: border::rounded(structure.font_size / 8.0),
+                },
+                handle: w::slider::Handle {
+                    shape: w::slider::HandleShape::Circle {
+                        radius: structure.font_size / 4.0
                     },
-                }),
-        ]
-        .spacing(structure.gap)
-        .align_y(Alignment::Center),
-        w::row![
-            w::slider(0.0..=1.0, progress, Local::Seek)
-                .step(0.001)
-                .width(Fill)
-                .on_release(Local::SeekReleased)
-                .style(move |_, _| w::slider::Style {
-                    rail: w::slider::Rail {
-                        backgrounds: (theme.accent.into(), theme.solid_hover_bg.into()),
-                        width: structure.font_size / 2.0,
-                        border: border::rounded(structure.font_size / 4.0),
-                    },
-                    handle: w::slider::Handle {
-                        shape: w::slider::HandleShape::Circle {
-                            radius: structure.font_size / 2.0
-                        },
-                        background: theme.accent.into(),
-                        border_color: Color::TRANSPARENT,
-                        border_width: 0.0,
-                    },
-                }),
-            default_button(
-                phosphor_icon(if is_fullscreen {
-                    EXIT_FULLSCREEN_ICON
-                } else {
-                    FULLSCREEN_ICON
-                })
-                .size(icon_size)
-                .color(icon_color)
-            )
-            .on_press(Local::ToggleFullscreen)
-        ]
-        .spacing(structure.gap)
-        .align_y(Alignment::Center),
+                    background: theme.accent.into(),
+                    border_color: Color::TRANSPARENT,
+                    border_width: 0.0,
+                },
+            }),
+        default_button(
+            phosphor_icon(if is_fullscreen {
+                EXIT_FULLSCREEN_ICON
+            } else {
+                FULLSCREEN_ICON
+            })
+            .size(icon_size)
+            .color(icon_color)
+        )
+        .on_press(Local::ToggleFullscreen)
     ]
-    .spacing(structure.small_gap);
+    .spacing(structure.gap)
+    .align_y(Alignment::Center);
 
     let content = w::column![
         w::mouse_area(w::container(EMPTY_WIDGET).width(Fill).height(Fill))
