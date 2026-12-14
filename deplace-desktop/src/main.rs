@@ -240,7 +240,18 @@ fn main() -> iced::Result {
 
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        tracing::error!("Panic: {:?}", info);
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("no panic message");
+        let location = info.location().map_or_else(
+            || "unknown location".to_string(),
+            |location| format!("{}:{}", location.file(), location.line()),
+        );
+
+        tracing::error!("Panic at {location}: {message}");
         default_hook(info);
     }));
 
