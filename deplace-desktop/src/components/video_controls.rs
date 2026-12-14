@@ -45,6 +45,9 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(300);
 /// How long the real video takes to crossfade in over `fallback` once the
 /// cell resolves to `Loaded` -- mirrors `RenderMedia`'s own fade duration.
 const FADE_DURATION: Duration = Duration::from_millis(250);
+/// How long the cursor has to rest in fullscreen before the bar hides
+/// itself, so the picture is not covered by it the whole time.
+const IDLE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 enum VideoStatus {
     Downloading { text: String, percentage: f32 },
@@ -771,6 +774,9 @@ struct State {
     resume_after_drag: bool,
     last_seeked: Option<f32>,
     last_video_press: Option<Instant>,
+    /// When the cursor last moved, which in fullscreen decides whether the
+    /// bar stays in view.
+    last_cursor_move: Option<Instant>,
     /// Start playing as soon as the video is ready, after a play press.
     autoplay: bool,
 }
@@ -785,6 +791,7 @@ impl State {
             resume_after_drag: false,
             last_seeked: None,
             last_video_press: None,
+            last_cursor_move: None,
             autoplay: false,
         }
     }
@@ -947,6 +954,13 @@ where
     ) {
         let bounds = layout.bounds();
 
+        // Every cursor move restarts the fullscreen idle timer and brings the
+        // bar back into view right away.
+        if self.is_fullscreen && matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+            tree.state.downcast_mut::<State>().last_cursor_move = Some(Instant::now());
+            shell.request_redraw();
+        }
+
         {
             let phase = tree.state.downcast_ref::<State>().phase;
             let mut children = layout.iter_mut(&mut tree.children);
@@ -1061,8 +1075,12 @@ where
 
                     let hovered = cursor.is_over(bounds);
                     // Only hovering shows the bar, a paused video keeps
-                    // nothing on screen but the picture itself.
-                    let target_shown = hovered || state.dragging.is_some();
+                    // nothing on screen but the picture itself. In fullscreen
+                    // it also goes away again once the cursor rests, starting
+                    // the count when the bar first comes up.
+                    let moved = *state.last_cursor_move.get_or_insert_with(Instant::now);
+                    let resting = self.is_fullscreen && moved.elapsed() >= IDLE_TIMEOUT;
+                    let target_shown = (hovered && !resting) || state.dragging.is_some();
                     if target_shown != state.shown {
                         state.transition = scaled_duration(SLIDE_DURATION, self.animation_scale)
                             .map(|duration| (state.shown, Instant::now(), duration));
@@ -1108,7 +1126,12 @@ where
                 tree.children[1].translation =
                     Vector::new(0.0, bounds.height - bar_height * amount);
 
-                bar_animating = transitioning || (amount > 0.0 && !paused) || dragging_active;
+                // Fullscreen has to keep redrawing while the bar is in view:
+                // that is how the idle timeout below gets noticed.
+                bar_animating = transitioning
+                    || (amount > 0.0 && !paused)
+                    || dragging_active
+                    || (self.is_fullscreen && amount > 0.0);
             } else {
                 self.rebuild_bar_empty(tree, renderer, bounds.width);
                 tree.children[1].translation = Vector::new(0.0, bounds.height);
