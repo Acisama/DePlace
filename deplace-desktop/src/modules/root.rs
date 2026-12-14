@@ -153,6 +153,13 @@ impl Root {
             if !self.minimizes_to_tray() {
                 return self.quit();
             }
+
+            // Nothing is on screen anymore, so a message in the open chat is
+            // unseen and has to notify. iced sends no unfocus event for a
+            // closed window, so without this it still counted as focused.
+            if let Screen::Home(home) = &mut self.screen {
+                home.set_frontend_focused(false);
+            }
         }
 
         self.update_screen(message).unwrap_or(Task::none())
