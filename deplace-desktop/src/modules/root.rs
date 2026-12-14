@@ -59,6 +59,9 @@ pub struct Root {
     loading: shader::LoadingIndicator,
 
     id: Option<window::Id>,
+    /// Whether a window is being opened right now. Creating one takes a
+    /// moment, and a second request during that time would open another.
+    opening: bool,
     listener: Arc<Listener>,
 
     tray: TrayIcon,
@@ -80,6 +83,7 @@ impl Root {
         Self {
             listener,
             id: None,
+            opening: false,
             screen: Screen::default(),
             loading: shader::LoadingIndicator::default(),
             paths,
@@ -106,8 +110,12 @@ impl Root {
             if let Some(id) = self.id {
                 tracing::debug!("Window is open. Focusing Window.");
                 return window::gain_focus(id);
+            } else if self.opening {
+                tracing::debug!("Window is still opening.");
+                return Task::none();
             } else {
                 tracing::debug!("Window is closed. Opening Window.");
+                self.opening = true;
                 return window::open(window::Settings::default())
                     .1
                     .map(|_| AppMessage::DoNothing);
@@ -132,6 +140,8 @@ impl Root {
 
         if let AppMessage::WindowOpened(id) = message {
             tracing::debug!("Window opened.");
+            self.opening = false;
+
             if self.id.is_none() {
                 tracing::debug!("No window was open.");
                 self.id = Some(id)
