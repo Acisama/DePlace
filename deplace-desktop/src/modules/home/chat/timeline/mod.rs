@@ -13,7 +13,7 @@ use iced::{
     Vector,
     advanced::widget::{
         operate,
-        operation::scrollable::{AbsoluteOffset, RelativeOffset, scroll_by, snap_to},
+        operation::scrollable::{AbsoluteOffset, scroll_by, scroll_to},
     },
     keyboard::Key::Character,
     widget::operation::scrollable::scroll_to_reveal,
@@ -60,7 +60,7 @@ pub enum TimelineMessage {
     Diffs(Vec<VectorDiff<Arc<TimelineEvent>>>),
     None,
     Scroll {
-        position: RelativeOffset,
+        position: AbsoluteOffset,
     },
     ScrolledFromTop(ScrollMetrics),
     ButtonsHovered {
@@ -223,8 +223,9 @@ pub struct ChatTimeline {
     data_size_unit: Receiver<DataSizeUnit>,
 
     scrolled_from_top: f32,
-    /// Where this room's scrollable was left, so it can be restored
-    scroll_position: RelativeOffset,
+    /// How far from the newest message this room's scrollable was left, in
+    /// pixels, so it can be restored and survives loading older messages.
+    scroll_position: AbsoluteOffset,
     restored_scroll: bool,
 
     #[hash]
@@ -357,9 +358,9 @@ impl ChatTimeline {
             user_can_redact_other: false,
 
             scrolled_from_top: 0.0,
-            // `RelativeOffset` is anchor-relative: 0.0 (`START`) means "at
-            // rest, at the anchor" -- the bottom, for `anchor_bottom()`.
-            scroll_position: RelativeOffset::START,
+            // `AbsoluteOffset` is measured from the end the list is anchored
+            // at, so 0.0 means "at the newest message".
+            scroll_position: AbsoluteOffset::default(),
             restored_scroll: false,
 
             room_id: room.room_id(),
@@ -410,7 +411,9 @@ impl ChatTimeline {
     }
 
     fn restore_scroll_task(&self) -> Task<()> {
-        operate(snap_to(
+        // Restoring in pixels keeps the distance to the newest message, so
+        // loading older ones cannot leave the view pinned to the top.
+        operate(scroll_to(
             SCROLLABLE_ID,
             self.scroll_position.into(),
             w::operation::Animation::Smooth,
@@ -450,10 +453,15 @@ impl ChatTimeline {
 
         if !self.reached_top && !self.loading_top && older_visible {
             tracing::debug!(
-                "Older pagination for {} at translation {} with {} items",
+                "Older pagination for {} at translation {} with {} items (content={} viewport={:?} skeleton={:?} position={:?} at_bottom={})",
                 self.room_id,
                 translation,
-                self.content.len()
+                self.content.len(),
+                self.last_content_height,
+                bounds,
+                self.older_skeleton_bounds,
+                self.scroll_position,
+                self.at_bottom
             );
 
             return self.pagination_task(PaginationDirection::Backward, 30);
@@ -1558,7 +1566,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     .smooth_scroll(true)
                     .on_scroll(move |scroll| {
                         let viewport = scroll.destination();
-                        let position = viewport.relative_offset();
+                        let position = viewport.absolute_offset();
 
                         TimelineMessage::Scroll { position }
                     })
