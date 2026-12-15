@@ -90,6 +90,13 @@ impl ContextMenuKind {
         }
     }
 
+    fn fixed_size(&self) -> Option<iced::Size> {
+        match self {
+            Self::Message(_) | Self::Participant(_) => None,
+            Self::EmojiPicker(_) => Some(self.size()),
+        }
+    }
+
     pub fn call_participant(room: DePlaceRoom, member: CallMember, own_device: bool) -> Self {
         Self::Participant(Box::new(ParticipantContextMenu::new(
             room, member, own_device,
@@ -228,6 +235,7 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
         let position = self.position;
         let direction = self.direction;
         let kind = self.kind.clone();
+        let fixed_size = self.kind.fixed_size();
 
         w::responsive(move |size| {
             let content = match &kind {
@@ -254,8 +262,8 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
 
             w::container(
                 w::container(content)
-                    .width(element_size.width)
-                    .height(element_size.height)
+                    .width(fixed_size.map_or(Shrink, |s| s.width.into()))
+                    .height(fixed_size.map_or(Shrink, |s| s.height.into()))
                     .style(move |_| ContainerStyle {
                         background: Some(theme.solid_bg.into()),
                         border: Border {

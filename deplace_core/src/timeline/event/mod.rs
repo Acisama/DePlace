@@ -264,6 +264,12 @@ impl TimelineEvent {
                         }
                     }
                 }
+                users.extend(
+                    message
+                        .read_by()
+                        .iter()
+                        .map(|(member, _)| member.user_id.clone()),
+                );
                 Some(users)
             }
             TimelineEvent::System { event, .. } => {

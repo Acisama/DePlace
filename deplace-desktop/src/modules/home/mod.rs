@@ -84,8 +84,12 @@ pub enum HomeMessage {
     /// Notify of updated call state
     CallTick,
     SyncTick,
-    /// A room member's profile (display name, avatar, ...) changed. `None`
-    /// room id means the change isn't scoped to a single room.
+    /// A room member's profile (display name, avatar, ...) changed somewhere.
+    /// No payload: this only exists to wake `view()` back up so that
+    /// `lazy_view`-gated widgets (e.g. the sidebar) get a chance to re-hash
+    /// and notice the live member data they read has changed. The timeline
+    /// itself updates through its own diff stream instead, see
+    /// `TimelineState::update_member`.
     MemberUpdated,
     MediaProgressTick,
     HelpToggle,

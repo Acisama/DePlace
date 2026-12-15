@@ -10,10 +10,35 @@ use iced::{
         text::{LineHeight, Span},
     },
 };
+use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{MONO_FONT, common::*};
+use crate::{EMOJI_FONT, MONO_FONT, common::*};
 
 use super::TimelineItemMessage;
+
+/// Splits `text` into consecutive segments of (text, is_emoji), merging
+/// adjacent graphemes of the same kind so plain runs stay a single span.
+///
+/// Font fallback alone isn't enough here: Inter (the main UI font) already
+/// has its own plain glyphs for several codepoints that double as emoji
+/// (e.g. the heart and sun symbols), so cosmic-text never falls back to the
+/// emoji font for those - it has to be forced explicitly per-run.
+fn split_emoji_runs(text: &str) -> Vec<(String, bool)> {
+    let mut segments: Vec<(String, bool)> = Vec::new();
+
+    for grapheme in text.graphemes(true) {
+        let is_emoji = emojis::get(grapheme).is_some();
+
+        match segments.last_mut() {
+            Some((segment, last_is_emoji)) if *last_is_emoji == is_emoji => {
+                segment.push_str(grapheme);
+            }
+            _ => segments.push((grapheme.to_string(), is_emoji)),
+        }
+    }
+
+    segments
+}
 
 pub trait FormattedBodyView {
     #[allow(clippy::too_many_arguments)]
@@ -262,7 +287,7 @@ fn render_inline(
 
     let mut spans: Vec<Span<'static, TimelineItemMessage>> = content
         .iter()
-        .map(|inline| render_inline_span(inline, bold, default_color, theme, structure))
+        .flat_map(|inline| render_inline_spans(inline, bold, default_color, theme, structure))
         .collect();
 
     if is_edited {
@@ -282,18 +307,18 @@ fn render_inline(
         .boxed()
 }
 
-fn render_inline_span(
+fn render_inline_spans(
     inline: &Inline,
     force_bold: bool,
     default_color: DePlaceColor,
     theme: Theme,
     structure: Structure,
-) -> Span<'static, TimelineItemMessage> {
+) -> Vec<Span<'static, TimelineItemMessage>> {
     let run = match inline {
-        Inline::LineBreak => return w::span("\n".to_string()),
+        Inline::LineBreak => return vec![w::span("\n".to_string())],
         Inline::Text(run) => run,
         Inline::Mention(mention) => {
-            return render_mention(theme, structure, mention);
+            return vec![render_mention(theme, structure, mention)];
         }
     };
 
@@ -321,17 +346,22 @@ fn render_inline_span(
         ..if run.code { MONO_FONT } else { UI_FONT }
     };
 
-    w::span(run.text.clone())
-        .font(text_font)
-        .color(color.to_iced())
-        .background_maybe(background.map(|c| c.to_iced()))
-        .underline(run.underline)
-        .strikethrough(run.strikethrough)
-        .link_maybe(
-            run.link
-                .as_ref()
-                .map(|link| TimelineItemMessage::LinkClick(link.clone())),
-        )
+    split_emoji_runs(&run.text)
+        .into_iter()
+        .map(|(segment, is_emoji)| {
+            w::span(segment)
+                .font(if is_emoji { EMOJI_FONT } else { text_font })
+                .color(color.to_iced())
+                .background_maybe(background.map(|c| c.to_iced()))
+                .underline(run.underline)
+                .strikethrough(run.strikethrough)
+                .link_maybe(
+                    run.link
+                        .as_ref()
+                        .map(|link| TimelineItemMessage::LinkClick(link.clone())),
+                )
+        })
+        .collect()
 }
 
 fn render_mention(

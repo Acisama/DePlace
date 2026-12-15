@@ -9,10 +9,16 @@ use iced::{Alignment, Length, Radians, border::Radius, gradient::Linear};
 use crate::{
     common::*,
     components::{
-        PushElement, call_grid::call_grid, default_button, right_click::right_click, screen_share,
-        volume_bar, volume_bar::Direction,
+        PushElement,
+        call_grid::call_grid,
+        default_button,
+        right_click::right_click,
+        screen_share,
+        volume_bar::{Direction, volume_bar},
     },
-    modules::home::{FULLSCREEN_ICON, KEY_ICON, MIC_ICON, MUTE_ICON, SPEAKER_ICON},
+    modules::home::{
+        FULLSCREEN_ICON, KEY_ICON, MIC_ICON, MUTE_ICON, SCREENSHARING_ICON, SPEAKER_ICON,
+    },
 };
 
 use crate::modules::home::overlay::{ContextMenu, ContextMenuKind, OverlayMediaType};
@@ -40,8 +46,6 @@ pub fn render_call_members(
 
         let room_clone = room.clone();
 
-        // Everybody gets their normal card, and every shared screen gets a card
-        // of its own next to it
         let cards = members.iter().cloned().map(|member| (member, false)).chain(
             members
                 .iter()
@@ -53,66 +57,71 @@ pub fn render_call_members(
         call_grid(
             cards,
             |(member, is_share)| ((*member.device_id).clone(), *is_share),
-            move |(member, is_share)| match is_share {
-                true => {
-                    // A card for a share says whose it is, with the name only
-                    // while the pointer is over the call area
-                    let plate = hovered.then(|| {
-                        let name_row = w::Row::new().push_element(
-                            w::text(member.displayname())
+            move |(member, is_share)| {
+                if !is_share {
+                    return render_call_member(
+                        member,
+                        room_clone.clone(),
+                        theme,
+                        structure,
+                        icon_size,
+                        rounding,
+                        gap,
+                        &own_device,
+                        own_in_call,
+                        hovered,
+                    );
+                }
+                // A card for a share says whose it is, with the name only
+                // while the pointer is over the call area
+                let plate = hovered.then(|| {
+                    let name_row = w::row![
+                        phosphor_icon(SCREENSHARING_ICON)
+                            .color(theme.colors.success)
+                            .size(structure.font_size * 1.3),
+                        w::text(member.displayname())
+                            .size(structure.font_size)
+                            .color(theme.text.normal),
+                    ]
+                    .spacing(structure.small_gap)
+                    .align_y(Alignment::Center);
+
+                    name_plate(name_row, theme, structure, gap)
+                });
+
+                // Opens the share in the overlay, like a video. It sits in
+                // the opposite corner from the name.
+                let fullscreen = hovered.then(|| {
+                    w::container(name_plate(
+                        default_button(
+                            phosphor_icon(FULLSCREEN_ICON)
                                 .size(structure.font_size)
                                 .color(theme.text.normal),
-                        );
+                        )
+                        .on_press(ChatMessage::OpenMediaOverlay(
+                            OverlayMediaType::screen_share(member.screen_share()),
+                        )),
+                        theme,
+                        structure,
+                        gap,
+                    ))
+                    .width(Fill)
+                    .height(Fill)
+                    .align_x(Alignment::End)
+                    .align_y(Alignment::End)
+                });
 
-                        name_plate(name_row, theme, structure, gap)
-                    });
-
-                    // Opens the share in the overlay, like a video. It sits in
-                    // the opposite corner from the name.
-                    let fullscreen = hovered.then(|| {
-                        w::container(name_plate(
-                            default_button(
-                                phosphor_icon(FULLSCREEN_ICON)
-                                    .size(structure.font_size)
-                                    .color(theme.text.normal),
-                            )
-                            .on_press(ChatMessage::OpenMediaOverlay(
-                                OverlayMediaType::screen_share(member.screen_share()),
-                            )),
-                            theme,
-                            structure,
-                            gap,
-                        ))
+                // Black behind the picture, so the card is there to see
+                // while the first frame is still on its way.
+                w::stack![
+                    w::container(screen_share(member.screen_share(), rounding.into()))
                         .width(Fill)
                         .height(Fill)
-                        .align_x(Alignment::End)
-                        .align_y(Alignment::End)
-                    });
-
-                    // Black behind the picture, so the card is there to see
-                    // while the first frame is still on its way.
-                    w::stack![
-                        w::container(screen_share(member.screen_share(), rounding.into()))
-                            .width(Fill)
-                            .height(Fill)
-                            .colored_rounded(Color::BLACK, rounding),
-                        plate,
-                        fullscreen
-                    ]
-                    .boxed()
-                }
-                false => render_call_member(
-                    member,
-                    room_clone.clone(),
-                    theme,
-                    structure,
-                    icon_size,
-                    rounding,
-                    gap,
-                    &own_device,
-                    own_in_call,
-                    hovered,
-                ),
+                        .colored_rounded(Color::BLACK, rounding),
+                    plate,
+                    fullscreen
+                ]
+                .boxed()
             },
         )
         .spacing(rounding)
@@ -420,6 +429,18 @@ fn render_call_member(
         name_row = name_row.push_element(badge);
     }
 
+    if member.is_screensharing() {
+        name_row = name_row.push_element(
+            w::container(
+                weighted_text("LIVE", Weight::Semibold)
+                    .color(theme.solid_bg)
+                    .size(structure.font_size),
+            )
+            .padding(padding::horizontal(structure.small_gap / 2.0))
+            .colored_rounded(theme.colors.error, structure.semi_small_border_radius()),
+        );
+    }
+
     if hovered && own_in_call && playback_muted {
         name_row = name_row.push_element(
             w::text("(muted by you)")
@@ -488,7 +509,7 @@ fn render_call_member(
                 },
                 icon_size / 4.0,
                 icon_size * 2.0,
-                volume_bar::Direction::Top,
+                Direction::Top,
                 Color::from_rgb8(0, 255, 0),
                 // theme.colors.success,
                 // theme.colors.error,
