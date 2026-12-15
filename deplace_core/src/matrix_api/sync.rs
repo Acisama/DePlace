@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::{
     pin::pin,
     sync::Arc,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -22,9 +22,16 @@ use crate::{
     state::AppState,
 };
 use futures_util::StreamExt;
-use matrix_sdk::{Client, config::SyncSettings, ruma::presence::PresenceState, sync::SyncResponse};
+use matrix_sdk::{
+    Client,
+    config::{SyncSettings, SyncToken},
+    ruma::{events::macros::EventContent, presence::PresenceState},
+    sync::SyncResponse,
+};
+use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc};
 
+use super::account_data::DePlaceAccountData;
 use super::matrixrtc::{cleanup_ghost_calls, handle_call_member_change, handle_to_device_messages};
 use super::members::handle_member_event;
 use super::typing::handle_typing_notice;
@@ -38,6 +45,10 @@ pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<Use
         let client = client.clone();
         async move { cleanup_ghost_calls(&client).await }
     });
+
+    // The stored token can leave the server answering with nothing, which
+    // leaves whatever arrived while the app was closed invisible forever.
+    SYNC_CATCH_UP.store(true, Ordering::Relaxed);
 
     tokio::spawn(run_sync_stream(client.clone(), state.clone()));
     tokio::spawn(run_sync_stall_watchdog());
@@ -152,6 +163,78 @@ const RESUME_GAP: Duration = Duration::from_secs(30);
 /// holding a connection that no longer exists.
 static SYNC_RESUMED: Notify = Notify::const_new();
 
+/// Set at startup and after the machine wakes, so the newest messages are
+/// fetched from the server instead of being waited for.
+static SYNC_CATCH_UP: AtomicBool = AtomicBool::new(false);
+
+/// Marker written to move the server's account data stream along.
+/// The app never reads it. See [`catch_up_sync`] for why it is written.
+#[derive(Debug, Serialize, Clone, Default, Deserialize, EventContent)]
+#[ruma_event(type = "com.deplace.sync_marker", kind = GlobalAccountData)]
+struct SyncMarkerContent {
+    /// Only there so that every write has different content.
+    at: u64,
+}
+
+/// Fetches every room's newest messages, ignoring what is already known.
+/// The only way back to messages a stale token left behind, since the server
+/// never replays them and a local timeline can only page backwards.
+async fn catch_up_sync(client: &Client, settings: &SyncSettings) -> Option<SyncResponse> {
+    let settings = settings
+        .clone()
+        .token(SyncToken::NoToken)
+        .timeout(SYNC_POLL_TIMEOUT);
+
+    // The first attempt can come back empty even though the server sent the
+    // events. The SDK drops a response whose token it already stored, and a
+    // quiet account gets exactly the stored token back from a tokenless sync.
+    for attempt in 1..=2 {
+        match client.sync_once(settings.clone()).await {
+            Ok(response) if !response.rooms.joined.is_empty() => {
+                let events: usize = response
+                    .rooms
+                    .joined
+                    .values()
+                    .map(|room| room.timeline.events.len())
+                    .sum();
+                tracing::info!(
+                    "Catch-up sync returned rooms={} events={} next_batch={}",
+                    response.rooms.joined.len(),
+                    events,
+                    response.next_batch
+                );
+                return Some(response);
+            }
+            Ok(response) => {
+                tracing::warn!(
+                    attempt,
+                    "Received empty catch-up sync response with next_batch={}; the SDK drops a \
+                     response whose token it already stored",
+                    response.next_batch
+                );
+
+                // The marker moves a stream position the token is built from.
+                // The retry then carries a token we do not have and is accepted.
+                // It changes nothing else, so the room timelines stay intact.
+                let marker = SyncMarkerContent {
+                    at: SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|since_epoch| since_epoch.as_secs())
+                        .unwrap_or(0),
+                };
+                DePlaceAccountData::set(&marker, client).await;
+            }
+            Err(e) => {
+                tracing::warn!("Catch-up sync failed: {e:?}");
+                return None;
+            }
+        }
+    }
+
+    tracing::warn!("Catch-up sync stayed empty, the stored token still rules");
+    None
+}
+
 /// Keeps one sync stream running, and rebuilds it only when it is dead.
 ///
 /// Responses go to [`spawn_sync_handler`] in arrival order, so a slow handler
@@ -172,10 +255,20 @@ async fn run_sync_stream(client: Client, state: AppState) {
     let (handle_tx, handle_rx) = mpsc::unbounded_channel::<SyncResponse>();
     spawn_sync_handler(state.clone(), handle_rx);
 
-    // Rebuild the stream when it is dead, so reception recovers by itself. A
-    // rebuild resumes from the stored token, so no message is skipped.
+    // Rebuild the stream when it is dead, so reception recovers by itself.
     loop {
         tracing::debug!(restarts, responses, "Starting the sync stream");
+
+        // The stored token tells the server what we already know. Across a
+        // long gap it answers with nothing and those messages never arrive.
+        // Asking without a token sends every room's newest messages instead.
+        if SYNC_CATCH_UP.swap(false, Ordering::Relaxed)
+            && let Some(response) = catch_up_sync(&client, &sync_settings).await
+            && handle_tx.send(response).is_err()
+        {
+            tracing::error!("Sync handler is gone, rebuilding the stream");
+            break;
+        }
 
         // The stream runs on its own task. If a poll wedges inside the SDK, only
         // that task stalls, and this loop can still fire its deadline.
@@ -345,6 +438,8 @@ async fn run_sync_stall_watchdog() {
                 "The machine was suspended for about {wall_elapsed:?}; the sync stream is rebuilt on the \
                  connection that exists now"
             );
+            // The sleep may have outrun what the old token still covers.
+            SYNC_CATCH_UP.store(true, Ordering::Relaxed);
             // This is not an outage, so it must not read as one.
             note_sync_received();
             SYNC_RESUMED.notify_one();
