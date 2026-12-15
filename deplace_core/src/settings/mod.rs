@@ -124,6 +124,16 @@ pub enum DataSizeUnit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, EnumVariants)]
+pub enum BackgroundShader {
+    #[serde(rename = "Tiles")]
+    Tiles,
+    #[serde(rename = "Solid grey")]
+    SolidGrey,
+    #[serde(rename = "Image")]
+    Image,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, EnumVariants)]
 pub enum NameDecoration {
     None,
     FirstLetter,

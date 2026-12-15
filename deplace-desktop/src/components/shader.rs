@@ -4,6 +4,8 @@ use iced::wgpu;
 use iced::widget::Action;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 
+use super::background_image::BackgroundImage;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
@@ -12,13 +14,63 @@ struct Uniforms {
     state: f32,
     prev_state: f32,
     resolution: [f32; 2],
-    _pad: [f32; 2], // keeps the buffer a multiple of the vec2's 8-byte alignment
+    /// 0 draws the animated pattern, 1 a solid grey and 2 the background image.
+    background: f32,
+    _pad: f32, // keeps the buffer a multiple of the vec2's 8-byte alignment
 }
 
 pub(crate) struct LoadingPipeline {
     pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
+    bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
+    sampler: wgpu::Sampler,
+    image: BackgroundImage,
+}
+
+impl LoadingPipeline {
+    /// Swaps the bind group over to the real background image once it is
+    /// decoded, which only happens when the user picks that background.
+    fn load_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.image.ensure_loaded(device, queue) {
+            self.bind_group = create_bind_group(
+                device,
+                &self.bind_group_layout,
+                &self.uniform_buffer,
+                &self.image.view,
+                &self.sampler,
+            );
+        }
+    }
+}
+
+/// Builds the background shader's bind group. It has to be rebuilt whenever the
+/// image texture it points at changes.
+fn create_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform_buffer: &wgpu::Buffer,
+    image_view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("loading_bind_group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(image_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
 }
 
 impl Pipeline for LoadingPipeline {
@@ -36,16 +88,34 @@ impl Pipeline for LoadingPipeline {
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("loading_bind_group_layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
 
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -55,14 +125,25 @@ impl Pipeline for LoadingPipeline {
             mapped_at_creation: false,
         });
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("loading_bind_group"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("loading_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
         });
+
+        let image = BackgroundImage::placeholder(device);
+        let bind_group = create_bind_group(
+            device,
+            &bind_group_layout,
+            &uniform_buffer,
+            &image.view,
+            &sampler,
+        );
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("loading_pipeline_layout"),
@@ -102,7 +183,10 @@ impl Pipeline for LoadingPipeline {
         Self {
             pipeline,
             uniform_buffer,
+            bind_group_layout,
             bind_group,
+            sampler,
+            image,
         }
     }
 }
@@ -118,11 +202,15 @@ impl Primitive for LoadingPrimitive {
     fn prepare(
         &self,
         pipeline: &mut Self::Pipeline,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         _bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        if self.uniforms.background > 1.5 {
+            pipeline.load_image(device, queue);
+        }
+
         let physical_size = viewport.physical_size();
         let uniforms = Uniforms {
             resolution: [physical_size.width as f32, physical_size.height as f32],
@@ -196,7 +284,8 @@ impl<Message> shader::Program<Message> for LoadingIndicator {
                 // Logical-pixel placeholder; `LoadingPrimitive::prepare` overwrites
                 // this with the physical size from the `Viewport` before drawing.
                 resolution: [bounds.width, bounds.height],
-                _pad: [0.0; 2],
+                background: super::animation_clock::background(),
+                _pad: 0.0,
             },
         }
     }

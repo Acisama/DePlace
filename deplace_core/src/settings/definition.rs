@@ -18,8 +18,8 @@ use super::{CLOUD_TABLE, NameDecoration, SETTINGS_TABLE};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{
-    DEFAULT_SYSTEM_MESSAGES, DataSizeUnit, DateFormat, DayOfWeek, HourFormat, SettingsSection,
-    SystemMessageType,
+    DEFAULT_SYSTEM_MESSAGES, BackgroundShader, DataSizeUnit, DateFormat, DayOfWeek, HourFormat,
+    SettingsSection, SystemMessageType,
 };
 
 #[derive(Debug)]
@@ -453,6 +453,14 @@ pub struct Settings {
         default = true
     )]
     pub use_banner_colors: bool,
+    #[setting(
+        name = "Background shader",
+        description = "Which shader is drawn behind the app",
+        section = SettingsSection::Appearance,
+        uses_cloud = Some(true),
+        default = BackgroundShader::Tiles
+    )]
+    pub background_shader: BackgroundShader,
     #[setting(
         name = "Name decoration",
         description = "How to decorate names in the chat",

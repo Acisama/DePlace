@@ -4,10 +4,21 @@ struct Uniforms {
     state: f32,
     prev_state: f32,
     resolution: vec2<f32>,
+    // 0 draws the animated pattern, 1 a solid grey and 2 the background image.
+    background: f32,
+    _pad: f32,
 }
 
 @group(0) @binding(0)
 var<uniform> u: Uniforms;
+@group(0) @binding(1)
+var bg_image: texture_2d<f32>;
+@group(0) @binding(2)
+var bg_sampler: sampler;
+
+// The solid background option, a neutral grey that blurred tiles in front of it
+// end up sampling.
+const k_solid_grey: f32 = 0.08;
 
 const k_loading_speed_mult: f32 = 15.0;
 const k_normal_speed_mult: f32 = 1.0;
@@ -61,8 +72,34 @@ fn aastep(threshold: f32, value: f32) -> f32 {
     return smoothstep(threshold - w, threshold + w, value);
 }
 
+// Covers the whole window with the image without stretching it, cropping the
+// side that overflows the way an image widget would.
+fn cover_image(window_uv: vec2<f32>) -> vec3<f32> {
+    let image_size = vec2<f32>(textureDimensions(bg_image));
+    let window_aspect = u.resolution.x / u.resolution.y;
+    let image_aspect = image_size.x / image_size.y;
+
+    var scale = vec2<f32>(1.0, 1.0);
+    if window_aspect > image_aspect {
+        scale.y = image_aspect / window_aspect;
+    } else {
+        scale.x = window_aspect / image_aspect;
+    }
+
+    let uv = (window_uv - vec2<f32>(0.5, 0.5)) * scale + vec2<f32>(0.5, 0.5);
+    return textureSample(bg_image, bg_sampler, uv).rgb;
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
+    if u.background > 1.5 {
+        return vec4<f32>(cover_image(frag_coord.xy / u.resolution), 1.0);
+    }
+
+    if u.background > 0.5 {
+        return vec4<f32>(k_solid_grey, k_solid_grey, k_solid_grey, 1.0);
+    }
+
     var uv = frag_coord.xy / u.resolution;
     // WGSL's @builtin(position) has a top-left origin (y grows down), unlike
     // GLSL's gl_FragCoord (bottom-left origin); flip to match the original look.

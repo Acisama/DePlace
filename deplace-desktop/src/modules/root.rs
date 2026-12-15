@@ -5,7 +5,7 @@ use tray_icon::{Icon, TrayIcon};
 
 use crate::{SocketListener, TrayAction, TrayIconClickListener, TrayMenuListener, common::*};
 
-use crate::components::{MapElementExt, shader};
+use crate::components::{MapElementExt, animation_clock, shader};
 use crate::{
     AppMessage,
     modules::{
@@ -121,6 +121,10 @@ impl Root {
 
     pub fn update(&mut self, message: AppMessage) -> Task<AppMessage> {
         self.loading.transition_to(self.screen.state_index());
+
+        if let Screen::Home(home) = &self.screen {
+            animation_clock::set_background(home.state().settings().background_shader.value());
+        }
 
         if let AppMessage::TabPressed { shift } = message {
             return if shift {

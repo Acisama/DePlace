@@ -136,6 +136,7 @@ macro_rules! impl_dropdown_widget {
 }
 
 impl_dropdown_widget!(
+    deplace_core::settings::BackgroundShader,
     deplace_core::settings::HourFormat,
     deplace_core::settings::DateFormat,
     deplace_core::settings::DayOfWeek,

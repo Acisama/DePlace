@@ -29,7 +29,11 @@ section!(
 
 section!(
     AppearanceSection,
-    [name_decoration: deplace_core::settings::NameDecoration, show_fps_counter: bool]
+    [
+        background_shader: deplace_core::settings::BackgroundShader,
+        name_decoration: deplace_core::settings::NameDecoration,
+        show_fps_counter: bool
+    ]
 );
 
 section!(
