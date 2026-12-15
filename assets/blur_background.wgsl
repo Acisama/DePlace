@@ -4,8 +4,8 @@
 struct Uniforms {
     // Where the area sits in the window, in pixels. xy is the origin, zw the size
     rect: vec4<f32>,
-    // x is the corner radius of the area in pixels, 0 for square corners
-    radius_and_pad: vec4<f32>,
+    // Corner radii in pixels: top_left, top_right, bottom_right, bottom_left
+    corner_radii: vec4<f32>,
 }
 
 @group(0) @binding(0)
@@ -27,8 +27,15 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> @builtin(position) vec4<
     return vec4<f32>(x, y, 0.0, 1.0);
 }
 
-// Distance to a rounded box, negative inside it
-fn rounded_box_sdf(point: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
+// Distance to a box with a radius per corner, negative inside it.
+// corner_radii is (top_left, top_right, bottom_right, bottom_left); `point`
+// is relative to the box's center, with y growing downward.
+fn rounded_box_sdf(point: vec2<f32>, half_size: vec2<f32>, corner_radii: vec4<f32>) -> f32 {
+    let left = vec2<f32>(corner_radii.x, corner_radii.w);
+    let right = vec2<f32>(corner_radii.y, corner_radii.z);
+    let side = select(right, left, point.x < 0.0);
+    let radius = select(side.y, side.x, point.y < 0.0);
+
     let q = abs(point) - half_size + vec2<f32>(radius, radius);
     return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
@@ -37,7 +44,7 @@ fn rounded_box_sdf(point: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let half_size = u.rect.zw * 0.5;
     let local = position.xy - u.rect.xy - half_size;
-    let dist = rounded_box_sdf(local, half_size, u.radius_and_pad.x);
+    let dist = rounded_box_sdf(local, half_size, u.corner_radii);
 
     // Fades over one pixel so the rounded edge does not look jagged
     let aa = max(fwidth(dist) * 0.5, 0.0001);

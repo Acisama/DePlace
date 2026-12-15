@@ -1,6 +1,7 @@
 use crate::{
     common::*,
     components::{CopyTextExt, profile::OpenMediaOverlayExt},
+    helpers::iced_clipboard_write,
     modules::home::overlay::OverlayMediaType,
 };
 use macros::iced_cache;
@@ -56,11 +57,9 @@ impl ProfileCard {
 impl IcedWidget<ProfileCardMessage, ProfileCardAction> for ProfileCard {
     fn update(&mut self, message: ProfileCardMessage) -> Option<ProfileCardAction> {
         match message {
-            ProfileCardMessage::CopyUserId(user_id) => Some(ProfileCardAction::Run(
-                iced::clipboard::write(user_id.to_string())
-                    .map_err(|_| tracing::error!("Failed to copy to clipboard"))
-                    .discard(),
-            )),
+            ProfileCardMessage::CopyUserId(user_id) => {
+                Some(ProfileCardAction::Run(iced_clipboard_write(user_id)))
+            }
             ProfileCardMessage::OpenMediaOverlay(media_type) => {
                 Some(ProfileCardAction::OpenMediaOverlay(media_type))
             }

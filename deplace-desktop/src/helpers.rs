@@ -1,4 +1,4 @@
-use iced::{Background, Border, Color, Padding, Size, Vector, border::Radius, padding};
+use iced::{Background, Border, Color, Padding, Size, Task, Vector, border::Radius, padding};
 
 pub fn blend_color(from: Color, to: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
@@ -90,4 +90,10 @@ pub fn default_animation_scale() -> f32 {
 /// Creates a padding with horizontal padding equal to the given value and vertical padding equal to half.
 pub fn one_and_half_padding(padding: f32) -> Padding {
     padding::horizontal(padding).vertical(padding / 2.0)
+}
+
+pub fn iced_clipboard_write(content: impl Into<iced::clipboard::Content>) -> Task<()> {
+    iced::clipboard::write(content)
+        .map_err(|e| tracing::error!("Failed to copy to clipboard: {e:?}"))
+        .discard()
 }

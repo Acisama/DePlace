@@ -10,6 +10,7 @@ use crate::{
     common::*,
     components::{
         PushElement,
+        blur_background::blur,
         call_grid::call_grid,
         default_button,
         right_click::right_click,
@@ -139,43 +140,62 @@ pub fn render_call_members(
     // While our own join runs the overlay says how far it got
     let joining = room.call().join_progress();
 
+    let radius = match direction {
+        Direction::Right => Radius::default().left(structure.outer_border_radius),
+        Direction::Left => Radius::default().right(structure.outer_border_radius),
+        Direction::Top => Radius::default().bottom(structure.outer_border_radius),
+        Direction::Bottom => Radius::default().top(structure.outer_border_radius),
+    };
+
     let join_stuff = || {
-        w::column![
-            room.render_name_decorated(
-                structure.large_font_size * 1.5,
-                decoration,
-                theme.text.normal
-            ),
-            w::text(match joining {
-                Some(step) => step.label(),
-                None if !room.has_call() => "No one is currently in this call",
-                None => "Ready to join the conversation?",
-            })
-            .size(structure.font_size)
-            .color(theme.text.normal),
-            joining.is_none().then(|| animated_button("Join Call")
-                .padding(one_and_half_padding(structure.small_gap))
-                .on_press(ChatMessage::JoinCall)
-                .style(ButtonStyle::from_color(
-                    theme.colors.success,
+        blur(
+            w::container(
+                w::container(
+                    w::column![
+                        room.render_name_decorated(
+                            structure.large_font_size * 1.5,
+                            decoration,
+                            theme.text.normal
+                        ),
+                        w::text(match joining {
+                            Some(step) => step.label(),
+                            None if !room.has_call() => "No one is currently in this call",
+                            None => "Ready to join the conversation?",
+                        })
+                        .size(structure.font_size)
+                        .color(theme.text.normal),
+                        joining.is_none().then(|| animated_button("Join Call")
+                            .padding(one_and_half_padding(structure.small_gap))
+                            .on_press(ChatMessage::JoinCall)
+                            .style(ButtonStyle::from_color(
+                                theme.colors.success,
+                                structure.inner_border_radius,
+                                theme,
+                                structure,
+                            )))
+                    ]
+                    .spacing(structure.small_gap)
+                    .align_x(Alignment::Center),
+                )
+                .colored_rounded_with_border(
+                    theme.solid_bg,
                     structure.inner_border_radius,
-                    theme,
-                    structure,
-                )))
-        ]
+                    structure.border_thickness,
+                    theme.border,
+                )
+                .padding(structure.small_gap),
+            )
+            .center(Fill),
+        )
+        .height(Fill)
         .width(Fill)
-        .spacing(structure.small_gap)
-        .align_x(Alignment::Center)
+        .strength(theme.blur / 3.0)
+        .radius(radius)
     };
 
     let style = move |bg| ContainerStyle {
         background: Some(bg),
-        border: border::rounded(match direction {
-            Direction::Right => Radius::default().left(structure.outer_border_radius),
-            Direction::Left => Radius::default().right(structure.outer_border_radius),
-            Direction::Top => Radius::default().bottom(structure.outer_border_radius),
-            Direction::Bottom => Radius::default().top(structure.outer_border_radius),
-        }),
+        border: border::rounded(radius),
         ..Default::default()
     };
 
@@ -532,7 +552,7 @@ fn render_call_member(
         move |position| {
             ChatMessage::ContextMenu(ContextMenu {
                 position,
-                direction: iced::overlay::Position::default(),
+                direction: iced::overlay::Position::BottomLeft,
                 kind: ContextMenuKind::call_participant(room.clone(), member.clone(), is_own),
             })
         },

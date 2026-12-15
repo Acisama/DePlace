@@ -25,6 +25,7 @@ use crate::components::CopyTextExt;
 use crate::components::help_mode::ChatHelpKey;
 use crate::components::profile::OpenMediaOverlayExt;
 use crate::components::volume_bar::Direction;
+use crate::helpers::iced_clipboard_write;
 mod call;
 pub(super) mod empty;
 mod header;
@@ -314,11 +315,7 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
     fn update(&mut self, msg: ChatMessage) -> Option<ChatAction> {
         match msg {
             ChatMessage::JoinCall => Some(ChatAction::JoinCall),
-            ChatMessage::CopyText(text) => Some(ChatAction::Run(
-                iced::clipboard::write(text)
-                    .map_err(|e| tracing::error!("Failed to copy to clipboard: {e:?}"))
-                    .discard(),
-            )),
+            ChatMessage::CopyText(text) => Some(ChatAction::Run(iced_clipboard_write(text))),
             ChatMessage::LeaveCall => Some(ChatAction::LeaveCall),
             ChatMessage::HoverCallArea(hovered) => {
                 self.call_area_hovered.set(hovered);

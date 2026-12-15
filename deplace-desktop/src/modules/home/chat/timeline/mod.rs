@@ -28,6 +28,7 @@ use matrix_sdk_ui::eyeball_im::VectorDiff;
 use message::{MessageUpdateExt, TimelineItemAction, TimelineItemMessage, render_event};
 use sweeten::widget::list;
 
+use crate::helpers::iced_clipboard_write;
 use crate::modules::home::overlay::OverlayMediaType;
 use crate::{
     common::*,
@@ -801,13 +802,9 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         Some(TimelineAction::InputAction(typing))
                     }
                     TimelineItemAction::JoinCall => Some(TimelineAction::JoinCall),
-                    TimelineItemAction::CopyText(text) => Some(TimelineAction::Run(
-                        iced::clipboard::write((*text).clone()).map(|r| {
-                            if let Err(e) = r {
-                                tracing::error!("Failed to write to clipboard: {:?}", e);
-                            }
-                        }),
-                    )),
+                    TimelineItemAction::CopyText(text) => {
+                        Some(TimelineAction::Run(iced_clipboard_write((*text).clone())))
+                    }
                     TimelineItemAction::DownloadFile { source, file_name } => {
                         let state = self.state.clone();
                         Some(TimelineAction::Run(Task::future(async move {
@@ -1642,7 +1639,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     bounds.x + position.x,
                     bounds.y - scrolled_from_top + position.y,
                 ),
-                direction: iced::overlay::Position::default(),
+                direction: iced::overlay::Position::BottomLeft,
                 kind: ContextMenuKind::message(
                     menu_timeline.clone(),
                     menu_message.clone(),

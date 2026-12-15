@@ -354,38 +354,36 @@ impl MemberRenderExt for Member {
                 ]
                 .padding(padding::left(structure.gap))
             ],
-            w::row![
-                Space::new().width(structure.small_gap * 2.0 - icon_gap / 2.0),
-                w::column![
-                    Space::new().height(sidebar.banner_height - 2.0 / 3.0 * bg_icon_size),
-                    w::stack![
-                        w::container(
-                            w::container("")
-                                .width(bg_icon_size)
-                                .height(bg_icon_size)
-                                .style(move |_| w::container::Style {
-                                    background: Some(theme.solid_bg.into()),
-                                    border: border::rounded(bg_icon_size / 2.0),
-                                    ..Default::default()
-                                })
-                        ),
-                        w::row![
-                            Space::new().width(icon_gap / 2.0),
-                            w::column![
-                                Space::new().height(icon_gap / 2.0),
-                                self.render_icon_with_presence(
-                                    icon_size,
-                                    theme,
-                                    structure,
-                                    theme.solid_bg
-                                )
-                            ]
+            w::column![
+                Space::new().height(sidebar.banner_height - 2.0 / 3.0 * bg_icon_size),
+                w::stack![
+                    w::container(
+                        w::container("")
+                            .width(bg_icon_size)
+                            .height(bg_icon_size)
+                            .style(move |_| w::container::Style {
+                                background: Some(theme.solid_bg.into()),
+                                border: border::rounded(bg_icon_size / 2.0),
+                                ..Default::default()
+                            })
+                    ),
+                    w::row![
+                        Space::new().width(icon_gap / 2.0),
+                        w::column![
+                            Space::new().height(icon_gap / 2.0),
+                            self.render_icon_with_presence(
+                                icon_size,
+                                theme,
+                                structure,
+                                theme.solid_bg
+                            )
                         ]
                     ]
-                    .width(Fill)
                 ]
                 .width(Fill)
             ]
+            .padding(padding::left(structure.small_gap * 2.0 - icon_gap / 2.0))
+            .width(Fill)
         ]
         .width(sidebar.width.member)
         .boxed()

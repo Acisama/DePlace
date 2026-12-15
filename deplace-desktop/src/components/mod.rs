@@ -2,8 +2,8 @@ use std::{fmt::Debug, hash::Hash};
 
 use animated_button::animated_button;
 use deplace_core::{
-    colors::DePlaceColor, formatting::format_bytes, helpers::DisplayString,
-    settings::DataSizeUnit, structure::Structure, theme::Theme,
+    colors::DePlaceColor, formatting::format_bytes, helpers::DisplayString, settings::DataSizeUnit,
+    structure::Structure, theme::Theme,
 };
 use iced::{
     Background, Border, Color, Element, Font, Pixels, Point, Renderer, Size, Widget as _,
@@ -37,6 +37,7 @@ pub mod corner_badge;
 pub mod elapsed_time;
 pub mod equal_width;
 pub mod fills_parent;
+pub mod floating_tile;
 pub mod fps;
 pub mod help_mode;
 pub mod icon;
@@ -54,7 +55,6 @@ pub mod shader;
 pub mod skeleton;
 pub mod slide;
 pub mod static_checkbox;
-pub mod tile_background;
 pub mod tooltip;
 pub mod track_bounds;
 pub mod track_scroll;

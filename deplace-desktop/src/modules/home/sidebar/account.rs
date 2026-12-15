@@ -274,8 +274,11 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         theme.solid_bg
                     ),
                     w::column![
-                        w::container(self.own_profile.render_name(structure.font_size))
-                            .align_bottom(Fill),
+                        w::container(
+                            pan(self.own_profile.render_name(structure.font_size)).width(Fill)
+                        )
+                        .align_bottom(Fill)
+                        .width(Fill),
                         w::container(
                             w::text(self.own_profile.presence().display_string())
                                 .color(theme.text.dim)
@@ -283,8 +286,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         )
                         .align_top(Fill),
                     ]
+                    .width(Fill)
                     .spacing(structure.small_gap / 4.0),
-                    Space::new().width(Fill),
                     audio_buttons,
                     help_view.call(
                         HelpKey::Sidebar(SidebarHelpKey::SettingsButton),

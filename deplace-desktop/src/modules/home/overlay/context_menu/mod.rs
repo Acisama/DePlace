@@ -10,7 +10,7 @@ use macros::iced_cache;
 use message::{MessageContextMenu, MessageMessage};
 use participant::{ParticipantContextMenu, ParticipantMessage, percent_to_amplitude};
 
-use crate::{common::*, modules::home::HomeMessage};
+use crate::{common::*, helpers::iced_clipboard_write, modules::home::HomeMessage};
 
 use super::Modifymessage;
 
@@ -185,7 +185,7 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
                         room_id: room_id.clone(),
                     }),
                     MessageMessage::CopyText(text) => Some(ContextMenuAction::Run(
-                        iced::clipboard::write((*text).clone()).map(|_| ()),
+                        iced_clipboard_write((*text).clone()),
                     )),
                 }
             }

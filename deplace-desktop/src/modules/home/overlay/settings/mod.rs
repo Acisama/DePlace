@@ -13,6 +13,7 @@ use iced::{
 };
 use macros::iced_cache;
 use phosphor_svgs::icon as icons;
+use profile::{ProfileSection, ProfileSectionAction, ProfileSectionMessage};
 
 use super::OverlayMediaType;
 
@@ -20,12 +21,13 @@ pub const SETTINGS_INPUT_ID: &str = "settings_input";
 
 mod audio;
 mod components;
+mod profile;
 mod widgets;
 
 #[derive(Debug, Clone)]
 pub enum SettingsMessage {
     ChangeSection(SettingsSection),
-    Profile,
+    Profile(ProfileSectionMessage),
     General(GeneralSectionMessage),
     Appearance(AppearanceSectionMessage),
     Audio(AudioSectionMessage),
@@ -48,6 +50,8 @@ pub enum SettingsAction {
 #[iced_cache(Clone)]
 pub struct SettingsView {
     #[hash]
+    profile: ProfileSection,
+    #[hash]
     general: GeneralSection,
     #[hash]
     appearance: AppearanceSection,
@@ -69,6 +73,7 @@ impl SettingsView {
     pub fn new(state: &AppState) -> Self {
         let settings = state.settings().clone();
         Self {
+            profile: ProfileSection::new(state),
             general: GeneralSection::new(settings.clone()),
             appearance: AppearanceSection::new(settings.clone()),
             audio: AudioSection::new(state.audio()),
@@ -111,7 +116,12 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsMessage::Updates(msg) => match self.updates.update(msg)? {
                 UpdatesSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },
-            SettingsMessage::Profile => None,
+            SettingsMessage::Profile(msg) => match self.profile.update(msg)? {
+                ProfileSectionAction::OpenMediaOverlay(media) => {
+                    Some(SettingsAction::OpenMediaOverlay(media))
+                }
+                ProfileSectionAction::Run(task) => Some(SettingsAction::Run(task)),
+            },
             SettingsMessage::OpenMediaOverlay(media) => {
                 Some(SettingsAction::OpenMediaOverlay(media))
             }
@@ -130,7 +140,7 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsSection::Audio => self.audio.view().map_el(SettingsMessage::Audio),
             SettingsSection::Chats => self.chats.view().map_el(SettingsMessage::Chats),
             SettingsSection::Updates => self.updates.view().map_el(SettingsMessage::Updates),
-            SettingsSection::Profile => w::text("test").boxed(),
+            SettingsSection::Profile => self.profile.view().map_el(SettingsMessage::Profile),
         };
 
         w::column![

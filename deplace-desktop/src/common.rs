@@ -5,6 +5,7 @@ pub use crate::components::{
     animated_background::animated_background,
     animated_button::{animated_button, style::ButtonStyle},
     close_button, corner_badge, elapsed_time,
+    floating_tile::floating_tile,
     help_mode::HelpKey,
     help_mode::HelpView,
     help_mode::{Caption, HelpOverMessage, HelpState, help, help_root},
@@ -17,7 +18,6 @@ pub use crate::components::{
         unknown_icon,
     },
     text_input, themed_scrollable,
-    tile_background::floating_tile,
     tooltip::{themed_tooltip_content, themed_tooltip_text},
     weighted_text,
 };

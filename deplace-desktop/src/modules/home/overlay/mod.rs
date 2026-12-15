@@ -1,4 +1,4 @@
-use crate::components::backdrop::backdrop;
+use crate::{components::backdrop::backdrop, helpers::iced_clipboard_write};
 use context_menu::{ContextMenuAction, ContextMenuMessage};
 use deplace_core::{state::AppState, timeline::event::TimelineEventId};
 use iced::{
@@ -335,11 +335,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
             OverlayMessage::Profile(message) => {
                 if let Some(profile) = &mut self.profile {
                     match profile.update(message)? {
-                        ProfileAction::CopyUserId(user_id) => Some(OverlayAction::Run(
-                            iced::clipboard::write(user_id.to_string())
-                                .map_err(|_| tracing::error!("Failed to copy to clipboard"))
-                                .map(|_| ()),
-                        )),
+                        ProfileAction::CopyUserId(user_id) => {
+                            Some(OverlayAction::Run(iced_clipboard_write(user_id)))
+                        }
                         ProfileAction::CloseOverlayWithTask(task) => {
                             self.close();
                             Some(OverlayAction::Run(task))

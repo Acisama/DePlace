@@ -10,6 +10,7 @@ use iced::advanced::Renderer as _;
 use iced::advanced::renderer;
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, mouse, overlay};
+use iced::border::Radius;
 use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Event, Length, Rectangle, Renderer, Size, Theme, Vector, wgpu};
 use iced_wgpu::primitive::Renderer as _;
@@ -35,17 +36,16 @@ struct BlurUniforms {
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct AreaUniforms {
     rect: [f32; 4],
-    radius_and_pad: [f32; 4],
+    /// top_left, top_right, bottom_right, bottom_left, in pixels.
+    corner_radii: [f32; 4],
 }
 
 /// Wraps `content` in a blurred copy of what is behind it.
-pub fn blur<Message, Content: DePlaceWidget<Message>>(
-    content: Content,
-) -> Blur<Message, Content> {
+pub fn blur<Message, Content: DePlaceWidget<Message>>(content: Content) -> Blur<Message, Content> {
     Blur {
         content,
         strength: DEFAULT_STRENGTH,
-        radius: 0.0,
+        radius: Radius::default(),
         _marker: std::marker::PhantomData,
     }
 }
@@ -54,7 +54,7 @@ pub fn blur<Message, Content: DePlaceWidget<Message>>(
 pub struct Blur<Message, Content: DePlaceWidget<Message>> {
     content: Content,
     strength: f32,
-    radius: f32,
+    radius: Radius,
     _marker: std::marker::PhantomData<Message>,
 }
 
@@ -68,8 +68,8 @@ impl<Message, Content: DePlaceWidget<Message>> Blur<Message, Content> {
 
     /// Rounds the corners of the blur, so it can match a widget that has a
     /// radius of its own. Square corners at 0.
-    pub fn radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
+    pub fn radius(mut self, radius: impl Into<Radius>) -> Self {
+        self.radius = radius.into();
         self
     }
 
@@ -231,7 +231,7 @@ where
 struct BlurPrimitive {
     bounds: Rectangle,
     strength: f32,
-    radius: f32,
+    radius: Radius,
 }
 
 impl Primitive for BlurPrimitive {
@@ -616,9 +616,10 @@ impl BlurPipeline {
         let blur_layout = &self.blur_layout;
         let area_layout = &self.area_layout;
 
-        let area = self.areas.entry(key(bounds)).or_insert_with(|| {
-            Area::new(device, format, blur_layout, area_layout, sampler, size)
-        });
+        let area = self
+            .areas
+            .entry(key(bounds))
+            .or_insert_with(|| Area::new(device, format, blur_layout, area_layout, sampler, size));
 
         if area.size != size {
             *area = Area::new(device, format, blur_layout, area_layout, sampler, size);
@@ -657,7 +658,12 @@ impl BlurPipeline {
             0,
             bytemuck::bytes_of(&AreaUniforms {
                 rect,
-                radius_and_pad: [primitive.radius * scale, 0.0, 0.0, 0.0],
+                corner_radii: [
+                    primitive.radius.top_left * scale,
+                    primitive.radius.top_right * scale,
+                    primitive.radius.bottom_right * scale,
+                    primitive.radius.bottom_left * scale,
+                ],
             }),
         );
     }
@@ -677,10 +683,10 @@ impl BlurPipeline {
         // is really on screen is copied, at the same spot inside its textures.
         let left = (clip_bounds.x as f32).max(area.rect[0]);
         let top = (clip_bounds.y as f32).max(area.rect[1]);
-        let right = ((clip_bounds.x + clip_bounds.width) as f32)
-            .min(area.rect[0] + area.size.0 as f32);
-        let bottom = ((clip_bounds.y + clip_bounds.height) as f32)
-            .min(area.rect[1] + area.size.1 as f32);
+        let right =
+            ((clip_bounds.x + clip_bounds.width) as f32).min(area.rect[0] + area.size.0 as f32);
+        let bottom =
+            ((clip_bounds.y + clip_bounds.height) as f32).min(area.rect[1] + area.size.1 as f32);
 
         if right <= left || bottom <= top {
             return;
@@ -721,8 +727,16 @@ impl BlurPipeline {
         // from the last frame, so a partly visible widget fades into its own
         // blurred edge instead of into black.
         for (label, view, bind_group) in [
-            ("blur_horizontal_pass", &area.first_view, &area.blur_h_bind_group),
-            ("blur_vertical_pass", &area.second_view, &area.blur_v_bind_group),
+            (
+                "blur_horizontal_pass",
+                &area.first_view,
+                &area.blur_h_bind_group,
+            ),
+            (
+                "blur_vertical_pass",
+                &area.second_view,
+                &area.blur_v_bind_group,
+            ),
         ] {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
