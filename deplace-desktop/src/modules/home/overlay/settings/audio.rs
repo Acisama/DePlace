@@ -18,6 +18,8 @@ pub enum AudioSectionMessage {
     ToggleTest,
 }
 
+pub enum AudioSectionAction {}
+
 #[derive(Clone)]
 pub struct AudioSection {
     audio: Option<AudioThread>,
@@ -83,13 +85,13 @@ impl Hash for AudioSection {
     }
 }
 
-impl IcedWidget<AudioSectionMessage, ()> for AudioSection {
-    fn update(&mut self, message: AudioSectionMessage) -> Option<()> {
+impl IcedWidget<AudioSectionMessage, AudioSectionAction> for AudioSection {
+    fn update(&mut self, message: AudioSectionMessage) -> Option<AudioSectionAction> {
         match message {
             AudioSectionMessage::None => None,
             AudioSectionMessage::ToggleTest => {
                 self.toggle_test();
-                Some(())
+                None
             }
         }
     }
@@ -128,13 +130,21 @@ impl IcedWidget<AudioSectionMessage, ()> for AudioSection {
                         structure,
                     )),
                 volume_bar(
-                    Arc::clone(&self.level),
+                    if running {
+                        self.level.clone()
+                    } else {
+                        Arc::new(VolumeCell::default())
+                    },
                     Fill,
                     12.0,
                     Direction::Right,
-                    theme.colors.success,
-                    theme.colors.error,
-                    theme.solid_hover_bg,
+                    Color::from_rgb8(0, 255, 0),
+                    Color::from_rgb8(255, 0, 0),
+                    if running {
+                        theme.solid_bg
+                    } else {
+                        theme.solid_hover_bg
+                    },
                     structure.smaller_border_radius,
                     theme.border,
                     structure.border_thickness,

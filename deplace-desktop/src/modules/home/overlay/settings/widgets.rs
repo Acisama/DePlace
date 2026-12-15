@@ -321,16 +321,20 @@ where
 
     let row = w::row![text, Space::new().width(Fill), row_content, cloud_button]
         .align_y(Alignment::Center)
-        .padding(padding::vertical(structure.small_gap / 2.0))
         .spacing(structure.small_gap);
 
-    if let Some(extra_content) = extra_content {
+    let content: Element<'static, Message> = if let Some(extra_content) = extra_content {
         w::column![row, extra_content]
             .spacing(structure.small_gap)
             .boxed()
     } else {
         row.boxed()
-    }
+    };
+
+    w::container(content)
+        .width(Fill)
+        .padding(padding::vertical(structure.small_gap / 2.0))
+        .boxed()
 }
 
 pub fn render_subsection<Message: Clone + 'static>(
@@ -369,19 +373,24 @@ pub fn render_subsection<Message: Clone + 'static>(
     .width(Fill)
     .style(ButtonStyle::default().standard_text_color(theme));
 
-    let mut column = w::column![header].spacing(structure.small_gap).width(Fill);
+    let mut column = w::column![header]
+        .spacing(structure.small_gap)
+        .width(Fill)
+        .padding(padding::bottom(structure.small_gap));
 
     if expanded {
-        column = column.push_element(w::row![
+        let indent = structure.small_gap * 2.0;
+
+        column = column.push_element(w::stack![
+            w::container(content).padding(padding::left(indent)),
             w::container(
                 w::container("")
                     .width(structure.divider_width)
                     .height(Fill)
                     .colored_rounded(theme.border, structure.divider_width / 2.0)
             )
-            .width(structure.small_gap * 2.0)
-            .center_x(structure.small_gap * 2.0),
-            content
+            .width(indent)
+            .center_x(indent),
         ]);
     }
 

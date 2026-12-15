@@ -104,10 +104,7 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsMessage::Appearance(msg) => match self.appearance.update(msg)? {
                 AppearanceSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },
-            SettingsMessage::Audio(msg) => {
-                let _ = self.audio.update(msg);
-                None
-            }
+            SettingsMessage::Audio(msg) => match self.audio.update(msg)? {},
             SettingsMessage::Chats(msg) => match self.chats.update(msg)? {
                 ChatsSectionAction::Run(task) => Some(SettingsAction::Run(task)),
             },
