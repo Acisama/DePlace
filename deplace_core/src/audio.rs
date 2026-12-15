@@ -578,7 +578,6 @@ impl Audio {
         Ok(FramePlayer {
             id,
             samples,
-            gain: AtomicU32::new(1.0_f32.to_bits()),
             cmd_tx: cmd_tx.clone(),
         })
     }
@@ -647,6 +646,7 @@ impl Audio {
             Some(MicMonitor {
                 playback: Arc::clone(&playback),
                 level,
+                gain: Mutex::new(MicGain::default()),
             }),
         )?;
         // The microphone runs now, so it counts as keeping the output busy
@@ -1392,15 +1392,24 @@ struct MicSamples {
 struct MicMonitor {
     playback: Arc<SharedSamples>,
     level: Arc<VolumeCell>,
+    /// The same evening-out the call applies, so the test sounds like the call.
+    gain: Mutex<MicGain>,
 }
 
 impl MicMonitor {
     /// Adds one recorded chunk to the playback buffer and reports how loud
     /// it is.
     fn push(&self, mono: &[f32]) {
-        self.level.set(loudness(rms(mono)));
+        let mut stereo: Vec<f32> = mono.iter().flat_map(|&sample| [sample, sample]).collect();
 
-        let stereo: Vec<f32> = mono.iter().flat_map(|&sample| [sample, sample]).collect();
+        // Every sample is doubled, so the average volume is the microphone's.
+        self.gain
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .apply(&mut stereo);
+
+        self.level.set(loudness(rms(&stereo)));
+
         let mut producer = self
             .playback
             .producer
@@ -1514,9 +1523,6 @@ pub struct FramePlayer {
     /// Which sink-slots this handle belongs to, on the audio thread.
     id: u64,
     samples: Arc<SharedSamples>,
-    /// The gain the loudness normalization currently applies, stored as bits
-    /// so pushes from any thread can update it without locking.
-    gain: AtomicU32,
     /// To tell the audio thread this handle is gone.
     cmd_tx: std::sync::mpsc::Sender<Command>,
 }
@@ -1528,22 +1534,50 @@ impl Drop for FramePlayer {
     }
 }
 
-/// The loudness every participant is brought to, on the scale the meter uses.
-const NORMAL_LOUDNESS: f32 = 0.8;
+/// The loudness our microphone is brought to, on the scale the meter uses.
+const MIC_TARGET_LOUDNESS: f32 = 0.8;
 /// How much of the way the gain moves per frame, slow enough to stay unheard.
-const NORMAL_GAIN_STEP: f32 = 0.05;
-/// The gain range the normalization may use, 12 dB quieter to 12 dB louder.
-const MIN_NORMAL_GAIN: f32 = 0.25;
-const MAX_NORMAL_GAIN: f32 = 4.0;
+const MIC_GAIN_STEP: f32 = 0.05;
+/// The gain range we allow on our own input, 12 dB quieter to 12 dB louder.
+const MIN_MIC_GAIN: f32 = 0.25;
+const MAX_MIC_GAIN: f32 = 4.0;
 
-/// The gain that brings a participant at the given loudness to the target,
-/// limited so the normalization stays gentle.
-fn normal_gain(level: f32) -> f32 {
-    // The loudness scale spreads 60 dB over its whole range and 20 dB is a
-    // factor of ten, so one step of the scale is three steps on the gain in
-    // powers of ten.
-    let wanted = 10.0_f32.powf((NORMAL_LOUDNESS - level) * 3.0);
-    wanted.clamp(MIN_NORMAL_GAIN, MAX_NORMAL_GAIN)
+/// Evens out our own microphone, so we sound about as loud as everyone else
+/// whatever device and system gain we happen to record with.
+pub struct MicGain {
+    /// The gain the last frame was given.
+    gain: f32,
+}
+
+impl Default for MicGain {
+    /// Starts at full level, the first frames move it to where it belongs.
+    fn default() -> Self {
+        Self { gain: 1.0 }
+    }
+}
+
+impl MicGain {
+    /// Turns one chunk of recorded sound towards the target loudness, in
+    /// place. The gain moves slowly, so nobody hears it change.
+    pub fn apply(&mut self, samples: &mut [f32]) {
+        let level = loudness(rms(samples));
+        if level <= 0.0 {
+            // Silence says nothing about how loud we are, keep the gain.
+            return;
+        }
+
+        // The loudness scale spreads 60 dB over its whole range and 20 dB is a
+        // factor of ten, so one step of the scale is three steps on the gain
+        // in powers of ten.
+        let wanted = 10.0_f32
+            .powf((MIC_TARGET_LOUDNESS - level) * 3.0)
+            .clamp(MIN_MIC_GAIN, MAX_MIC_GAIN);
+        self.gain += (wanted - self.gain) * MIC_GAIN_STEP;
+
+        for sample in samples.iter_mut() {
+            *sample = (*sample * self.gain).clamp(-1.0, 1.0);
+        }
+    }
 }
 
 impl FramePlayer {
@@ -1551,12 +1585,10 @@ impl FramePlayer {
     /// do, the player takes care of the rest. Cheap and never blocks, so
     /// call it the moment a frame arrives.
     pub fn push(&self, frame: &AudioFrame<'_>) {
-        let mut converted = frame_to_stereo_48k(frame);
+        let converted = frame_to_stereo_48k(frame);
         if converted.is_empty() {
             return;
         }
-
-        self.normalize(&mut converted);
 
         // The ring is shared with the sound device's callback thread, so
         // this never locks anything the callback touches: producers only
@@ -1574,24 +1606,6 @@ impl FramePlayer {
         let (pushed, _remainder) = producer.push_partial_slice(&converted);
         if pushed.len() < converted.len() {
             self.samples.overflows.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    /// Brings one frame to a steady loudness, so a quiet participant is as
-    /// audible as a loud one and the volume only has to fine-tune.
-    fn normalize(&self, frame: &mut [f32]) {
-        let level = loudness(rms(frame));
-        if level <= 0.0 {
-            // Silence, nothing to measure, so the gain stays where it is.
-            return;
-        }
-
-        let current = f32::from_bits(self.gain.load(Ordering::Relaxed));
-        let gain = current + (normal_gain(level) - current) * NORMAL_GAIN_STEP;
-        self.gain.store(gain.to_bits(), Ordering::Relaxed);
-
-        for sample in frame {
-            *sample = (*sample * gain).clamp(-1.0, 1.0);
         }
     }
 
@@ -1946,7 +1960,6 @@ mod tests {
         let player = FramePlayer {
             id: 0,
             samples: Arc::new(samples),
-            gain: AtomicU32::new(1.0_f32.to_bits()),
             cmd_tx: panic_command_channel(),
         };
         player.clear();
@@ -2048,7 +2061,6 @@ mod tests {
         let player = FramePlayer {
             id: 0,
             samples: Arc::new(samples),
-            gain: AtomicU32::new(1.0_f32.to_bits()),
             cmd_tx: panic_command_channel(),
         };
         player.clear();

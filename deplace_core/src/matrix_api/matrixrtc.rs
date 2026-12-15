@@ -24,7 +24,7 @@ use tracing::{Level, event};
 use uuid::Uuid;
 
 use crate::DePlaceRoom;
-use crate::audio::{AudioThread, Microphone};
+use crate::audio::{AudioThread, MicGain, Microphone};
 use crate::call::{
     CallConnectionState, CallEndReason, CallEvent, CallJoinStep, CallParticipantHandle,
     CallParticipantId, CallRegistry, CallStreamState, LivekitCall,
@@ -300,6 +300,8 @@ fn spawn_microphone_pump(
         const FRAME_SAMPLES: usize = 480;
 
         let mut leftover: Vec<f32> = Vec::new();
+        // Evens out our microphone, since the system gain differs per device.
+        let mut mic_gain = MicGain::default();
 
         loop {
             leftover.extend(microphone.pop());
@@ -308,6 +310,8 @@ fn spawn_microphone_pump(
                 let frame_volume = if call.is_microphone_muted() {
                     0.0
                 } else {
+                    mic_gain.apply(&mut leftover[..FRAME_SAMPLES]);
+
                     let sum: f64 = leftover[..FRAME_SAMPLES]
                         .iter()
                         .map(|sample| {
