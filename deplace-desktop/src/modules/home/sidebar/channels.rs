@@ -665,6 +665,7 @@ fn render_channel(
             let item_height = icon_size + speaking_ring_padding + structure.small_gap;
 
             let participants = room.call().call_participants();
+            let own_listed = participants.iter().any(|p| p.is_own);
 
             let mut rows: Vec<Element<'static, ChannelsMessage>> =
                 Vec::with_capacity(participants.len() + 1);
@@ -697,6 +698,19 @@ fn render_channel(
                         user_in_call,
                     ));
                 }
+            }
+
+            if !own_listed
+                && let Some(step) = own_join_step
+                && let Some(member) = room.members_ref().get(room.own_user_id())
+            {
+                rows.push(render_join_progress(
+                    room.call().own_pending_member(member),
+                    step,
+                    theme,
+                    structure,
+                    call_participants_icon_size,
+                ));
             }
 
             let rows_count = rows.len();
