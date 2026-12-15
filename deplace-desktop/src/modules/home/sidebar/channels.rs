@@ -899,6 +899,7 @@ fn render_call_participant(
                 move |position| {
                     ChannelsMessage::ParticipantMenu(ContextMenu {
                         position,
+                        direction: iced::overlay::Position::default(),
                         kind: ContextMenuKind::call_participant(
                             room.clone(),
                             menu_member.clone(),

@@ -511,6 +511,7 @@ fn render_call_member(
         move |position| {
             ChatMessage::ContextMenu(ContextMenu {
                 position,
+                direction: iced::overlay::Position::default(),
                 kind: ContextMenuKind::call_participant(room.clone(), member.clone(), is_own),
             })
         },

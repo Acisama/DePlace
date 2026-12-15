@@ -25,11 +25,13 @@ use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use crate::{
-    MONO_FONT,
+    EMOJI_FONT, MONO_FONT,
     common::*,
     components::{
-        InsetShadow, SlideSide, help_mode::ChatHelpKey, slide, typing_indicator::typing_indicator,
+        InsetShadow, PushElement, SlideSide, bounds_button::bounds_button, help_mode::ChatHelpKey,
+        slide, typing_indicator::typing_indicator,
     },
+    modules::home::EMOJI_ICON,
 };
 
 use super::timeline::message::render_message;
@@ -450,6 +452,8 @@ pub enum InputMessage {
     UploadDone(Uuid),
     UploadFailed(Uuid),
     RemoveAttachment(usize),
+    OpenEmojiPicker(Point, iced::overlay::Position),
+    EmojiPicked(Arc<String>),
 }
 
 impl HelpOverMessage for InputMessage {
@@ -466,6 +470,7 @@ pub enum InputAction {
     HelpOver(Option<HelpKey>),
     Perform(Task<InputMessage>),
     TextThing(bool),
+    OpenEmojiPicker(Point, iced::overlay::Position),
 }
 
 #[iced_cache(Clone)]
@@ -588,6 +593,14 @@ impl ChatInput {
 impl IcedWidget<InputMessage, InputAction> for ChatInput {
     fn update(&mut self, message: InputMessage) -> Option<InputAction> {
         match message {
+            InputMessage::EmojiPicked(emoji) => {
+                unsafe { &mut *self.content }
+                    .perform(text_editor::Action::Edit(text_editor::Edit::Paste(emoji)));
+                Some(InputAction::Perform(self.focus()))
+            }
+            InputMessage::OpenEmojiPicker(point, direction) => {
+                Some(InputAction::OpenEmojiPicker(point, direction))
+            }
             InputMessage::RemoveAttachment(index) => {
                 self.attachments.remove(index);
                 Some(InputAction::Perform(self.focus()))
@@ -911,6 +924,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                     .radius(structure.semi_large_border_radius()),
             )
             .padding(structure.small_gap)
+            .boxed()
         };
 
         let max_lines = 10.0;
@@ -1151,6 +1165,62 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 .boxed()
         });
 
+        let pre_input_buttons = vec![
+            input_button(
+                phosphor_svgs::icon::plus::BOLD,
+                HelpKey::Chat(ChatHelpKey::UploadButton),
+                "Upload button, press to upload files",
+                "Upload attachments",
+                InputMessage::OpenAttachmentPicker,
+            ),
+            input_button(
+                phosphor_svgs::icon::file_archive::BOLD,
+                HelpKey::Chat(ChatHelpKey::UploadCompressedButton),
+                "Upload compressed button, press to upload a compressed folder",
+                "Upload compressed folder",
+                InputMessage::OpenCompressedAttachmentPicker,
+            ),
+        ];
+
+        let post_input_buttons = vec![
+            w::container(
+                help_view
+                    .call(
+                        ChatHelpKey::EmojiButton,
+                        "Emoji button, press to open the emoji picker",
+                        themed_tooltip_text(
+                            animated_button(
+                                bounds_button(
+                                    w::container(phosphor_icon(EMOJI_ICON).size(line_height))
+                                        .padding(structure.small_gap),
+                                )
+                                .on_press(|bounds| {
+                                    InputMessage::OpenEmojiPicker(
+                                        Point::new(bounds.center().x, bounds.y),
+                                        iced::overlay::Position::Top,
+                                    )
+                                }),
+                            )
+                            .style(
+                                ButtonStyle::default()
+                                    .standard_text_color(theme)
+                                    .with_hovered_background(theme.solid_hover_bg)
+                                    .both_borders(border::rounded(
+                                        structure.semi_large_border_radius(),
+                                    )),
+                            )
+                            .always_hoverable(true),
+                            "Open Emoji Picker",
+                            structure,
+                            theme,
+                        ),
+                    )
+                    .radius(structure.semi_large_border_radius()),
+            )
+            .padding(structure.small_gap)
+            .boxed(),
+        ];
+
         let content = help_view
             .call(
                 HelpKey::Chat(ChatHelpKey::Input),
@@ -1160,11 +1230,19 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                     replying_banner,
                     w::stack![
                         w::text_editor(self.content())
+                            .font(EMOJI_FONT)
                             .id(self.id.clone())
                             .placeholder(format!("Message {}", self.room.get_input_placeholder()))
                             .padding(
                                 Padding::new(structure.small_gap * 2.0)
-                                    .left(button_size * 2.0 + structure.small_gap * 2.0)
+                                    .left(
+                                        (button_size + structure.small_gap)
+                                            * pre_input_buttons.len() as f32
+                                    )
+                                    .right(
+                                        (button_size + structure.small_gap)
+                                            * post_input_buttons.len() as f32
+                                    ),
                             )
                             .on_action(InputMessage::TextAction)
                             .key_binding(move |key| {
@@ -1237,23 +1315,10 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                                 selection: theme.accent.into(),
                                 value: theme.text.normal.into()
                             }),
-                        w::row![
-                            input_button(
-                                phosphor_svgs::icon::plus::BOLD,
-                                HelpKey::Chat(ChatHelpKey::UploadButton),
-                                "Upload button, press to upload files",
-                                "Upload attachments",
-                                InputMessage::OpenAttachmentPicker,
-                            ),
-                            input_button(
-                                phosphor_svgs::icon::file_archive::BOLD,
-                                HelpKey::Chat(ChatHelpKey::UploadCompressedButton),
-                                "Upload compressed button, press to upload a compressed folder",
-                                "Upload compressed folder",
-                                InputMessage::OpenCompressedAttachmentPicker,
-                            ),
-                        ]
-                        .spacing(-structure.small_gap * 2.0)
+                        w::Row::with_children(pre_input_buttons)
+                            .push_element(Space::new().width(Fill))
+                            .extend(post_input_buttons)
+                            .spacing(-structure.small_gap * 2.0)
                     ]
                 ]
                 .width(Fill),

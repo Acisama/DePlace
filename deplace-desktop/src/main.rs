@@ -136,12 +136,16 @@ const JETBRAINS_MONO_BOLD_ITALIC_FONT: &[u8] = include_bytes!(concat!(
 
 /// Font used to render emoji, bundled so they look the same across platforms
 /// instead of falling back to whatever color emoji font the OS ships (or none).
-/// Only applied to emoji graphemes specifically: the font also carries plain
-/// glyphs for digits/space/#/* (keycap emoji components) with emoji-sized
-/// advance widths, so using it as a whole-span/default font distorts ordinary
-/// text around the emoji.
+/// The font also carries plain glyphs for digits/space/#/* (keycap emoji
+/// components); their advance widths were patched in the ttf asset to match
+/// ordinary text metrics so this font can be used as a whole-span/default
+/// font (e.g. the chat input) without distorting ordinary text.
 const EMOJI_FONT: Font = Font {
-    family: Family::Name("Noto Color Emoji"),
+    // Named distinctly from the upstream "Noto Color Emoji" family so this
+    // bundled (and width-patched, see the ttf asset) copy can't lose a
+    // fontdb family-name tie to an unpatched system-installed copy of the
+    // same font (e.g. the `noto-fonts-emoji` package on Linux).
+    family: Family::Name("DePlace Noto Color Emoji"),
     ..Font::DEFAULT
 };
 
@@ -385,8 +389,10 @@ fn main() -> iced::Result {
         JETBRAINS_MONO_BOLD_FONT,
         JETBRAINS_MONO_ITALIC_FONT,
         JETBRAINS_MONO_BOLD_ITALIC_FONT,
-        // Loaded, but intentionally not set as the default font because it
-        // would overwrite stuff like numbers
+        // Loaded, but intentionally not set as the default font: it only
+        // carries emoji/digits/symbols, not general Latin text, so using it
+        // as the default would just add a pointless fallback hop for
+        // ordinary UI text.
         NOTO_COLOR_EMOJI_FONT,
     ])
     .default_font(UI_FONT)

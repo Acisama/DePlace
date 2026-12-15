@@ -26,6 +26,7 @@ pub mod animated_button;
 pub mod animated_number;
 pub mod animated_rotate;
 pub mod animation_clock;
+pub mod backdrop;
 pub mod bounds_button;
 pub mod call_grid;
 pub mod collapsible;

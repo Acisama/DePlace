@@ -101,6 +101,7 @@ impl ProfileStore {
         let room_members = self.get_members(room_id);
         let member = self.get_member(room_id, user_id);
         room_members.update_member(&member, f);
+        self.changed.send_modify(|_| ());
     }
 
     fn spawn_member_load(

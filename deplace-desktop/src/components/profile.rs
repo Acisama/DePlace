@@ -520,7 +520,11 @@ pub fn render_name_decorated_still<'a, T: 'a>(
             .size(size)
             .boxed()
         }
-        NameDecoration::FullColor => w::text(name).size(size).color(decoration_color).boxed(),
+        NameDecoration::FullColor => w::text(name)
+            .size(size)
+            .color(decoration_color)
+            .font(MONO_FONT)
+            .boxed(),
         NameDecoration::Gradient => {
             let chars = name.chars();
             let length = name.len();

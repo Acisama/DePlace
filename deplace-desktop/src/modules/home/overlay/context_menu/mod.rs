@@ -5,14 +5,16 @@ use deplace_core::{
         event::{TimelineEventId, message::Message},
     },
 };
+use emoji_picker::{EmojiPicker, EmojiPickerAction, EmojiPickerMessage};
 use macros::iced_cache;
 use message::{MessageContextMenu, MessageMessage};
 use participant::{ParticipantContextMenu, ParticipantMessage, percent_to_amplitude};
 
-use crate::common::*;
+use crate::{common::*, modules::home::HomeMessage};
 
 use super::Modifymessage;
 
+mod emoji_picker;
 mod message;
 mod participant;
 
@@ -20,6 +22,7 @@ mod participant;
 pub enum ContextMenuMessage {
     Message(MessageMessage),
     Participant(ParticipantMessage),
+    EmojiPicker(EmojiPickerMessage),
 }
 
 pub enum ContextMenuAction {
@@ -29,6 +32,7 @@ pub enum ContextMenuAction {
     },
     OpenModifyItem(Modifymessage),
     Run(Task<()>),
+    HomeMessage(Box<HomeMessage>),
     SetIsEditing {
         item_id: TimelineEventId,
         room_id: Arc<OwnedRoomId>,
@@ -38,6 +42,11 @@ pub enum ContextMenuAction {
 #[iced_cache(Clone, Debug)]
 pub struct ContextMenu {
     pub position: Point,
+    /// Which side of the menu is anchored to `position`, using `iced`'s own
+    /// popover placement math (`Position::resolve`) - e.g. `Position::Top`
+    /// puts the menu's bottom edge, horizontally centered, on `position`;
+    /// `Position::default()` (`Auto`) picks whichever side has room.
+    pub direction: iced::overlay::Position,
     #[hash]
     pub kind: ContextMenuKind,
 }
@@ -46,6 +55,22 @@ impl ExtraHash for ContextMenu {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.position.x.to_bits().hash(state);
         self.position.y.to_bits().hash(state);
+
+        match self.direction {
+            iced::overlay::Position::Auto { preference } => {
+                state.write_u8(0);
+                state.write_u8(preference as u8);
+            }
+            iced::overlay::Position::Top => state.write_u8(1),
+            iced::overlay::Position::Bottom => state.write_u8(2),
+            iced::overlay::Position::Left => state.write_u8(3),
+            iced::overlay::Position::Right => state.write_u8(4),
+            iced::overlay::Position::FollowCursor => state.write_u8(5),
+            iced::overlay::Position::TopLeft => state.write_u8(6),
+            iced::overlay::Position::TopRight => state.write_u8(7),
+            iced::overlay::Position::BottomLeft => state.write_u8(8),
+            iced::overlay::Position::BottomRight => state.write_u8(9),
+        }
     }
 }
 
@@ -54,13 +79,27 @@ pub enum ContextMenuKind {
     Message(MessageContextMenu),
     /// One call participant: their playback volume and mute state.
     Participant(Box<ParticipantContextMenu>),
+    EmojiPicker(EmojiPicker),
 }
 
 impl ContextMenuKind {
+    fn size(&self) -> iced::Size {
+        match self {
+            Self::Message(_) | Self::Participant(_) => iced::Size::new(200.0, 200.0),
+            Self::EmojiPicker(_) => iced::Size::new(400.0, 350.0),
+        }
+    }
+
     pub fn call_participant(room: DePlaceRoom, member: CallMember, own_device: bool) -> Self {
         Self::Participant(Box::new(ParticipantContextMenu::new(
             room, member, own_device,
         )))
+    }
+
+    pub fn emoji_picker(
+        on_select: impl Fn(Arc<String>) -> HomeMessage + Send + Sync + 'static,
+    ) -> Self {
+        Self::EmojiPicker(EmojiPicker::new(on_select))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -96,6 +135,16 @@ impl ContextMenuKind {
 impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
     fn update(&mut self, message: ContextMenuMessage) -> Option<ContextMenuAction> {
         match message {
+            ContextMenuMessage::EmojiPicker(message) => {
+                let ContextMenuKind::EmojiPicker(emoji_picker) = &mut self.kind else {
+                    return None;
+                };
+                match emoji_picker.update(message)? {
+                    EmojiPickerAction::OnSelect(message) => {
+                        Some(ContextMenuAction::HomeMessage(message))
+                    }
+                }
+            }
             ContextMenuMessage::Message(message) => {
                 let ContextMenuKind::Message(MessageContextMenu {
                     timeline,
@@ -171,12 +220,13 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
     }
 
     fn view(&self) -> iced::Element<'static, ContextMenuMessage> {
-        const SIZE: f32 = 200.0;
+        let element_size = self.kind.size();
 
         let theme = theme();
         let structure = structure();
 
         let position = self.position;
+        let direction = self.direction;
         let kind = self.kind.clone();
 
         w::responsive(move |size| {
@@ -187,20 +237,35 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
                 ContextMenuKind::Participant(menu) => menu
                     .view(theme, structure)
                     .map_el(ContextMenuMessage::Participant),
+                ContextMenuKind::EmojiPicker(menu) => menu
+                    .view(theme, structure)
+                    .map_el(ContextMenuMessage::EmojiPicker),
             };
 
-            let left = position.x.min(size.width - SIZE).max(0.0);
-            let top = position.y.min(size.height - SIZE).max(0.0);
+            // `position` is treated as a zero-size anchor: `resolve()`
+            // places whichever side of `element_size` `direction` asks for
+            // against it (e.g. `Position::Top` puts the menu's bottom
+            // edge, horizontally centered, on `position`), snapped back
+            // into the viewport if it would otherwise overflow.
+            let anchor = Rectangle::new(position, iced::Size::ZERO);
+            let viewport = Rectangle::new(Point::ORIGIN, size);
+            let resolved = direction.resolve(anchor, element_size, 0.0, position, viewport, true);
+            let (left, top) = (resolved.x, resolved.y);
 
-            w::container(w::container(content).style(move |_| ContainerStyle {
-                background: Some(theme.solid_bg.into()),
-                border: Border {
-                    color: theme.border.into(),
-                    width: structure.border_thickness,
-                    radius: structure.inner_border_radius.into(),
-                },
-                ..Default::default()
-            }))
+            w::container(
+                w::container(content)
+                    .width(element_size.width)
+                    .height(element_size.height)
+                    .style(move |_| ContainerStyle {
+                        background: Some(theme.solid_bg.into()),
+                        border: Border {
+                            color: theme.border.into(),
+                            width: structure.border_thickness,
+                            radius: structure.inner_border_radius.into(),
+                        },
+                        ..Default::default()
+                    }),
+            )
             .width(Fill)
             .height(Fill)
             .padding(Padding {

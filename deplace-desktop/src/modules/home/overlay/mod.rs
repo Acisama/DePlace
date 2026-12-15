@@ -1,3 +1,4 @@
+use crate::components::backdrop::backdrop;
 use context_menu::{ContextMenuAction, ContextMenuMessage};
 use deplace_core::{state::AppState, timeline::event::TimelineEventId};
 use iced::{
@@ -5,7 +6,7 @@ use iced::{
     Task,
     advanced::widget::{operate, operation::scrollable::snap_to},
     keyboard::key::Named,
-    widget::{container, mouse_area, operation::focus, scrollable::RelativeOffset},
+    widget::{container, operation::focus, scrollable::RelativeOffset},
 };
 use macros::iced_cache;
 use media::{MediaOverlay, MediaOverlayAction, MediaOverlayMessage};
@@ -28,6 +29,8 @@ mod settings;
 pub use context_menu::{ContextMenu, ContextMenuKind};
 pub use media::OverlayMediaType;
 pub use modify_item::Modifymessage;
+
+use super::HomeMessage;
 
 #[iced_cache(Clone)]
 pub struct Overlay {
@@ -81,9 +84,18 @@ impl Hash for OverlayState {
             OverlayState::QuickSelect => state.write_u8(0),
             OverlayState::Settings => state.write_u8(1),
             OverlayState::Profile => state.write_u8(2),
-            OverlayState::ContextMenu(_) => state.write_u8(3),
-            OverlayState::ModifyItem(_) => state.write_u8(4),
-            OverlayState::Media(_) => state.write_u8(5),
+            OverlayState::ContextMenu(menu) => {
+                state.write_u8(3);
+                menu.hash(state);
+            }
+            OverlayState::ModifyItem(modify) => {
+                state.write_u8(4);
+                modify.hash(state);
+            }
+            OverlayState::Media(media) => {
+                state.write_u8(5);
+                media.hash(state);
+            }
         }
     }
 }
@@ -200,6 +212,7 @@ pub enum OverlayAction {
     /// fullscreen again.
     ExitFullscreen,
     OpenMediaOverlay(OverlayMediaType),
+    HomeMessage(Box<HomeMessage>),
 }
 
 impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
@@ -230,7 +243,6 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                 match self.quickselect.update(msg)? {
                     QuickSelectAction::Run(task) => Some(OverlayAction::Run(task)),
                     QuickSelectAction::ChangeRoom(room) => {
-                        // TODO: Reset because quickselect is persistent
                         self.close();
                         Some(OverlayAction::ChangeRoom(room))
                     }
@@ -376,6 +388,10 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                             self.overlay_state = None;
                             Some(OverlayAction::SetIsEditing { item_id, room_id })
                         }
+                        ContextMenuAction::HomeMessage(message) => {
+                            self.overlay_state = None;
+                            Some(OverlayAction::HomeMessage(message))
+                        }
                     }
                 } else {
                     None
@@ -392,7 +408,7 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
         let theme = theme();
         let structure = structure();
 
-        let backdrop: Element<'static, OverlayMessage> = match state {
+        let content: Element<'static, OverlayMessage> = match state {
             OverlayState::Profile => {
                 let Some(profile) = &self.profile else {
                     return Space::new().boxed();
@@ -427,13 +443,7 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
             ),
         };
 
-        let area = mouse_area(backdrop).on_press(OverlayMessage::Close);
-
-        if matches!(state, OverlayState::ContextMenu(_)) {
-            area.boxed()
-        } else {
-            area.interaction(iced::mouse::Interaction::Idle).boxed()
-        }
+        backdrop(content, OverlayMessage::Close).boxed()
     }
 }
 

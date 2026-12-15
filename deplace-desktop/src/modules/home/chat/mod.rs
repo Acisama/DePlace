@@ -35,7 +35,8 @@ pub mod timeline;
 
 pub use sidebar::render_member_numbers;
 
-use super::overlay::{ContextMenu, Modifymessage, OverlayMediaType};
+use super::HomeMessage;
+use super::overlay::{ContextMenu, ContextMenuKind, Modifymessage, OverlayMediaType};
 
 #[derive(Clone)]
 pub enum ChatMessage {
@@ -388,6 +389,17 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                     Some(ChatAction::Perform(task.map(ChatMessage::Input)))
                 }
                 InputAction::TextThing(typing) => self.handle_input_action(typing),
+                InputAction::OpenEmojiPicker(point, direction) => {
+                    let room_id = self.room_id.clone();
+                    Some(ChatAction::ContextMenu(Box::new(ContextMenu {
+                        position: point,
+                        direction,
+                        kind: ContextMenuKind::emoji_picker(move |emoji| HomeMessage::Chat {
+                            room_id: room_id.clone(),
+                            message: ChatMessage::Input(InputMessage::EmojiPicked(emoji)),
+                        }),
+                    })))
+                }
             },
             ChatMessage::KeyboardEvent(event) => {
                 self.handle_timeline_message(TimelineMessage::KeyboardEvent(event))

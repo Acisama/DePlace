@@ -1641,6 +1641,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     bounds.x + position.x,
                     bounds.y - scrolled_from_top + position.y,
                 ),
+                direction: iced::overlay::Position::default(),
                 kind: ContextMenuKind::message(
                     menu_timeline.clone(),
                     menu_message.clone(),

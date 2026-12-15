@@ -889,6 +889,7 @@ pub enum ChatHelpKey {
     Input,
     UploadButton,
     UploadCompressedButton,
+    EmojiButton,
     Attachments,
     Attachment,
 }

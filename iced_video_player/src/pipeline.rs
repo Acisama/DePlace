@@ -177,7 +177,6 @@ impl Pipeline for VideoPipeline {
 }
 
 impl VideoPipeline {
-    #[allow(clippy::too_many_lines)]
     /// Whether this pipeline already owns textures for the video: every
     /// renderer starts out with an empty `videos`
     /// map, so a video that keeps playing through a window recreation

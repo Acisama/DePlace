@@ -13,7 +13,6 @@ use super::{DePlaceMedia, MediaLoader, MediaState};
 pub struct MediaCache<T: Clone + MediaLoader<Extra>, Extra: Clone> {
     client: Client,
     handle: tokio::runtime::Handle,
-    #[allow(clippy::type_complexity)]
     cache: DashMap<String, DePlaceMedia<T::Item, Extra>>,
     extra: Extra,
 }

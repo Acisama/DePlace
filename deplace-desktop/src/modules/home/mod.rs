@@ -56,6 +56,7 @@ pub const FULLSCREEN_ICON: &str = icons::corners_out::BOLD;
 pub const EXIT_FULLSCREEN_ICON: &str = icons::corners_in::BOLD;
 
 pub const INVITE_ICON: &str = icons::envelope::FILL;
+pub const EMOJI_ICON: &str = icons::smiley::FILL;
 
 #[derive(Clone, Debug)]
 pub enum HomeMessage {
@@ -83,6 +84,7 @@ pub enum HomeMessage {
     /// Notify of updated call state
     CallTick,
     SyncTick,
+    MemberUpdated,
     MediaProgressTick,
     HelpToggle,
     HelpHover(Option<HelpKey>),
@@ -233,7 +235,7 @@ impl Home {
             state.member_update_receiver(),
             |mut rx| async move {
                 rx.changed().await.ok()?;
-                Some((HomeMessage::SyncTick, rx))
+                Some((HomeMessage::MemberUpdated, rx))
             },
         ));
 
@@ -469,6 +471,7 @@ impl Home {
 
     fn handle_overlay_message(&mut self, message: OverlayMessage) -> Option<HomeAction> {
         match self.overlay.update(message)? {
+            OverlayAction::HomeMessage(message) => self.update(*message),
             OverlayAction::HelpHover(help_key) => {
                 self.set_help_hovered(help_key);
                 None
@@ -748,6 +751,14 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 )
             }
             HomeMessage::SyncTick => None,
+            HomeMessage::MemberUpdated => {
+                if let Some(room_id) = &self.active_room_id
+                    && let Some(chat) = self.chats.peek_mut(room_id)
+                {
+                    chat.touch_all();
+                }
+                None
+            }
             HomeMessage::CallTick => None,
             HomeMessage::MediaProgressTick => {
                 // The virtualized list only re-examines a row's (lazy) hash when
