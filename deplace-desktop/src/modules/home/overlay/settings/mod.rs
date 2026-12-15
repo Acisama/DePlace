@@ -274,8 +274,15 @@ fn render_section(
     .padding(structure.small_gap)
     .style(
         ButtonStyle::default()
-            .standard_text_color(theme)
-            .with_hovered_background(theme.solid_hover_bg)
+            .text_colors(
+                if is_selected {
+                    theme.text.normal
+                } else {
+                    theme.text.dim
+                },
+                theme.text.normal,
+            )
+            .backgrounds(is_selected.then_some(theme.solid_hover_bg), None::<Color>)
             .normal_border_on_hover(
                 border::width(structure.border_thickness)
                     .rounded(structure.inner_border_radius)
@@ -287,6 +294,7 @@ fn render_section(
                 |border| border.color(theme.border),
             ),
     )
+    .animation_scale(0.0)
     .width(Length::Fill)
     .boxed()
 }
