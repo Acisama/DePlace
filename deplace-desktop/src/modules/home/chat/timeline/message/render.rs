@@ -242,7 +242,8 @@ pub fn render_message(
                     let name = p.sender().render_name(small_text_size);
                     let color = p.sender().name_color();
 
-                    let content = render_reply_content(&p.content(), theme, small_text_size);
+                    let content =
+                        render_reply_content(&p.content(), theme, structure, small_text_size);
 
                     (icon, name, color, content)
                 }

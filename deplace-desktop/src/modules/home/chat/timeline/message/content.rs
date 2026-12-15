@@ -425,6 +425,7 @@ fn render_video_message(
 pub fn render_reply_content(
     content: &ReplyContent,
     theme: Theme,
+    structure: Structure,
     text_size: f32,
 ) -> Element<'static, TimelineItemMessage> {
     let color = content.color(theme);
@@ -437,14 +438,22 @@ pub fn render_reply_content(
             .size(text_size);
 
     if let Some(icon) = content.icon() {
-        w::row![
-            phosphor_icon(icon).size(text_size).color(color),
-            w::text(" ").size(text_size),
-            text_view
-        ]
-        .align_y(Alignment::Center)
+        themed_scrollable(
+            w::row![
+                phosphor_icon(icon).size(text_size).color(color),
+                w::text(" ").size(text_size),
+                text_view
+            ]
+            .align_y(Alignment::Center)
+            .wrap(),
+            theme,
+            structure,
+        )
+        .height(Shrink.max(structure.chat.max_media_height))
         .boxed()
     } else {
-        text_view.boxed()
+        themed_scrollable(text_view, theme, structure)
+            .height(Shrink.max(structure.chat.max_media_height / 3.0))
+            .boxed()
     }
 }
