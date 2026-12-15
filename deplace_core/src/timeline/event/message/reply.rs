@@ -141,6 +141,18 @@ impl ReplyContent {
     }
 }
 
+const MAX_REPLY_PREVIEW_CHARS: usize = 500;
+
+fn truncate_reply_text(body: &str) -> Arc<String> {
+    if body.chars().count() <= MAX_REPLY_PREVIEW_CHARS {
+        return Arc::new(body.to_string());
+    }
+
+    let mut truncated: String = body.chars().take(MAX_REPLY_PREVIEW_CHARS).collect();
+    truncated.push('…');
+    Arc::new(truncated)
+}
+
 pub(crate) fn get_reply_details(
     details: &InReplyToDetails,
     profile_store: &ProfileStore,
@@ -233,20 +245,20 @@ fn convert_timeline_reply(
                 MsgLikeKind::Message(msg) => match msg.msgtype() {
                     MessageType::Audio(_) => ReplyContent::Audio,
                     MessageType::Emote(content) => {
-                        ReplyContent::Emote(Arc::new(content.body.clone()))
+                        ReplyContent::Emote(truncate_reply_text(&content.body))
                     }
                     MessageType::File(_) | MessageType::Video(_) | MessageType::Image(_) => {
                         ReplyContent::Media
                     }
                     MessageType::Location(_) => ReplyContent::Location,
                     MessageType::Notice(content) => {
-                        ReplyContent::Text(Arc::new(content.body.clone()))
+                        ReplyContent::Text(truncate_reply_text(&content.body))
                     }
                     MessageType::ServerNotice(content) => {
-                        ReplyContent::Text(Arc::new(content.body.clone()))
+                        ReplyContent::Text(truncate_reply_text(&content.body))
                     }
                     MessageType::Text(content) => {
-                        ReplyContent::Text(Arc::new(content.body.clone()))
+                        ReplyContent::Text(truncate_reply_text(&content.body))
                     }
                     MessageType::VerificationRequest(_) => {
                         ReplyContent::Text(Arc::new("Verification request".to_string()))
