@@ -29,7 +29,7 @@ use crate::core::{
 };
 
 use std::borrow::Borrow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fmt::Debug;
@@ -113,6 +113,8 @@ struct State {
     widths: Vec<f32>,
     task: Task,
     visible_outdated: bool,
+    // Last `Content::refresh_visible` counter this widget reacted to.
+    last_refresh: u64,
 }
 
 enum Task {
@@ -167,6 +169,7 @@ where
             widths: Vec::new(),
             task: Task::Idle,
             visible_outdated: false,
+            last_refresh: 0,
             spacing: 0.0,
         })
     }
@@ -228,6 +231,14 @@ where
             state.last_identity = identity;
             state.recompute(self.content.len());
             self.content.changes.borrow_mut().clear();
+        }
+
+        // `refresh_visible` asks for the rows on screen to be rebuilt
+        // without recording a change per item, so this stays cheap.
+        let refreshed = self.content.refreshed.get();
+        if state.last_refresh != refreshed {
+            state.last_refresh = refreshed;
+            state.visible_outdated = true;
         }
 
         let mut changes = self.content.changes.borrow_mut();
@@ -694,10 +705,8 @@ where
                 return;
             }
 
-            let offsets = &state.offsets;
-
             let start =
-                match binary_search_with_index_by(offsets, |i, height| {
+                match binary_search_with_index_by(&state.offsets, |i, height| {
                     (*height + i.saturating_sub(1) as f32 * self.spacing)
                         .partial_cmp(&(viewport.y - offset.y))
                         .unwrap_or(Ordering::Equal)
@@ -707,7 +716,7 @@ where
                 }
                 .min(self.content.len());
 
-            let end = match binary_search_with_index_by(offsets, |i, height| {
+            let end = match binary_search_with_index_by(&state.offsets, |i, height| {
                 (*height + i.saturating_sub(1) as f32 * self.spacing)
                     .partial_cmp(&(viewport.y + viewport.height - offset.y))
                     .unwrap_or(Ordering::Equal)
@@ -729,17 +738,58 @@ where
             if self.visible_elements.is_empty() {
                 // A row can change shape, so the rebuilt element is diffed into
                 // the tree kept for it rather than into a new one.
-                for (i, _, tree) in &mut state.visible_layouts {
+                let mut height_difference = 0.0;
+
+                for position in 0..state.visible_layouts.len() {
+                    let index = state.visible_layouts[position].0;
                     let (key, value) = self
                         .content
                         .items
-                        .get_index(*i)
+                        .get_index(index)
                         .expect("Indexing should work");
                     let mut element =
-                        (self.view_item)(*i, key.clone(), value.clone());
+                        (self.view_item)(index, key.clone(), value.clone());
+                    let tree = &mut state.visible_layouts[position].2;
                     tree.diff(&mut element);
 
+                    // The data behind the row changed, so its size may have
+                    // too. Measure it again, or it keeps the old size and
+                    // overlaps its neighbours.
+                    element.layout(tree, renderer, &state.last_limits);
+                    let new_size = tree.size;
+
+                    if index + 1 < state.offsets.len() {
+                        let difference = new_size.height
+                            - (state.offsets[index + 1] - state.offsets[index]);
+
+                        if difference != 0.0 {
+                            for offset in &mut state.offsets[index + 1..] {
+                                *offset += difference;
+                            }
+                            height_difference += difference;
+                        }
+                    }
+
+                    state.widths[index] = new_size.width;
+                    state.visible_layouts[position].1 = Layout::new(new_size);
+
                     self.visible_elements.push(element);
+                }
+
+                state.size.height += height_difference;
+
+                // Rows outside the viewport are not re-measured, so the
+                // list can only grow here, never shrink.
+                if let Some(widest) = state.widths.iter().copied().reduce(f32::max)
+                    && widest > state.size.width
+                {
+                    state.size.width = widest;
+                }
+
+                // The offsets moved, so every visible row sits somewhere
+                // else now.
+                for (index, layout, _) in &mut state.visible_layouts {
+                    *layout = layout.move_to((0.0, state.offsets[*index]));
                 }
             }
 
@@ -782,7 +832,7 @@ where
 
                     element.layout(&mut tree, renderer, &state.last_limits);
                     let layout = Layout::new(tree.size)
-                        .move_to((0.0, offsets[start + i]));
+                        .move_to((0.0, state.offsets[start + i]));
 
                     state.visible_layouts.insert(i, (start + i, layout, tree));
                     self.visible_elements.insert(i, element);
@@ -810,7 +860,7 @@ where
 
                     element.layout(&mut tree, renderer, &state.last_limits);
                     let layout = Layout::new(tree.size)
-                        .move_to((0.0, offsets[last_visible + i]));
+                        .move_to((0.0, state.offsets[last_visible + i]));
 
                     state.visible_layouts.push((
                         last_visible + i,
@@ -998,6 +1048,7 @@ pub struct Content<S: Eq + Hash + Clone, T> {
     items: Rc<IndexMap<S, Rc<T>>>,
     is_new: Rc<RefCell<bool>>,
     changes: Rc<RefCell<VecDeque<Change>>>,
+    refreshed: Rc<Cell<u64>>,
 }
 
 impl<S: Eq + Hash + Clone, T> Clone for Content<S, T> {
@@ -1006,6 +1057,7 @@ impl<S: Eq + Hash + Clone, T> Clone for Content<S, T> {
             items: Rc::clone(&self.items),
             is_new: Rc::clone(&self.is_new),
             changes: Rc::clone(&self.changes),
+            refreshed: Rc::clone(&self.refreshed),
         }
     }
 }
@@ -1024,6 +1076,7 @@ impl<S: Eq + Hash + Clone + Debug, T> Content<S, T> {
             items: Rc::new(IndexMap::new()),
             is_new: Rc::new(RefCell::new(true)),
             changes: Rc::new(RefCell::new(VecDeque::new())),
+            refreshed: Rc::new(Cell::new(0)),
         }
     }
 
@@ -1034,6 +1087,7 @@ impl<S: Eq + Hash + Clone + Debug, T> Content<S, T> {
             items: Rc::new(map),
             is_new: Rc::new(RefCell::new(true)),
             changes: Rc::new(RefCell::new(VecDeque::new())),
+            refreshed: Rc::new(Cell::new(0)),
         }
     }
 
@@ -1084,6 +1138,15 @@ impl<S: Eq + Hash + Clone + Debug, T> Content<S, T> {
         Rc::make_mut(&mut self.items)
             .get_index_mut(index)
             .map(|(_, item)| Rc::make_mut(item))
+    }
+
+    /// Rebuilds the rows on screen on the next frame.
+    ///
+    /// Use this when the data behind the rows changed but no item was
+    /// mutated. Poking every item instead records one change per item and
+    /// the list replays all of them in a single frame.
+    pub fn refresh_visible(&self) {
+        self.refreshed.set(self.refreshed.get().wrapping_add(1));
     }
 
     /// Appends an item to the end of the list.

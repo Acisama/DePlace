@@ -534,10 +534,11 @@ impl ChatTimeline {
     /// Pokes every row to trigger re-examination -- see `touch_media` for
     /// why this is necessary. Used when something outside `self.content`
     /// that every row's view depends on changes, e.g. `system_messages_to_show`.
+    ///
+    /// Only the rows on screen are rebuilt. Poking every row would queue a
+    /// rebuild per row, and the list replays the whole queue in one frame.
     pub fn touch_all(&mut self) {
-        // for index in 0..self.content.len() {
-        //     self.content.get_index_mut(index);
-        // }
+        self.content.refresh_visible();
     }
 
     pub fn set_scroll_finished(&mut self, direction: PaginationDirection, finished: bool) {
