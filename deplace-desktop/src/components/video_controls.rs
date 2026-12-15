@@ -47,7 +47,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(300);
 const FADE_DURATION: Duration = Duration::from_millis(250);
 /// How long the cursor has to rest in fullscreen before the bar hides
 /// itself, so the picture is not covered by it the whole time.
-const IDLE_TIMEOUT: Duration = Duration::from_millis(1500);
+const IDLE_TIMEOUT: Duration = Duration::from_millis(500);
 
 enum VideoStatus {
     Downloading { text: String, percentage: f32 },
@@ -1329,12 +1329,24 @@ where
             }
         }
 
-        match (&self.content, layout.iter(&tree.children).next()) {
+        let interaction = match (&self.content, layout.iter(&tree.children).next()) {
             (Some(content), Some((content_layout, content_tree))) => {
                 content.mouse_interaction(content_tree, content_layout, cursor, viewport, renderer)
             }
             _ => mouse::Interaction::default(),
+        };
+
+        // Hide the cursor along with the controls
+        let state = tree.state.downcast_ref::<State>();
+        if self.is_fullscreen
+            && !state.shown
+            && cursor.is_over(layout.bounds())
+            && interaction == mouse::Interaction::default()
+        {
+            return mouse::Interaction::Hidden;
         }
+
+        interaction
     }
 
     fn draw(
