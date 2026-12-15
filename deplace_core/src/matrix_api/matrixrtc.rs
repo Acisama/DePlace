@@ -1696,11 +1696,20 @@ pub async fn handle_call_member_change(
         return;
     }
 
+    // Only the call key depends on this, so fail fast if we are not in
+    // this call
     let livekit_room_manager = state.livekit_room_manager();
+    if !livekit_room_manager
+        .lock()
+        .await
+        .contains_key(room.room_id().as_str())
+    {
+        return;
+    }
 
     // A departure rotates the key, an arrival gets the current one
     // re-sent; the first look at a call only establishes the baseline.
-    let (arrivals, departures) = {
+    let (arrivals, departures, members) = {
         let Ok(roster) = call_roster(&room).await else {
             event!(
                 Level::WARN,
@@ -1709,41 +1718,38 @@ pub async fn handle_call_member_change(
             return;
         };
 
-        let mut last_rosters = LAST_SEEN_CALL_ROSTERS.lock().await;
-        let previous = last_rosters.insert(room.room_id().to_string(), roster.clone());
-        match previous {
-            None => {
-                event!(
-                    Level::INFO,
-                    "Taking the current call roster as the baseline ({} member(s)), not touching the call key",
-                    roster.len()
-                );
-                (Vec::new(), Vec::new())
-            }
-            Some(previous) => {
-                let arrivals: Vec<_> = roster.difference(&previous).cloned().collect();
-                let departures: Vec<_> = previous.difference(&roster).cloned().collect();
+        let previous = LAST_SEEN_CALL_ROSTERS
+            .lock()
+            .await
+            .insert(room.room_id().to_string(), roster.clone());
 
-                // Diagnostic: what this synced membership changed about the roster
-                event!(
-                    Level::DEBUG,
-                    "Call roster change from {}: {} member(s) now, arrivals {arrivals:?}, departures {departures:?}",
-                    ev.state_key.user_id(),
-                    roster.len()
-                );
+        let Some(previous) = previous else {
+            event!(
+                Level::INFO,
+                "Taking the current call roster as the baseline ({} member(s)), not touching the call key",
+                roster.len()
+            );
+            return;
+        };
 
-                (arrivals, departures)
-            }
-        }
+        let arrivals: Vec<_> = roster.difference(&previous).cloned().collect();
+        let departures: Vec<_> = previous.difference(&roster).cloned().collect();
+        (arrivals, departures, roster.len())
     };
 
     if arrivals.is_empty() && departures.is_empty() {
         event!(
-            Level::DEBUG,
+            Level::TRACE,
             "The call roster did not change, not touching the call key"
         );
         return;
     }
+
+    event!(
+        Level::DEBUG,
+        "Call roster change from {}: {members} member(s) now, arrivals {arrivals:?}, departures {departures:?}",
+        ev.state_key.user_id()
+    );
 
     // A pure arrival with a fresh key just gets it re-sent, like
     // Element X; departures and stale keys fall back to rotating.
