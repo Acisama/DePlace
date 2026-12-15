@@ -47,6 +47,7 @@ pub use shared::Shared;
 
 pub mod structure;
 pub mod theme;
+pub mod windowing;
 
 pub use member::{Member, OwnProfile, OwnProfileData};
 pub use room::DePlaceRoom;

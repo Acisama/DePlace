@@ -18,6 +18,31 @@ use crate::{
     },
 };
 
+/// Asks KWin to raise the window, as only KDE Wayland ignores a focus request.
+#[cfg(target_os = "linux")]
+fn raise_window() -> Task<AppMessage> {
+    Task::perform(windowing::focus_window(), |()| AppMessage::DoNothing)
+}
+
+/// Other platforms focus the window through iced alone.
+#[cfg(not(target_os = "linux"))]
+fn raise_window() -> Task<AppMessage> {
+    Task::none()
+}
+
+/// Same as [`raise_window`], for a window that is still being created.
+#[cfg(target_os = "linux")]
+fn raise_window_after_open() -> Task<AppMessage> {
+    Task::perform(windowing::focus_window_after_open(), |()| {
+        AppMessage::DoNothing
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn raise_window_after_open() -> Task<AppMessage> {
+    Task::none()
+}
+
 #[derive(Default, Hash)]
 enum Screen {
     #[default]
@@ -109,16 +134,28 @@ impl Root {
             tracing::debug!("Received focus request.");
             if let Some(id) = self.id {
                 tracing::debug!("Window is open. Focusing Window.");
-                return window::gain_focus(id);
+                return Task::batch([window::gain_focus(id), raise_window()]);
             } else if self.opening {
                 tracing::debug!("Window is still opening.");
                 return Task::none();
             } else {
                 tracing::debug!("Window is closed. Opening Window.");
                 self.opening = true;
-                return window::open(window::Settings::default())
+                return Task::batch([
+                    window::open(window::Settings {
+                        #[cfg(target_os = "linux")]
+                        platform_specific: window::settings::PlatformSpecific {
+                            application_id: APP_NAME.to_string(),
+                            ..Default::default()
+                        },
+                        #[cfg(not(target_os = "linux"))]
+                        platform_specific: Default::default(),
+                        ..Default::default()
+                    })
                     .1
-                    .map(|_| AppMessage::DoNothing);
+                    .map(|_| AppMessage::DoNothing),
+                    raise_window_after_open(),
+                ]);
             }
         }
 

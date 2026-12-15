@@ -23,7 +23,7 @@ pub use crate::components::{
 };
 pub use crate::helpers::one_and_half_padding;
 pub use deplace_core::{
-    AnyProfile, ProfileLike,
+    APP_NAME, AnyProfile, ProfileLike,
     colors::DePlaceColor,
     get_change,
     helpers::{DisplayString, EventChange, get_current_and_prev},
@@ -33,6 +33,7 @@ pub use deplace_core::{
     state::{AppState, roles::ExtraHash},
     structure::Structure,
     theme::Theme,
+    windowing,
 };
 use iced::advanced::Widget;
 use iced::widget::text_editor;
