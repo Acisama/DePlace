@@ -91,3 +91,7 @@ git = "https://github.com/acisama/iced"
 version = "0.15.0-dev"
 features = ["advanced", "canvas", "crisp", "debug", "image", "svg", "time-travel", "tokio"]
 
+[workspace.dependencies.iced_wgpu]
+git = "https://github.com/acisama/iced"
+version = "0.15.0-dev"
+

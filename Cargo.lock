@@ -1874,6 +1874,7 @@ dependencies = [
  "enumset",
  "iced",
  "iced_video_player",
+ "iced_wgpu",
  "image",
  "indexmap",
  "interprocess",
