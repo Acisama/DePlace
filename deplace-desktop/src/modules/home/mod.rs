@@ -84,6 +84,8 @@ pub enum HomeMessage {
     /// Notify of updated call state
     CallTick,
     SyncTick,
+    /// A room member's profile (display name, avatar, ...) changed. `None`
+    /// room id means the change isn't scoped to a single room.
     MemberUpdated,
     MediaProgressTick,
     HelpToggle,
@@ -751,14 +753,7 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 )
             }
             HomeMessage::SyncTick => None,
-            HomeMessage::MemberUpdated => {
-                if let Some(room_id) = &self.active_room_id
-                    && let Some(chat) = self.chats.peek_mut(room_id)
-                {
-                    chat.touch_all();
-                }
-                None
-            }
+            HomeMessage::MemberUpdated => None,
             HomeMessage::CallTick => None,
             HomeMessage::MediaProgressTick => {
                 // The virtualized list only re-examines a row's (lazy) hash when

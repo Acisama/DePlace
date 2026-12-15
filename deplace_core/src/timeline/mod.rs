@@ -43,6 +43,7 @@ enum TimelineUpdate {
     Diffs(Vec<VectorDiff<Arc<TimelineItem>>>),
     SystemMessagesChanged(EnumSet<SystemMessageType>),
     PinnedEventIdsChanged(Vec<OwnedEventId>),
+    MemberUpdate(Arc<OwnedUserId>),
 }
 
 impl Timeline {
@@ -80,16 +81,17 @@ impl Timeline {
 
         let state = self.inner.state.clone();
 
-        let mut receiver = state.settings().watch_system_messages_to_show();
+        let mut system_messages_receiver = state.settings().watch_system_messages_to_show();
+        let mut member_update_receiver = state.profile_store_ref().changed.subscribe();
         let mut pinned_stream = self.inner.room.room.pinned_event_ids_stream();
 
         let initial_pinned_event_ids = self.inner.room.room.pinned_event_ids().unwrap_or_default();
 
         tokio::spawn(async move {
-            let mut state = TimelineState::new(sender, room_id, own_user_id, state);
+            let mut state = TimelineState::new(sender, room_id.clone(), own_user_id, state);
 
             let (initial, mut stream) = timeline.subscribe().await;
-            state.set_system_messages(*receiver.borrow());
+            state.set_system_messages(*system_messages_receiver.borrow());
             state.set_pinned_event_ids(initial_pinned_event_ids);
             let missing_replies = state.initialize(initial.into_iter().collect());
             spawn_missing_reply_fetches(timeline.clone(), missing_replies);
@@ -97,10 +99,15 @@ impl Timeline {
 
             loop {
                 let update = tokio::select! {
-                    _ = receiver.changed() => TimelineUpdate::SystemMessagesChanged(*receiver.borrow()),
+                    _ = system_messages_receiver.changed() => TimelineUpdate::SystemMessagesChanged(*system_messages_receiver.borrow()),
                     t = stream.next() => match t {
                         Some(diffs) => TimelineUpdate::Diffs(diffs),
                         None => break,
+                    },
+                    _ = member_update_receiver.changed() => match member_update_receiver.borrow().clone() {
+                        Some((None, id)) => TimelineUpdate::MemberUpdate(id),
+                        Some((Some(member_room_id), id)) if &member_room_id == room_id.as_ref() => TimelineUpdate::MemberUpdate(id),
+                        _ => continue,
                     },
                     ids = pinned_stream.next() => TimelineUpdate::PinnedEventIdsChanged(ids.unwrap_or_default()),
                 };
@@ -114,6 +121,10 @@ impl Timeline {
                         state.set_system_messages(system_messages_to_show)
                     }
                     TimelineUpdate::PinnedEventIdsChanged(ids) => state.set_pinned_event_ids(ids),
+                    TimelineUpdate::MemberUpdate(user_id) => {
+                        state.update_member(user_id);
+                        continue;
+                    }
                 }
 
                 state.compute_and_send_ui_events();

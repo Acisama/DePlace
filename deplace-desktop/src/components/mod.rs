@@ -2,8 +2,8 @@ use std::{fmt::Debug, hash::Hash};
 
 use animated_button::animated_button;
 use deplace_core::{
-    formatting::format_bytes, helpers::DisplayString, settings::DataSizeUnit, structure::Structure,
-    theme::Theme,
+    colors::DePlaceColor, formatting::format_bytes, helpers::DisplayString,
+    settings::DataSizeUnit, structure::Structure, theme::Theme,
 };
 use iced::{
     Background, Border, Color, Element, Font, Pixels, Point, Renderer, Size, Widget as _,
@@ -583,6 +583,48 @@ pub fn color_stops<C: Into<Color>>(
     colors.into_iter().map(|(offset, color)| ColorStop {
         offset,
         color: color.into(),
+    })
+}
+
+/// Approximates a gradient that travels along the hue channel of HSL (rather than
+/// cutting straight through RGB space, which washes out the midpoint) by baking 8
+/// stops along the shortest arc between the two hues.
+pub fn hue_gradient_stops(start: Color, end: Color) -> [ColorStop; 8] {
+    let [start_h, start_s, start_l, start_a] = DePlaceColor {
+        r: start.r,
+        g: start.g,
+        b: start.b,
+        a: start.a,
+    }
+    .to_hsla();
+    let [end_h, end_s, end_l, end_a] = DePlaceColor {
+        r: end.r,
+        g: end.g,
+        b: end.b,
+        a: end.a,
+    }
+    .to_hsla();
+
+    let mut delta_h = (end_h - start_h) % 360.0;
+    if delta_h > 180.0 {
+        delta_h -= 360.0;
+    } else if delta_h < -180.0 {
+        delta_h += 360.0;
+    }
+
+    std::array::from_fn(|index| {
+        let offset = index as f32 / 7.0;
+        let color = DePlaceColor::from_hsla(
+            (start_h + delta_h * offset).rem_euclid(360.0),
+            start_s + (end_s - start_s) * offset,
+            start_l + (end_l - start_l) * offset,
+            start_a + (end_a - start_a) * offset,
+        );
+
+        ColorStop {
+            offset,
+            color: color.to_iced(),
+        }
     })
 }
 

@@ -20,6 +20,7 @@ impl ReplyToDetails {
     pub fn event_id(&self) -> Arc<OwnedEventId> {
         self.event_id.clone()
     }
+
     pub fn event(&self) -> &TimelineDetails<ReplyEvent> {
         &self.event
     }

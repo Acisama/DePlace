@@ -26,7 +26,7 @@ pub struct ProfileStore {
 
     thumbnail_cache: Arc<ImageCache>,
 
-    pub(crate) changed: watch::Sender<()>,
+    pub(crate) changed: watch::Sender<Option<(Option<OwnedRoomId>, Arc<OwnedUserId>)>>,
 }
 
 impl std::fmt::Debug for ProfileStore {
@@ -47,7 +47,7 @@ impl ProfileStore {
             user_map: UserMap::default(),
 
             thumbnail_cache,
-            changed: watch::channel(()).0,
+            changed: watch::channel(None).0,
         }
     }
 
@@ -70,7 +70,7 @@ impl ProfileStore {
             .clone();
 
         if created {
-            self.spawn_custom_data_load(user_id.to_owned(), stuff.1.clone());
+            self.spawn_custom_data_load(Arc::new(user_id.to_owned()), stuff.1.clone());
         }
 
         stuff
@@ -81,14 +81,14 @@ impl ProfileStore {
         user_data.read().presence
     }
 
-    fn spawn_custom_data_load(&self, user_id: OwnedUserId, user_data: Arc<Shared<UserData>>) {
+    fn spawn_custom_data_load(&self, user_id: Arc<OwnedUserId>, user_data: Arc<Shared<UserData>>) {
         let client = self.client.clone();
         let changed = self.changed.clone();
 
         self.handle.spawn(async move {
             let custom_data = CustomData::load(&client, &user_id).await;
             user_data.change(|ud| ud.custom_data = custom_data.clone());
-            changed.send_modify(|_| ());
+            changed.send_replace(Some((None, user_id)));
         });
     }
 
@@ -101,7 +101,10 @@ impl ProfileStore {
         let room_members = self.get_members(room_id);
         let member = self.get_member(room_id, user_id);
         room_members.update_member(&member, f);
-        self.changed.send_modify(|_| ());
+        self.changed.send_replace(Some((
+            Some(room_id.to_owned()),
+            Arc::new(user_id.to_owned()),
+        )));
     }
 
     fn spawn_member_load(
@@ -126,7 +129,7 @@ impl ProfileStore {
 
             let data = ProfileData::from_room_member(&m, &thumbnail_cache, false);
             cell.set(data);
-            changed.send_modify(|_| ());
+            changed.send_replace(Some((Some(room_id), Arc::new(user_id))));
         });
     }
 

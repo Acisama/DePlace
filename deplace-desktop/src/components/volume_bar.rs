@@ -9,6 +9,8 @@ use iced::{
 
 use crate::helpers::blend_color;
 
+use super::hue_gradient_stops;
+
 /// Which way the level last moved, so callers can e.g. animate attack/decay
 /// differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -228,9 +230,7 @@ impl<Message> canvas::Program<Message> for VolumeBar {
 
             frame.fill(
                 &fill,
-                Linear::new(base, tip)
-                    .add_stop(0.0, self.start_color)
-                    .add_stop(1.0, end_color),
+                Linear::new(base, tip).add_stops(hue_gradient_stops(self.start_color, end_color)),
             );
         }
 

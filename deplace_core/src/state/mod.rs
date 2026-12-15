@@ -448,7 +448,9 @@ impl AppState {
         self.inner.room_store.clone()
     }
 
-    pub fn member_update_receiver(&self) -> Receiver<()> {
+    pub fn member_update_receiver(
+        &self,
+    ) -> Receiver<Option<(Option<OwnedRoomId>, Arc<OwnedUserId>)>> {
         self.inner.profile_store.changed.subscribe()
     }
 

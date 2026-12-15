@@ -1,4 +1,8 @@
-use std::{collections::HashSet, iter::once, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    iter::once,
+    sync::Arc,
+};
 
 use super::event::{
     NumericIdInterner, SimpleTimelineEvent, TimeStamp, TimelineEvent, TimelineEventId,
@@ -24,6 +28,8 @@ pub struct TimelineState {
     total_ui_events: Vector<Arc<SimpleTimelineEvent>>,
     visible: Vector<Arc<TimelineEvent>>,
 
+    user_id_to_events: HashMap<Arc<OwnedUserId>, Vec<usize>>,
+
     numeric_ids: NumericIdInterner,
     system_messages_to_show: EnumSet<SystemMessageType>,
     pinned_event_ids: HashSet<OwnedEventId>,
@@ -45,6 +51,7 @@ impl TimelineState {
             total_ui_events: Vector::new(),
             visible: Vector::new(),
 
+            user_id_to_events: HashMap::new(),
             system_messages_to_show: EnumSet::new(),
             pinned_event_ids: HashSet::new(),
             numeric_ids: NumericIdInterner::default(),
@@ -74,6 +81,19 @@ impl TimelineState {
 
     pub fn set_system_messages(&mut self, system_messages_to_show: EnumSet<SystemMessageType>) {
         self.system_messages_to_show = system_messages_to_show;
+    }
+
+    pub fn update_member(&mut self, user_id: Arc<OwnedUserId>) {
+        if let Some(event_indices) = self.user_id_to_events.get_mut(&user_id) {
+            let diffs = event_indices
+                .iter()
+                .map(|index| VectorDiff::Set {
+                    index: *index,
+                    value: self.visible[*index].clone(),
+                })
+                .collect();
+            self.send(diffs);
+        }
     }
 
     pub fn set_pinned_event_ids(&mut self, pinned_event_ids: Vec<OwnedEventId>) {
@@ -260,6 +280,25 @@ impl TimelineState {
         let new = self.build_visible();
 
         let diffs = diff(&self.visible, &new);
+        if diffs.is_empty() {
+            return;
+        }
+
+        let ids_per_message: HashMap<usize, HashSet<Arc<OwnedUserId>>> = new
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| m.relevant_users().map(|u| (i, u)))
+            .collect();
+        self.user_id_to_events =
+            ids_per_message
+                .into_iter()
+                .fold(HashMap::new(), |mut acc, (i, u)| {
+                    for user in u {
+                        acc.entry(user).or_default().push(i);
+                    }
+                    acc
+                });
+
         self.visible = new.into_iter().collect();
 
         self.send(diffs);

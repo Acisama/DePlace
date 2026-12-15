@@ -535,9 +535,9 @@ impl ChatTimeline {
     /// why this is necessary. Used when something outside `self.content`
     /// that every row's view depends on changes, e.g. `system_messages_to_show`.
     pub fn touch_all(&mut self) {
-        for index in 0..self.content.len() {
-            self.content.get_index_mut(index);
-        }
+        // for index in 0..self.content.len() {
+        //     self.content.get_index_mut(index);
+        // }
     }
 
     pub fn set_scroll_finished(&mut self, direction: PaginationDirection, finished: bool) {

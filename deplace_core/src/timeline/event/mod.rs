@@ -1,9 +1,13 @@
-use std::{collections::HashMap, sync::Arc, time::SystemTime};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::SystemTime,
+};
 
-use matrix_sdk_ui::timeline::TimelineUniqueId;
+use matrix_sdk_ui::timeline::{TimelineDetails, TimelineUniqueId};
 use message::{Message, reply::ReplyToDetails};
 use rtc::RtcNotification;
-use ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId};
+use ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId};
 use system::SystemEvent;
 
 pub mod convert;
@@ -237,6 +241,38 @@ impl TimelineEvent {
     pub fn as_message(&self) -> Option<Arc<Message>> {
         match self {
             TimelineEvent::Message { message, .. } => Some(message.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn relevant_users(&self) -> Option<HashSet<Arc<OwnedUserId>>> {
+        match self {
+            TimelineEvent::Message {
+                message,
+                show_header,
+                replies_to,
+                ..
+            } => {
+                let mut users = HashSet::new();
+                if *show_header {
+                    users.insert(message.sender.user_id.clone());
+                }
+                if let Some(replies) = replies_to {
+                    for reply in replies.iter() {
+                        if let TimelineDetails::Ready(event) = reply.event() {
+                            users.insert(event.sender().user_id.clone());
+                        }
+                    }
+                }
+                Some(users)
+            }
+            TimelineEvent::System { event, .. } => {
+                Some(HashSet::from([event.sender().user_id.clone()]))
+            }
+            TimelineEvent::RtcNotification(notification) => notification
+                .active_members()
+                .as_ref()
+                .map(|members| members.iter().map(|m| m.user_id.clone()).collect()),
             _ => None,
         }
     }
