@@ -156,7 +156,7 @@ impl Member {
 /// `room_data`.
 #[derive(Clone, Default)]
 pub struct OwnProfileData {
-    pub(crate) display_name: Option<String>,
+    pub(crate) displayname: Option<String>,
     pub(crate) avatars: Option<ProfileAvatars>,
 }
 
@@ -226,7 +226,7 @@ impl OwnProfile {
             self.user_data.data.load().custom_data.hash(state);
         }
         if hash_name {
-            self.own_data.data.load().display_name.hash(state);
+            self.own_data.data.load().displayname.hash(state);
         }
         if avatars {
             self.own_data.data.load().avatars.hash(state);
@@ -241,10 +241,14 @@ impl OwnProfile {
         &self.user_id
     }
 
+    pub fn real_displayname(&self) -> Option<String> {
+        self.own_data.read().displayname.clone()
+    }
+
     pub fn display_string(&self) -> String {
         self.own_data
             .read()
-            .display_name
+            .displayname
             .clone()
             .unwrap_or_else(|| self.user_id.to_string())
     }

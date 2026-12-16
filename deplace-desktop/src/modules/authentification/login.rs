@@ -143,14 +143,14 @@ impl IcedWidget<LoginMessage, LoginAction> for Login {
         let structure = structure();
 
         let username_input: iced::widget::TextInput<'static, LoginMessage> =
-            text_input("lucia", &self.username, theme, structure)
+            text_input("lucia", self.username.clone(), theme, structure)
                 .id(USERNAME_ID)
                 .width(Fill)
                 .on_input(LoginMessage::UsernameChanged)
                 .on_submit(LoginMessage::Submit);
 
         let password_input: iced::widget::TextInput<'static, LoginMessage> =
-            text_input("•••••••••••", &self.password, theme, structure)
+            text_input("•••••••••••", self.password.clone(), theme, structure)
                 .secure(true)
                 .width(Fill)
                 .on_input(LoginMessage::PasswordChanged)

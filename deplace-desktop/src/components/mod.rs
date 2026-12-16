@@ -140,18 +140,15 @@ impl<T: Clone> GenericState<T> {
     }
 }
 
-pub fn text_input<T>(
-    placeholder: &'static str,
-    value: impl Into<String>,
+pub fn text_input<'a, T: 'a + Clone>(
+    placeholder: impl IntoFragment<'a>,
+    value: impl IntoFragment<'a>,
     theme: Theme,
     structure: Structure,
-) -> w::text_input::TextInput<'static, T>
-where
-    T: Clone + 'static,
-{
+) -> w::text_input::TextInput<'a, T> {
     use w::text_input::{Status, Style};
 
-    w::text_input(placeholder, value.into())
+    w::text_input(placeholder, value)
         .size(structure.font_size)
         .padding(structure.small_gap)
         .style(move |_theme, status| Style {

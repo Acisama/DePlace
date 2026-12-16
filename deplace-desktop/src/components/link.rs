@@ -31,11 +31,11 @@ impl<Message, Content: DePlaceWidget<Message>> Link<Message, Content> {
 
 pub fn link<Message, Content: DePlaceWidget<Message>>(
     content: Content,
-    underline_color: Color,
+    underline_color: impl Into<Color>,
 ) -> Link<Message, Content> {
     Link {
         content,
-        underline_color,
+        underline_color: underline_color.into(),
         on_press: None,
     }
 }

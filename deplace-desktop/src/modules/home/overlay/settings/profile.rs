@@ -1,21 +1,27 @@
 use deplace_core::OwnProfile;
+use iced::Alignment;
 use iced::border::Radius;
 use macros::iced_cache;
 
 use crate::common::*;
+use crate::components::link::link;
 use crate::components::profile::{OpenMediaOverlayExt, OwnProfileRenderExt};
 use crate::components::{CopyTextExt, IcedWidget, copy_button};
 use crate::helpers::iced_clipboard_write;
+use crate::modules::home::EDIT_ICON;
 use crate::modules::home::overlay::OverlayMediaType;
+
+const DISPLAYNAME_ID: &str = "displayname_settings";
 
 #[derive(Debug, Clone, Default)]
 pub enum ProfileSectionMessage {
     #[default]
     None,
-    NameHovered(bool),
-    AvatarHovered(bool),
-    BannerHovered(bool),
+    BannerClicked,
+    NameClicked,
     OpenMediaOverlay(OverlayMediaType),
+    DisplaynameChanged(String),
+    BannerColorChanged(String),
     CopyText(String),
 }
 
@@ -39,24 +45,22 @@ pub enum ProfileSectionAction {
 #[iced_cache(Clone, Debug)]
 pub struct ProfileSection {
     #[hash]
-    name_hovered: bool,
-    #[hash]
-    avatar_hovered: bool,
-    #[hash]
-    banner_hovered: bool,
+    own_profile: OwnProfile,
 
     #[hash]
-    own_profile: OwnProfile,
+    displayname: String,
+    #[hash]
+    banner_color: String,
 }
 
 impl ProfileSection {
     pub fn new(state: &AppState) -> Self {
+        let own_profile = state.own_profile();
         Self {
-            name_hovered: false,
-            avatar_hovered: false,
-            banner_hovered: false,
+            displayname: own_profile.real_displayname().unwrap_or_default(),
+            banner_color: own_profile.color().to_rgb_hex_string(),
 
-            own_profile: state.own_profile(),
+            own_profile,
         }
     }
 }
@@ -65,16 +69,16 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
     fn update(&mut self, message: ProfileSectionMessage) -> Option<ProfileSectionAction> {
         match message {
             ProfileSectionMessage::None => None,
-            ProfileSectionMessage::NameHovered(hovered) => {
-                self.name_hovered = hovered;
+            ProfileSectionMessage::BannerClicked => None,
+            ProfileSectionMessage::NameClicked => Some(ProfileSectionAction::Run(
+                w::operation::focus(DISPLAYNAME_ID),
+            )),
+            ProfileSectionMessage::DisplaynameChanged(displayname) => {
+                self.displayname = displayname;
                 None
             }
-            ProfileSectionMessage::AvatarHovered(hovered) => {
-                self.avatar_hovered = hovered;
-                None
-            }
-            ProfileSectionMessage::BannerHovered(hovered) => {
-                self.banner_hovered = hovered;
+            ProfileSectionMessage::BannerColorChanged(banner_color) => {
+                self.banner_color = banner_color;
                 None
             }
             ProfileSectionMessage::OpenMediaOverlay(media) => {
@@ -100,84 +104,122 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
 
         let id = self.own_profile.user_id().to_string();
 
-        w::container(w::row![
-            w::container(
-                w::stack![
-                    w::column![
-                        w::container("")
-                            .style(move |_| w::container::Style {
-                                background: Some(banner_color.into()),
-                                border: border::rounded(
-                                    Radius::default().top(structure.inner_border_radius)
-                                ),
-                                ..Default::default()
-                            })
-                            .width(Fill)
-                            .height(sidebar.banner_height),
-                        w::container(w::column![
-                            Space::new().height(icon_size / 2.0),
-                            self.own_profile.render_name(structure.large_font_size),
-                            Space::new().height(structure.small_gap),
-                            copy_button(
-                                id.clone(),
-                                id,
-                                theme.text.dim,
-                                theme.text.normal,
-                                structure.font_size
+        w::container(
+            w::row![
+                w::container(
+                    w::stack![
+                        w::column![
+                            animated_button(
+                                phosphor_icon(phosphor_svgs::icon::paint_brush::BOLD)
+                                    .size(structure.font_size * 2.0)
                             )
-                        ])
-                        .padding(structure.gap)
-                        .width(Fill)
-                        .style(move |_| ContainerStyle::default()
-                            .background(theme.solid_bg)
-                            .border(
-                                Border::default().rounded(
-                                    Radius::default().bottom(structure.inner_border_radius)
-                                )
-                            ))
-                    ],
-                    w::column![
-                        Space::new().height(sidebar.banner_height - 2.0 / 3.0 * bg_icon_size),
-                        w::stack![
-                            w::container(
-                                w::container("")
-                                    .width(bg_icon_size)
-                                    .height(bg_icon_size)
-                                    .style(move |_| w::container::Style {
-                                        background: Some(theme.solid_bg.into()),
-                                        border: border::rounded(bg_icon_size / 2.0),
-                                        ..Default::default()
-                                    })
-                            ),
-                            w::row![
-                                Space::new().width(icon_gap / 2.0),
-                                w::column![
-                                    Space::new().height(icon_gap / 2.0),
-                                    self.own_profile.render_icon_with_presence(
-                                        icon_size,
-                                        theme,
-                                        structure,
-                                        theme.solid_bg
+                            .style(
+                                ButtonStyle::default()
+                                    .backgrounds(
+                                        Some(banner_color),
+                                        Some(banner_color.blend(theme.backdrop, 0.4))
                                     )
+                                    .text_colors(theme.text.dim, theme.text.normal)
+                                    .both_borders(border::rounded(
+                                        Radius::default().top(structure.inner_border_radius)
+                                    ))
+                            )
+                            .on_press(ProfileSectionMessage::BannerClicked)
+                            .center_x(Fill)
+                            .center_y(sidebar.banner_height),
+                            w::container(w::column![
+                                Space::new().height(icon_size / 2.0),
+                                animated_button(
+                                    w::row![
+                                        link(
+                                            self.own_profile.render_name(structure.large_font_size),
+                                            self.own_profile.name_color()
+                                        ),
+                                        phosphor_icon(EDIT_ICON).size(structure.font_size)
+                                    ]
+                                    .spacing(structure.small_gap)
+                                    .align_y(Alignment::Center)
+                                )
+                                .style(
+                                    ButtonStyle::default()
+                                        .text_colors(theme.text.dim, theme.text.normal)
+                                )
+                                .on_press(ProfileSectionMessage::NameClicked),
+                                Space::new().height(structure.small_gap),
+                                copy_button(
+                                    id.clone(),
+                                    id.clone(),
+                                    theme.text.dim,
+                                    theme.text.normal,
+                                    structure.font_size
+                                )
+                            ])
+                            .padding(structure.gap)
+                            .width(Fill)
+                            .style(move |_| ContainerStyle::default()
+                                .background(theme.solid_bg)
+                                .border(Border::default().rounded(
+                                    Radius::default().bottom(structure.inner_border_radius)
+                                )))
+                        ],
+                        w::column![
+                            Space::new().height(sidebar.banner_height - 2.0 / 3.0 * bg_icon_size),
+                            w::stack![
+                                w::container(
+                                    w::container("")
+                                        .width(bg_icon_size)
+                                        .height(bg_icon_size)
+                                        .style(move |_| w::container::Style {
+                                            background: Some(theme.solid_bg.into()),
+                                            border: border::rounded(bg_icon_size / 2.0),
+                                            ..Default::default()
+                                        })
+                                ),
+                                w::row![
+                                    Space::new().width(icon_gap / 2.0),
+                                    w::column![
+                                        Space::new().height(icon_gap / 2.0),
+                                        self.own_profile.render_icon_with_presence(
+                                            icon_size,
+                                            theme,
+                                            structure,
+                                            theme.solid_bg
+                                        )
+                                    ]
                                 ]
                             ]
+                            .width(Fill)
                         ]
+                        .padding(padding::left(structure.small_gap * 2.0 - icon_gap / 2.0))
                         .width(Fill)
                     ]
-                    .padding(padding::left(structure.small_gap * 2.0 - icon_gap / 2.0))
-                    .width(Fill)
-                ]
-                .width(sidebar.width.member)
-            )
-            .style(move |_| {
-                ContainerStyle::default().border(
-                    border::rounded(structure.inner_border_radius)
-                        .width(structure.border_thickness * 3.0)
-                        .color(theme.border),
+                    .width(sidebar.width.member)
                 )
-            })
-            .padding(structure.border_thickness)
-        ])
+                .style(move |_| {
+                    ContainerStyle::default().border(
+                        border::rounded(structure.inner_border_radius)
+                            .width(structure.border_thickness * 3.0)
+                            .color(theme.border),
+                    )
+                })
+                .padding(structure.border_thickness),
+                w::column![
+                    w::column![
+                        w::text("Displayname"),
+                        text_input(id, self.displayname.clone(), theme, structure)
+                            .on_input(ProfileSectionMessage::DisplaynameChanged)
+                            .id(DISPLAYNAME_ID)
+                    ],
+                    Space::new().height(Fill),
+                    w::column![
+                        w::text("Banner color"),
+                        w::text_input("#ffffff", self.banner_color.clone())
+                            .on_input(ProfileSectionMessage::BannerColorChanged)
+                    ],
+                ]
+            ]
+            .spacing(structure.gap),
+        )
         .padding(structure.small_gap)
         .boxed()
     }

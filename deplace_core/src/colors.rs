@@ -52,6 +52,32 @@ impl DePlaceColor {
         CssColor::new(self.r, self.g, self.b, self.a).to_hsla()
     }
 
+    pub fn to_rgb_hex_string(&self) -> String {
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            (self.r * 255.0) as u8,
+            (self.g * 255.0) as u8,
+            (self.b * 255.0) as u8
+        )
+    }
+
+    pub fn from_rgb_hex_string(hex: &str) -> Option<DePlaceColor> {
+        let hex = hex.trim_start_matches('#');
+        let bytes = hex.as_bytes();
+        if bytes.len() != 6 {
+            return None;
+        }
+        let digit_pair = |hi: u8, lo: u8| -> Option<u8> {
+            let hi = (hi as char).to_digit(16)?;
+            let lo = (lo as char).to_digit(16)?;
+            Some((hi * 16 + lo) as u8)
+        };
+        let r = digit_pair(bytes[0], bytes[1])? as f32 / 255.0;
+        let g = digit_pair(bytes[2], bytes[3])? as f32 / 255.0;
+        let b = digit_pair(bytes[4], bytes[5])? as f32 / 255.0;
+        Some(DePlaceColor { r, g, b, a: 1.0 })
+    }
+
     #[cfg(feature = "iced_desktop")]
     pub fn to_iced(self) -> iced::Color {
         self.into()

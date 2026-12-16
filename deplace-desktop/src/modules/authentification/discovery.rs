@@ -136,7 +136,7 @@ impl IcedWidget<DiscoveryMessage, DiscoveryAction> for Discovery {
 
         let input: iced::widget::TextInput<'static, DiscoveryMessage> = text_input(
             "https://matrix.example.org",
-            &self.homeserver_url,
+            self.homeserver_url.clone(),
             theme,
             structure,
         )

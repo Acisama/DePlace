@@ -118,12 +118,16 @@ impl IcedWidget<VerificationMessage, VerificationAction> for Verification {
         let theme = theme();
         let structure = structure();
 
-        let input: iced::widget::TextInput<'static, VerificationMessage> =
-            text_input("Es9X xxxx xxxx...", &self.recovery_key, theme, structure)
-                .width(Fill)
-                .secure(true)
-                .on_input(VerificationMessage::RecoveryKeyChanged)
-                .on_submit(VerificationMessage::Submit);
+        let input: iced::widget::TextInput<'static, VerificationMessage> = text_input(
+            "Es9X xxxx xxxx...",
+            self.recovery_key.clone(),
+            theme,
+            structure,
+        )
+        .width(Fill)
+        .secure(true)
+        .on_input(VerificationMessage::RecoveryKeyChanged)
+        .on_submit(VerificationMessage::Submit);
 
         let status: iced::widget::text::Rich<'static, (), VerificationMessage> = self
             .state

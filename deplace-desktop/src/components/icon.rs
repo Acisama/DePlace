@@ -69,9 +69,12 @@ impl<Message, Theme, R: SvgRenderer> Widget<Message, Theme, R> for PhosphorIcon 
         _cursor: iced::advanced::mouse::Cursor,
         viewport: &iced::Rectangle,
     ) {
+        let color = self.color.unwrap_or(style.text_color);
+
         renderer.draw_svg(
             iced::advanced::svg::Svg::new(self.handle.clone())
-                .color(self.color.unwrap_or(style.text_color))
+                .color(color)
+                .opacity(color.a)
                 .rotation(self.rotation),
             layout.bounds(),
             *viewport,

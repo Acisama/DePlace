@@ -466,7 +466,7 @@ impl AppState {
         self.inner.own_display_name.send_replace(name.clone());
         self.inner
             .own_profile_data
-            .change(move |d| d.display_name = name.clone());
+            .change(move |d| d.displayname = name.clone());
     }
 
     pub fn own_avatar_url(&self) -> Receiver<Option<Arc<OwnedMxcUri>>> {

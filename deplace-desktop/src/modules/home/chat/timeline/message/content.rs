@@ -109,7 +109,7 @@ pub fn render_message_content(
                             w::column![
                                 link(
                                     w::text(filename.to_string()).color(theme.accent),
-                                    theme.accent.into()
+                                    theme.accent
                                 )
                                 .on_press(move |_| {
                                     TimelineItemMessage::DownloadFile {
