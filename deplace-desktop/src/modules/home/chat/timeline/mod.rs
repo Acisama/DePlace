@@ -993,8 +993,6 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     diffs.len(),
                 );
 
-                // The list is anchored at the end, so prepending moves the offset
-                // and the rows together and the placeholder scrolls off by itself.
                 let mut prepended = false;
                 let mut appended = false;
 
@@ -1012,14 +1010,14 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     }
                 }
 
-                // New messages below the view move the end the offset is
-                // measured from, so the view would drift up by their height.
-                // The scroll handler holds the view where it was.
-                if prepended {
-                    self.holding = None;
-                } else if appended && !self.at_bottom {
+                // Messages inserted above or below the view move the end the
+                // offset is measured from, so the view would drift up by their
+                // height. The scroll handler holds the view where it was.
+                if (prepended || appended) && !self.at_bottom {
                     self.holding = Some(self.last_translation);
                     self.hold_growth = false;
+                } else if prepended {
+                    self.holding = None;
                 }
 
                 if prepended || appended {
