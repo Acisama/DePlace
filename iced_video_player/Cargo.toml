@@ -24,7 +24,7 @@ gstreamer = "0.23"
 gstreamer-app = "0.23"  # appsink
 gstreamer-base = "0.23"  # basesrc
 gstreamer-video = "0.23"  # VideoMeta
-iced = { git = "https://github.com/acisama/iced", version = "0.15.0-dev", features = ["advanced", "canvas", "debug", "image", "svg", "time-travel", "tokio"] }
+iced = { git = "https://github.com/acisama/iced", version = "0.15.0-dev", features = ["advanced", "canvas", "image", "svg", "tokio"] }
 iced_wgpu = { git = "https://github.com/acisama/iced", version = "0.15.0-dev" }
 log = "0.4"
 thiserror = "1"

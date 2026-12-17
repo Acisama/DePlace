@@ -16,6 +16,10 @@ assets = [
   ["../assets/deplace_icon.svg", "usr/share/icons/hicolor/scalable/apps/deplace.svg", "644"],
 ]
 
+[features]
+# Enable this for iced comet debug features
+devtools = ["iced/debug", "iced/time-travel"]
+
 [dependencies]
 anyhow.workspace = true
 blurhash.workspace = true
