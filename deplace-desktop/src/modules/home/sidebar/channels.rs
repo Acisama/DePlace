@@ -832,8 +832,11 @@ fn render_call_participant(
         );
     }
 
-    view_row.push(member.render_name(structure.font_size));
-    view_row.push(Space::new().width(Fill).boxed());
+    view_row.push(
+        pan(member.render_name(structure.font_size))
+            .width(Fill)
+            .boxed(),
+    );
 
     if user_in_call && member.is_muted() {
         view_row.push(
