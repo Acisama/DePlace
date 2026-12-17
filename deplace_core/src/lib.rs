@@ -136,7 +136,13 @@ pub async fn try_restore(paths: ImportantPaths) -> RestoreResult {
         return RestoreResult::NoSession;
     }
 
-    settings.refresh().await;
+    // Merging the cloud settings needs one request per setting and must not
+    // delay the start. The app opens on the values from disk and switches over
+    // once the newest copy arrives.
+    tokio::spawn({
+        let settings = settings.clone();
+        async move { settings.refresh().await }
+    });
 
     matrix_api::save_session(&client);
 

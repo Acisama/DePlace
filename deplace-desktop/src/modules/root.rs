@@ -185,6 +185,7 @@ impl Root {
 
             if self.id.is_none() {
                 tracing::debug!("No window was open.");
+                crate::startup_marker("window opened");
                 self.id = Some(id)
             }
         }
@@ -351,23 +352,30 @@ impl Root {
                 self.screen = Screen::Login(Box::new(login));
                 Some(task.map(AppMessage::Login))
             }
-            AppMessage::Restored(result) => match result {
-                RestoreResult::NeedsLogin(client) => {
-                    let (login, task) = Login::new(client, self.paths.clone());
-                    self.screen = Screen::Login(Box::new(login));
-                    Some(task.map(AppMessage::Login))
-                }
-                RestoreResult::NoSession => {
-                    let (discovery, task) = Discovery::new();
-                    self.screen = Screen::Discovery(Box::new(discovery));
-                    Some(task.map(|res| AppMessage::Discovery(DiscoveryMessage::from(res))))
-                }
-                RestoreResult::Success(state) => {
-                    let (home, task) = Home::new(*state);
-                    self.screen = Screen::Home(Box::new(home));
-                    Some(task.map(|m| AppMessage::Home(Box::new(m))))
-                }
-            },
+            AppMessage::Restored(result) => {
+                crate::startup_marker("restore result arrived");
+
+                let task = match result {
+                    RestoreResult::NeedsLogin(client) => {
+                        let (login, task) = Login::new(client, self.paths.clone());
+                        self.screen = Screen::Login(Box::new(login));
+                        Some(task.map(AppMessage::Login))
+                    }
+                    RestoreResult::NoSession => {
+                        let (discovery, task) = Discovery::new();
+                        self.screen = Screen::Discovery(Box::new(discovery));
+                        Some(task.map(|res| AppMessage::Discovery(DiscoveryMessage::from(res))))
+                    }
+                    RestoreResult::Success(state) => {
+                        let (home, task) = Home::new(*state);
+                        self.screen = Screen::Home(Box::new(home));
+                        Some(task.map(|m| AppMessage::Home(Box::new(m))))
+                    }
+                };
+
+                crate::startup_marker("first screen ready");
+                task
+            }
             AppMessage::KeyboardEvent(event) => {
                 if let Screen::Home(home) = &mut self.screen {
                     match home.update(HomeMessage::KeyboardEvent(event))? {

@@ -5,7 +5,6 @@ use std::{
     hash::Hash,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 use anyhow::Result;
@@ -356,8 +355,6 @@ impl AppState {
             room_store.clone(),
             own_device.clone(),
         );
-
-        tokio::time::sleep(Duration::from_millis(500)).await;
 
         Ok(Self {
             inner: Arc::new(AppStateInner {

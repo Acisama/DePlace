@@ -44,6 +44,30 @@ pub mod components;
 pub mod helpers;
 pub mod modules;
 
+/// The first mark, every other mark is timed against it.
+static STARTUP_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Logs how long the start took up to this step, so the log shows where the
+/// time between launching and the first screen goes.
+pub fn startup_marker(step: &str) {
+    let started = STARTUP_START.get_or_init(std::time::Instant::now);
+    tracing::info!("Startup: {step} after {:?}", started.elapsed());
+}
+
+/// Time since this process was created. Logging only exists once `main` runs,
+/// so this is the only way to see the start before that.
+fn time_since_process_start() -> Option<std::time::Duration> {
+    let pid = sysinfo::Pid::from_u32(std::process::id());
+    let mut system = sysinfo::System::new().ok()?;
+
+    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+
+    let started =
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(system.process(pid)?.start_time());
+
+    started.elapsed().ok()
+}
+
 #[derive(Debug, Clone)]
 pub enum AppMessage {
     DoNothing,
@@ -242,6 +266,15 @@ fn main() -> iced::Result {
         .with(file_layer)
         .init();
 
+    startup_marker("process started");
+
+    if let Some(age) = time_since_process_start() {
+        tracing::info!(
+            "Startup: {:.0} ms since this process was created",
+            age.as_secs_f64() * 1000.0
+        );
+    }
+
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let payload = info.payload();
@@ -344,8 +377,12 @@ fn main() -> iced::Result {
         }
     };
 
+    startup_marker("iced starting");
+
     iced::daemon(
         move || {
+            startup_marker("iced booted");
+
             let (_id, open_task) = window::open(window::Settings {
                 maximized: true,
                 icon: Some(icon.clone()),
