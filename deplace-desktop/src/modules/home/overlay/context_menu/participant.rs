@@ -107,8 +107,9 @@ impl ParticipantContextMenu {
         };
 
         let (before_bg, after_bg) = if percent <= threshold {
-            let threshold_point =
-                (track_x(threshold) - track_x(percent)) / (track_width - track_x(percent));
+            let threshold_point = ((track_x(threshold) - track_x(percent))
+                / (track_width - track_x(percent)))
+            .clamp(0.001, 1.0);
             (
                 theme.accent.into(),
                 Linear::new(Radians::PI / 2.0)
@@ -121,7 +122,7 @@ impl ParticipantContextMenu {
                     .into(),
             )
         } else {
-            let threshold_point = track_x(threshold) / track_x(percent);
+            let threshold_point = (track_x(threshold) / track_x(percent)).clamp(0.001, 1.0);
             (
                 Linear::new(Radians::PI / 2.0)
                     .add_stops(color_stops([
