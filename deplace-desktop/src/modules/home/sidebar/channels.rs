@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use deplace_core::{
-    call::{CallJoinStep, VolumeCell},
+    call::{CallJoinStep, CallStreamState, VolumeCell},
     room::call::CallMember,
     settings::NameDecoration,
     state::ActiveServer,
@@ -843,6 +843,23 @@ fn render_call_participant(
                     .color(theme.colors.error)
                     .boxed(),
                 "This member is muted",
+                structure,
+                theme,
+            )
+            .boxed(),
+        );
+    }
+
+    // A broken microphone is not a mute, so the same icon gets its own
+    // explanation.
+    if user_in_call && member.microphone() == CallStreamState::Failed && !member.is_muted() {
+        view_row.push(
+            themed_tooltip_text(
+                phosphor_icon(MUTE_ICON)
+                    .size(icon_size * 0.9)
+                    .color(theme.colors.error)
+                    .boxed(),
+                "This member's microphone is not connected",
                 structure,
                 theme,
             )

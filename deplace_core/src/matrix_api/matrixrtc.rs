@@ -160,12 +160,18 @@ fn spawn_remote_audio_pump(
         .name(format!("deplace-audio-pump-{}", track.sid()))
         .spawn(move || {
             let player = match audio.frame_player_blocking() {
-                Ok(player) => player,
+                Ok(player) => {
+                    // Our speaker works, so our card stops warning about it
+                    call.change_own_participant(|p| p.speaker = CallStreamState::Connected);
+                    player
+                }
                 Err(e) => {
                     event!(
                         Level::WARN,
                         "Could not create a player for a call track: {e:#}"
                     );
+                    // We hear nobody this way, so our own card says so
+                    call.change_own_participant(|p| p.speaker = CallStreamState::Failed);
                     return;
                 }
             };

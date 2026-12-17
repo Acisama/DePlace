@@ -19,14 +19,15 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use dashmap::DashMap;
 use indexmap::IndexMap;
 use livekit::RoomEvent;
+use livekit::participant::ParticipantState;
 use livekit::prelude::{
-    ConnectionState, Participant, ParticipantIdentity, RemoteTrack, RemoteTrackPublication,
-    TrackSource,
+    ConnectionState, Participant, ParticipantIdentity, RemoteParticipant, RemoteTrack,
+    RemoteTrackPublication, TrackSource,
 };
 use livekit::track::LocalAudioTrack;
 use matrix_sdk::Room;
@@ -241,7 +242,7 @@ pub enum CallEncryptionState {
     // Not on LiveKit: Matrix-only member, left, or we're not in the call
     #[default]
     NotConnected,
-    /// Connected, but LiveKit hasn't reported an E2EE state yet    Ok,
+    /// Connected, but LiveKit hasn't reported an E2EE state yet
     Unknown,
     Ok,
     MissingKey,
@@ -514,6 +515,10 @@ impl CallConnectionState {
 pub const SPEAKING_ON_VOLUME: f32 = 0.01;
 pub const SPEAKING_OFF_VOLUME: f32 = 0.003;
 
+/// How long a newcomer gets to send a microphone before it counts as broken.
+/// Putting a microphone up takes a moment, so a short silence means nothing.
+const MICROPHONE_GRACE: Duration = Duration::from_secs(3);
+
 /// Call events,  broadcast to whoever subscribed. Rendering
 /// should always read
 /// [`LivekitCall`] instead, which can't be missed.
@@ -708,12 +713,38 @@ impl LivekitCall {
         handle: &CallParticipantHandle,
         change: impl Fn(&mut CallParticipant),
     ) {
-        let before = handle.participant.version();
-        handle.participant.change_if_modified(change);
+        change_participant_state(&self.state_wake, handle, change);
+    }
 
-        if handle.participant.version() != before {
-            self.wake();
+    /// Watches a newcomer for their microphone.
+    /// Someone who never sends one is shown as broken, not as muted.
+    fn watch_for_microphone(&self, participant: RemoteParticipant) {
+        if has_microphone(&participant) {
+            return;
         }
+
+        let id = CallParticipantId::from_identity(&participant.identity());
+        let handle = self.call_handle(&id);
+        let state_wake = self.state_wake.clone();
+
+        tokio::spawn(async move {
+            tokio::time::sleep(MICROPHONE_GRACE).await;
+
+            // Their microphone may have arrived in the meantime, a muted one
+            // is published too. A participant who left by now is not a
+            // problem of theirs anymore
+            if has_microphone(&participant) || participant.state() != ParticipantState::Active {
+                return;
+            }
+
+            tracing::warn!(
+                "No microphone arrived from {id:?} within {MICROPHONE_GRACE:?}, showing it as broken"
+            );
+            change_participant_state(&state_wake, &handle, |p| {
+                p.muted = false;
+                p.microphone = CallStreamState::Failed;
+            });
+        });
     }
 
     /// Resets everyone to "not connected", for when we're no longer in
@@ -914,6 +945,7 @@ impl LivekitCall {
                     let id = CallParticipantId::from_identity(&participant.identity());
                     let joined = participant_from_publications(publications);
                     self.change_participant(&self.call_handle(&id), |p| *p = joined.clone());
+                    self.watch_for_microphone(participant.clone());
                 }
                 self.change_own_connection(CallConnectionState::Connected);
                 // The connection stands, so our speaker is no longer being
@@ -944,6 +976,7 @@ impl LivekitCall {
                 // Joined/left sounds are driven by the `CallMembers` diff
                 // instead (see `matrix_api::sync`), so they fire in step
                 // with what the UI's participant list actually shows.
+                self.watch_for_microphone(participant.clone());
                 self.emit(CallEvent::ParticipantJoined { participant: id });
             }
             RoomEvent::ParticipantDisconnected(participant) => {
@@ -996,8 +1029,8 @@ impl LivekitCall {
             } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 let muted = publication.is_muted();
-                // Their track is announced but their audio has not arrived
-                // yet, so their card shows a spinner
+                // Their microphone is announced, so their card waits for the
+                // audio. One shown as broken works again from here.
                 self.change_participant(&self.call_handle(&id), |p| {
                     p.muted = muted;
                     p.microphone = CallStreamState::Connecting;
@@ -1025,11 +1058,11 @@ impl LivekitCall {
                 publication,
             } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
-                // Nothing of theirs is on its way anymore, so no spinner is
-                // left on their card
+                // No microphone of theirs is left, which looks the same as one
+                // that never arrived.
                 self.change_participant(&self.call_handle(&id), |p| {
-                    p.muted = true;
-                    p.microphone = CallStreamState::Connected;
+                    p.muted = false;
+                    p.microphone = CallStreamState::Failed;
                 });
                 self.maybe_play_signature_sound(room_id, &id, SignatureEvent::Muted);
             }
@@ -1041,24 +1074,47 @@ impl LivekitCall {
                 self.change_participant(&self.call_handle(&id), |p| p.screensharing = false);
                 self.maybe_play_signature_sound(room_id, &id, SignatureEvent::StoppedScreenShare);
             }
-            // Their audio arrived, so their card stops showing a spinner
+            // Their audio arrived, so their card stops waiting and stops
+            // warning about their microphone.
             RoomEvent::TrackSubscribed {
                 track: RemoteTrack::Audio(_),
+                publication,
                 participant,
-                ..
-            } => {
+            } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 self.change_participant(&self.call_handle(&id), |p| {
                     p.microphone = CallStreamState::Connected;
                 });
             }
-            // The server could not hand us their track, so their card shows a
-            // warning until their audio arrives some other way
-            RoomEvent::TrackSubscriptionFailed { participant, .. } => {
+            // Their audio stopped arriving, so their card waits for it again.
+            RoomEvent::TrackUnsubscribed {
+                publication,
+                participant,
+                ..
+            } if publication.source() == TrackSource::Microphone => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 self.change_participant(&self.call_handle(&id), |p| {
-                    p.microphone = CallStreamState::Failed;
+                    p.microphone = CallStreamState::Connecting;
                 });
+            }
+            // The server could not hand us their voice, so their card warns
+            // until their audio arrives another way.
+            RoomEvent::TrackSubscriptionFailed {
+                participant,
+                track_sid,
+                ..
+            } => {
+                // A failed screen share says nothing about their microphone
+                let microphone = participant
+                    .get_track_publication(track_sid)
+                    .is_some_and(|publication| publication.source() == TrackSource::Microphone);
+
+                if microphone {
+                    let id = CallParticipantId::from_identity(&participant.identity());
+                    self.change_participant(&self.call_handle(&id), |p| {
+                        p.microphone = CallStreamState::Failed;
+                    });
+                }
             }
             RoomEvent::E2eeStateChanged {
                 participant,
@@ -1077,14 +1133,32 @@ impl LivekitCall {
                     state: encryption,
                 });
             }
-            // Our microphone is published, so our card stops showing the
-            // spinner for it
+            // Our microphone is published, so our card stops waiting for it.
             RoomEvent::LocalTrackPublished { publication, .. }
                 if publication.source() == TrackSource::Microphone =>
             {
                 self.change_own_participant(|p| p.microphone = CallStreamState::Connected);
             }
+            // Our own microphone is gone, so our card warns instead of claiming
+            // it still works.
+            RoomEvent::LocalTrackUnpublished { publication, .. }
+                if publication.source() == TrackSource::Microphone =>
+            {
+                self.change_own_participant(|p| p.microphone = CallStreamState::Failed);
+            }
             RoomEvent::ConnectionStateChanged(connection) => {
+                // Nothing reaches our speaker while we reconnect, so our card
+                // waits for it again.
+                match connection {
+                    ConnectionState::Connected => {
+                        self.change_own_participant(|p| p.speaker = CallStreamState::Connected);
+                    }
+                    ConnectionState::Reconnecting => {
+                        self.change_own_participant(|p| p.speaker = CallStreamState::Connecting);
+                    }
+                    ConnectionState::Disconnected => {}
+                }
+
                 let connection = match connection {
                     ConnectionState::Connected => CallConnectionState::Connected,
                     ConnectionState::Reconnecting => CallConnectionState::Reconnecting,
@@ -1111,8 +1185,31 @@ fn speaking_from(currently_speaking: bool, volume: f32) -> bool {
     }
 }
 
-/// What a joined participant's microphone looks like based on the
-/// publications they arrived with, no microphone at all counts as muted.
+/// Changes one participant's state and wakes the views that show them.
+/// Tasks that no longer hold the whole call use this instead.
+fn change_participant_state(
+    state_wake: &watch::Sender<()>,
+    handle: &CallParticipantHandle,
+    change: impl Fn(&mut CallParticipant),
+) {
+    let before = handle.participant.version();
+    handle.participant.change_if_modified(change);
+
+    if handle.participant.version() != before {
+        state_wake.send_modify(|_| ());
+    }
+}
+
+/// Whether a participant has a microphone at all, muted or not.
+fn has_microphone(participant: &RemoteParticipant) -> bool {
+    participant
+        .track_publications()
+        .values()
+        .any(|publication| publication.source() == TrackSource::Microphone)
+}
+
+/// What a participant's microphone looks like from what they joined with.
+/// Having no microphone at all counts as muted.
 fn participant_from_publications(publications: &[RemoteTrackPublication]) -> CallParticipant {
     let mut microphones = publications
         .iter()
