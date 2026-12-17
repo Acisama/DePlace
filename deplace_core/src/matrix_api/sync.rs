@@ -155,6 +155,12 @@ const SYNC_HANDLE_SLOW_AFTER: Duration = Duration::from_secs(30);
 /// Pause between sync stream rebuilds.
 const SYNC_REBUILD_PAUSE: Duration = Duration::from_secs(2);
 
+/// Longest a catch-up fetch may take before it is dropped and the stream starts.
+///
+/// It runs before the stream exists, so no deadline elsewhere covers it. One
+/// poll plus some processing fits in here twice over.
+const SYNC_CATCH_UP_DEADLINE: Duration = Duration::from_secs(90);
+
 /// How far wall-clock time may run ahead of the monotonic clock before the
 /// machine is taken to have been asleep.
 const RESUME_GAP: Duration = Duration::from_secs(30);
@@ -262,12 +268,31 @@ async fn run_sync_stream(client: Client, state: AppState) {
         // The stored token tells the server what we already know. Across a
         // long gap it answers with nothing and those messages never arrive.
         // Asking without a token sends every room's newest messages instead.
-        if SYNC_CATCH_UP.swap(false, Ordering::Relaxed)
-            && let Some(response) = catch_up_sync(&client, &sync_settings).await
-            && handle_tx.send(response).is_err()
-        {
-            tracing::error!("Sync handler is gone, rebuilding the stream");
-            break;
+        if SYNC_CATCH_UP.swap(false, Ordering::Relaxed) {
+            tracing::debug!("Catching up before the stream starts, asking without a token");
+
+            let caught_up = tokio::time::timeout(
+                SYNC_CATCH_UP_DEADLINE,
+                catch_up_sync(&client, &sync_settings),
+            )
+            .await;
+
+            let caught_up = match caught_up {
+                Ok(caught_up) => caught_up,
+                Err(_elapsed) => {
+                    tracing::warn!(
+                        "Catch-up sync did not return within {SYNC_CATCH_UP_DEADLINE:?}, starting the stream without it so messages flow again"
+                    );
+                    None
+                }
+            };
+
+            if let Some(response) = caught_up
+                && handle_tx.send(response).is_err()
+            {
+                tracing::error!("Sync handler is gone, rebuilding the stream");
+                break;
+            }
         }
 
         // The stream runs on its own task. If a poll wedges inside the SDK, only
