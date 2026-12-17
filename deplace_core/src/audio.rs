@@ -1436,40 +1436,46 @@ fn build_mic_stream(
     let sample_rate = config.sample_rate();
     let mut stream_config = config.config();
     stream_config.buffer_size = cpal::BufferSize::Fixed(MIC_BUFFER_FRAMES);
-    let error = move |error| event!(Level::WARN, "The microphone misbehaved: {error}");
 
-    // One closure per sample format, all ending up in the same mono f32 queue.
+    // One arm per sample format, all ending up in the same mono f32 queue.
+    // Microphones report anything from 8 bit integers to 32 bit float.
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => device.build_input_stream(
-            stream_config,
-            move |data: &[f32], _| push_mic_chunk(data, channels, sample_rate, &samples),
-            error,
-            None,
-        ),
-        cpal::SampleFormat::I16 => device.build_input_stream(
-            stream_config,
-            move |data: &[i16], _| {
-                let chunk: Vec<f32> = data
-                    .iter()
-                    .map(|&sample| f32::from(sample) / f32::from(i16::MAX))
-                    .collect();
-                push_mic_chunk(&chunk, channels, sample_rate, &samples);
-            },
-            error,
-            None,
-        ),
-        cpal::SampleFormat::U16 => device.build_input_stream(
-            stream_config,
-            move |data: &[u16], _| {
-                let chunk: Vec<f32> = data
-                    .iter()
-                    .map(|&sample| (f32::from(sample) - 32768.0) / 32768.0)
-                    .collect();
-                push_mic_chunk(&chunk, channels, sample_rate, &samples);
-            },
-            error,
-            None,
-        ),
+        cpal::SampleFormat::I8 => {
+            mic_stream::<i8>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::I16 => {
+            mic_stream::<i16>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::I24 => {
+            mic_stream::<cpal::I24>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::I32 => {
+            mic_stream::<i32>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::I64 => {
+            mic_stream::<i64>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::U8 => {
+            mic_stream::<u8>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::U16 => {
+            mic_stream::<u16>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::U24 => {
+            mic_stream::<cpal::U24>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::U32 => {
+            mic_stream::<u32>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::U64 => {
+            mic_stream::<u64>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::F32 => {
+            mic_stream::<f32>(device, &stream_config, channels, sample_rate, &samples)
+        }
+        cpal::SampleFormat::F64 => {
+            mic_stream::<f64>(device, &stream_config, channels, sample_rate, &samples)
+        }
         other => {
             return Err(anyhow!(
                 "The microphone speaks an unsupported format: {other:?}"
@@ -1479,6 +1485,37 @@ fn build_mic_stream(
     .context("Could not open the microphone")?;
 
     Ok(stream)
+}
+
+/// Opens the microphone for one sample format, turning its samples into the
+/// f32 the rest of the app works with.
+fn mic_stream<T>(
+    device: &cpal::Device,
+    stream_config: &cpal::StreamConfig,
+    channels: usize,
+    sample_rate: u32,
+    samples: &Arc<MicSamples>,
+) -> Result<cpal::Stream>
+where
+    T: cpal::SizedSample + 'static,
+    f32: cpal::FromSample<T>,
+{
+    let samples = Arc::clone(samples);
+
+    device
+        .build_input_stream(
+            stream_config.clone(),
+            move |data: &[T], _| {
+                let chunk: Vec<f32> = data
+                    .iter()
+                    .map(|&sample| cpal::Sample::from_sample(sample))
+                    .collect();
+                push_mic_chunk(&chunk, channels, sample_rate, &samples);
+            },
+            move |error| event!(Level::WARN, "The microphone misbehaved: {error}"),
+            None,
+        )
+        .context("Could not open the microphone")
 }
 
 /// Mixes one captured chunk down to mono 48 kHz and buffers it.
