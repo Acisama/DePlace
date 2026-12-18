@@ -940,6 +940,18 @@ async fn finish_joining_call(
         current_key: current_call_key,
     };
 
+    // A call we sit in alone never changes the roster, so the first person
+    // joining would only become the baseline and never get our key. Write
+    // down what we joined with so that later arrivals are real arrivals.
+    if room.encryption_state().is_encrypted()
+        && let Ok(roster) = call_roster(room).await
+    {
+        LAST_SEEN_CALL_ROSTERS.lock().await.insert(
+            room.room_id().to_string(),
+            without_own_membership(roster, &own_device),
+        );
+    }
+
     let mut room_manager_guard = livekit_room_manager.lock().await;
 
     let room_id_str = room.room_id().to_string();
@@ -1695,6 +1707,21 @@ async fn call_roster(
     Ok(roster)
 }
 
+/// Drops our own memberships. They never need our key, and our own join
+/// would otherwise show up as an arrival in the roster diff.
+fn without_own_membership(
+    roster: HashSet<(String, String, ruma::UInt)>,
+    own_device: &UserDevice,
+) -> HashSet<(String, String, ruma::UInt)> {
+    roster
+        .into_iter()
+        .filter(|(user, device, _)| {
+            user.as_str() != own_device.user_id.as_str()
+                || device.as_str() != own_device.device_id.as_str()
+        })
+        .collect()
+}
+
 /// Rolls and distributes our call key when the roster changes and we are
 /// in the call of an encrypted room; unchanged rosters are absorbed.
 pub async fn handle_call_member_change(
@@ -1727,6 +1754,8 @@ pub async fn handle_call_member_change(
             );
             return;
         };
+
+        let roster = without_own_membership(roster, &state.inner.own_device);
 
         let previous = LAST_SEEN_CALL_ROSTERS
             .lock()
@@ -2079,6 +2108,32 @@ mod tests {
         assert_eq!(
             payload.get("device_id").and_then(serde_json::Value::as_str),
             Some("V5cP8FErcB")
+        );
+    }
+
+    #[test]
+    fn the_roster_diff_ignores_only_our_own_device() {
+        let own = UserDevice {
+            user_id: "@me:example.io".try_into().unwrap(),
+            device_id: "OWN".into(),
+        };
+
+        let roster: HashSet<(String, String, ruma::UInt)> = [
+            ("@me:example.io".to_owned(), "OWN".to_owned(), 1u32.into()),
+            ("@me:example.io".to_owned(), "OTHER".to_owned(), 2u32.into()),
+            ("@you:example.io".to_owned(), "OWN".to_owned(), 3u32.into()),
+        ]
+        .into_iter()
+        .collect();
+
+        let stripped = without_own_membership(roster, &own);
+
+        // Our other device and other people in the call still get our key
+        assert_eq!(stripped.len(), 2);
+        assert!(
+            !stripped
+                .iter()
+                .any(|(user, device, _)| user == "@me:example.io" && device == "OWN")
         );
     }
 }
