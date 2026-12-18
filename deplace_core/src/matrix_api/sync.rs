@@ -10,12 +10,12 @@ use crate::audio::AudioThread;
 use crate::call::play_signature_samples;
 use crate::media::ProfileAvatars;
 use crate::member::ProfileStore;
-use crate::member::synth::SignatureEvent;
 use crate::member::user_data::handle_presence_update;
 use crate::room::call::{CallMember, CallMembers};
 use crate::room::info::OwnRoomState;
 use crate::room::notifications::NotificationCounts;
 use crate::state::UserDevice;
+use crate::synth::SignatureEvent;
 use crate::{
     matrix_api::{hierarchy::run_space_hierarchy_update, save_session},
     notifications::on_message,
@@ -209,7 +209,8 @@ async fn catch_up_sync(client: &Client, settings: &SyncSettings) -> Option<SyncR
                     events,
                     response.next_batch
                 );
-                return Some(response);
+                #[allow(clippy::useless_conversion)]
+                return Some(response.into());
             }
             Ok(response) => {
                 tracing::warn!(

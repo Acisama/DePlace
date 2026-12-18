@@ -16,7 +16,7 @@ use crate::{
     state::AppState,
 };
 
-use super::synth::SonicSignature;
+use super::SonicSignature;
 
 #[derive(Clone, Debug, Hash)]
 pub struct CustomData {

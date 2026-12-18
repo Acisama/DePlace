@@ -14,9 +14,10 @@ use ruma::{
 use crate::{
     Member, OrderKey,
     call::{CallEncryptionState, CallParticipantHandle, CallStreamState, RoomCall, VolumeCell},
-    member::{ProfileStore, synth::SignatureEvent},
+    member::ProfileStore,
     screen_share::ScreenShareSlot,
     state::UserDevice,
+    synth::SignatureEvent,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Hash)]

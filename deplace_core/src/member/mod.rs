@@ -1,3 +1,4 @@
+use crate::synth::{SignatureEvent, SonicSignature};
 use crate::{Shared, colors::DePlaceColor, media::ProfileAvatars, polyicon::PolyIcon};
 use chrono::Duration;
 use profile::ProfileData;
@@ -6,7 +7,6 @@ use std::{
     hash::{Hash, Hasher},
     sync::Arc,
 };
-use synth::{SignatureEvent, SonicSignature};
 use user_data::{Presence, UserData};
 
 use ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
@@ -14,7 +14,6 @@ use ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 pub mod profile;
 pub mod room;
 pub mod store;
-pub mod synth;
 pub mod user_data;
 
 pub use store::ProfileStore;

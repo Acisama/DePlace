@@ -42,6 +42,7 @@ pub mod search;
 pub mod settings;
 mod shared;
 pub mod state;
+pub mod synth;
 pub mod timeline;
 pub use shared::Shared;
 

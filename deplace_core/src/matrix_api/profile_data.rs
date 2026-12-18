@@ -3,7 +3,7 @@ use ruma::api::client::profile::{get_profile_field, set_profile_field};
 use ruma::api::error::ErrorKind;
 use ruma::profile::{ProfileFieldValue, StaticProfileField};
 
-use crate::{colors::DePlaceColor, member::synth::SonicSignature};
+use crate::{colors::DePlaceColor, synth::SonicSignature};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SonicSignatureField;

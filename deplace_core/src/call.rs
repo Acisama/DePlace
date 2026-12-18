@@ -40,11 +40,11 @@ use crate::Shared;
 use crate::audio::AudioThread;
 use crate::colors::DePlaceColor;
 use crate::matrix_api::matrixrtc::{LiveKitRoomManager, leave_matrixrtc_call};
-use crate::member::synth::SignatureEvent;
 use crate::member::{Member, ProfileStore};
 use crate::room::call::{CallMember, CallMembers};
 use crate::screen_share::ScreenShareSlot;
 use crate::state::UserDevice;
+use crate::synth::SignatureEvent;
 use crate::theme::Theme;
 
 /// A call participant, identified by their Matrix identity.

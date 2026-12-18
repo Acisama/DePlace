@@ -36,8 +36,8 @@ use ruma::{
 use crate::SOCKET_NAME;
 use crate::{
     APP_HUMAN_NAME,
-    member::synth::{SonicSignature, new_message_performance},
     state::{AppState, ImportantPaths},
+    synth::{SonicSignature, new_message_performance},
 };
 
 /// Converts a [`core::time::Duration`] to a human-readable string, using seconds, minutes, and hours.
