@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rodio::buffer::SamplesBuffer;
@@ -162,20 +162,22 @@ impl SonicSignature {
     }
 }
 
-/// The phrase the new message sound plays, picked by ear to read as a nudge
-/// rather than as one of the call cues.
-pub fn new_message_performance() -> Performance {
+/// The phrase the new message sound plays: a quick two-note "ding-dong" —
+/// root then a fifth up — in the bell voice, the shape Discord and Element
+/// both use for their message pings. No bass; it should read as a light
+/// nudge, not a call cue.
+pub static NEW_MESSAGE_PERFORMANCE: LazyLock<Performance> = LazyLock::new(|| {
     let phrase = Performance {
-        notes: 2,
+        notes: 1,
         rising: true,
-        cells: &[0.0],
+        cells: &[0.0, 0.14],
         lift: 4,
         step: 0.235,
         hold: 0.51,
-        tail: 0.69,
+        tail: 0.42,
         stretch: 0.91,
         octave_shift: 0,
-        bass: BassMode::Full,
+        bass: BassMode::None,
         root_gain: 1.0,
         gain: 0.59,
         window: 0.0,
@@ -187,7 +189,7 @@ pub fn new_message_performance() -> Performance {
         window: phrase.content_end(),
         ..phrase
     }
-}
+});
 
 pub const CUE_SECS: f32 = 1.4;
 

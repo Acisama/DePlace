@@ -37,7 +37,7 @@ use crate::SOCKET_NAME;
 use crate::{
     APP_HUMAN_NAME,
     state::{AppState, ImportantPaths},
-    synth::{SonicSignature, new_message_performance},
+    synth::{NEW_MESSAGE_PERFORMANCE, SonicSignature},
 };
 
 /// Converts a [`core::time::Duration`] to a human-readable string, using seconds, minutes, and hours.
@@ -146,7 +146,7 @@ fn play_new_message_sound(state: &AppState) {
         *last = Some(Instant::now());
     }
 
-    let samples = SonicSignature::new_message().render_samples_with(&new_message_performance());
+    let samples = SonicSignature::new_message().render_samples_with(&NEW_MESSAGE_PERFORMANCE);
 
     tokio::spawn(async move {
         match audio.play_source(samples).await {
