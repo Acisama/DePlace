@@ -22,7 +22,22 @@ fn pixels() -> &'static (Vec<u8>, u32, u32) {
     })
 }
 
-fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+/// The colour space the window draws in, which the image has to match.
+/// An sRGB image in a window that is not sRGB comes out too dark.
+fn window_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    if format.is_srgb() {
+        wgpu::TextureFormat::Rgba8UnormSrgb
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    }
+}
+
+fn create_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("background_image"),
         size: wgpu::Extent3d {
@@ -33,7 +48,7 @@ fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     })
@@ -43,15 +58,19 @@ fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
 /// which is all the pattern and grey backgrounds ever sample.
 pub(crate) struct BackgroundImage {
     pub(crate) view: wgpu::TextureView,
+    format: wgpu::TextureFormat,
     loaded: bool,
 }
 
 impl BackgroundImage {
-    pub(crate) fn placeholder(device: &wgpu::Device) -> Self {
-        let texture = create_texture(device, 1, 1);
+    /// The window's format decides the texture's format, see [`window_format`].
+    pub(crate) fn placeholder(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let format = window_format(format);
+        let texture = create_texture(device, 1, 1, format);
 
         Self {
             view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            format,
             loaded: false,
         }
     }
@@ -64,7 +83,7 @@ impl BackgroundImage {
         }
 
         let (pixels, width, height) = pixels();
-        let texture = create_texture(device, *width, *height);
+        let texture = create_texture(device, *width, *height, self.format);
 
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {

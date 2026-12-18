@@ -136,7 +136,7 @@ impl Pipeline for LoadingPipeline {
             ..Default::default()
         });
 
-        let image = BackgroundImage::placeholder(device);
+        let image = BackgroundImage::placeholder(device, format);
         let bind_group = create_bind_group(
             device,
             &bind_group_layout,
