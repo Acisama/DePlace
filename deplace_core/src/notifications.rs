@@ -1,6 +1,11 @@
 #[cfg(not(windows))]
 use std::{io::Write, sync::Arc};
 
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
 #[cfg(not(windows))]
 use dashmap::DashMap;
 #[cfg(not(windows))]
@@ -31,6 +36,7 @@ use ruma::{
 use crate::SOCKET_NAME;
 use crate::{
     APP_HUMAN_NAME,
+    member::synth::{SonicSignature, new_message_performance},
     state::{AppState, ImportantPaths},
 };
 
@@ -114,6 +120,42 @@ async fn cached_media_preview_path(
     Some(path.to_string_lossy().into_owned())
 }
 
+/// How long the new message sound is left alone after playing. A sync hands
+/// over a whole batch of messages at once, and without this each of them
+/// would start its own copy on top of the last one. The cue itself lasts
+/// about a second, so this clears it and leaves a little room.
+const SOUND_COOLDOWN: Duration = Duration::from_millis(1500);
+
+/// When the sound last played, so that a burst of messages makes one sound.
+static LAST_SOUND: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Plays the app's new message sound, at most once per burst of messages.
+fn play_new_message_sound(state: &AppState) {
+    let Some(audio) = state.audio() else {
+        return;
+    };
+
+    {
+        // A poisoned lock only means another thread panicked, the timestamp
+        // itself is still worth reading.
+        let mut last = LAST_SOUND.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|at| at.elapsed() < SOUND_COOLDOWN) {
+            tracing::debug!("Not playing the new message sound, it just played");
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+
+    let samples = SonicSignature::new_message().render_samples_with(&new_message_performance());
+
+    tokio::spawn(async move {
+        match audio.play_source(samples).await {
+            Ok(sound) => sound.detach(),
+            Err(e) => tracing::warn!("Could not play the new message sound: {e:#}"),
+        }
+    });
+}
+
 /// Function to be added as event handler to the client
 ///
 /// Displays a notification
@@ -156,6 +198,8 @@ pub async fn on_message(
         room.room_id(),
         is_highlight
     );
+
+    play_new_message_sound(&state);
 
     let sender = event.sender;
     let member = match room.get_member(&sender).await {

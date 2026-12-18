@@ -148,6 +148,45 @@ impl SonicSignature {
             instrument: INSTRUMENTS[hash[7] as usize % INSTRUMENTS.len()],
         }
     }
+
+    /// The sound a new message makes. It belongs to the app rather than to a
+    /// person, so unlike the call cues it does not come from a signature.
+    pub fn new_message() -> Self {
+        Self {
+            root: 2,
+            scale: Scale::NaturalMinor,
+            progression: Arc::new(vec![0, 4]),
+            rhythm: Rhythm::LongShort,
+            instrument: Instrument::Bell,
+        }
+    }
+}
+
+/// The phrase the new message sound plays, picked by ear to read as a nudge
+/// rather than as one of the call cues.
+pub fn new_message_performance() -> Performance {
+    let phrase = Performance {
+        notes: 2,
+        rising: true,
+        cells: &[0.0],
+        lift: 4,
+        step: 0.235,
+        hold: 0.51,
+        tail: 0.69,
+        stretch: 0.91,
+        octave_shift: 0,
+        bass: BassMode::Full,
+        root_gain: 1.0,
+        gain: 0.59,
+        window: 0.0,
+    };
+
+    // The window ends where the last tail does, so the cue carries no
+    // silence behind it.
+    Performance {
+        window: phrase.content_end(),
+        ..phrase
+    }
 }
 
 pub const CUE_SECS: f32 = 1.4;
@@ -472,7 +511,12 @@ impl SonicSignature {
     }
 
     pub fn schedule(&self, event: SignatureEvent) -> Vec<NoteEvent> {
-        let perf = event.performance();
+        self.schedule_with(&event.performance())
+    }
+
+    /// The same schedule, built from the performance it is handed instead of
+    /// the one the event picks.
+    pub fn schedule_with(&self, perf: &Performance) -> Vec<NoteEvent> {
         let ladder = self.ladder();
         let mut walk = self.contour(perf.notes);
         if !perf.rising {
@@ -593,8 +637,13 @@ impl SonicSignature {
     }
 
     pub fn render_stereo(&self, event: SignatureEvent) -> (Vec<f32>, Vec<f32>) {
-        let perf = event.performance();
-        let notes = self.schedule(event);
+        self.render_stereo_with(&event.performance())
+    }
+
+    /// The same mix, built from the performance it is handed instead of the
+    /// one the event picks.
+    pub fn render_stereo_with(&self, perf: &Performance) -> (Vec<f32>, Vec<f32>) {
+        let notes = self.schedule_with(perf);
         let frames = (perf.window * SAMPLE_RATE as f32).ceil() as usize;
 
         let mut left = vec![0.0_f32; frames];
@@ -613,14 +662,26 @@ impl SonicSignature {
     /// Render the whole schedule to a 16-bit stereo WAV byte vector. Always exactly
     /// the event's window long — the schedule is trimmed to fit, never the reverse.
     pub fn render_wav(&self, event: SignatureEvent) -> Vec<u8> {
-        let (left, right) = self.render_stereo(event);
+        self.render_wav_with(&event.performance())
+    }
+
+    /// The same WAV, built from the performance it is handed instead of the
+    /// one the event picks.
+    pub fn render_wav_with(&self, perf: &Performance) -> Vec<u8> {
+        let (left, right) = self.render_stereo_with(perf);
         encode_wav_stereo(&left, &right)
     }
 
     /// Render the whole schedule straight to a rodio [`SamplesBuffer`], ready to
     /// hand to a [`rodio::Player`] (and from there cpal) with no byte round-trip.
     pub fn render_samples(&self, event: SignatureEvent) -> SamplesBuffer {
-        let (left, right) = self.render_stereo(event);
+        self.render_samples_with(&event.performance())
+    }
+
+    /// The same buffer, built from the performance it is handed instead of the
+    /// one the event picks.
+    pub fn render_samples_with(&self, perf: &Performance) -> SamplesBuffer {
+        let (left, right) = self.render_stereo_with(perf);
         let mut interleaved = Vec::with_capacity(left.len() * 2);
         for (l, r) in left.iter().zip(&right) {
             interleaved.push(*l);
