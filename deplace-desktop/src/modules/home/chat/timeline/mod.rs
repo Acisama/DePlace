@@ -743,6 +743,10 @@ impl ChatTimeline {
         self.timeline = Some(timeline);
         self.power_levels = power_levels;
         self.recalculate_with_power_levels();
+        // The skeleton was measured before the timeline existed, so its bounds
+        // were reported while nothing could be loaded for them. Report again,
+        // otherwise the room stays on the skeleton until the next interaction.
+        self.measure_generation = next_measure_generation();
 
         self.messages_version += 1;
 
