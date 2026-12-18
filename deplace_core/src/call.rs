@@ -1056,7 +1056,7 @@ impl LivekitCall {
             RoomEvent::TrackUnpublished {
                 participant,
                 publication,
-            } if publication.source() == TrackSource::Microphone => {
+            } if publication.source() == TrackSource::Microphone && still_in_call(participant) => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 // No microphone of theirs is left, which looks the same as one
                 // that never arrived.
@@ -1091,7 +1091,7 @@ impl LivekitCall {
                 publication,
                 participant,
                 ..
-            } if publication.source() == TrackSource::Microphone => {
+            } if publication.source() == TrackSource::Microphone && still_in_call(participant) => {
                 let id = CallParticipantId::from_identity(&participant.identity());
                 self.change_participant(&self.call_handle(&id), |p| {
                     p.microphone = CallStreamState::Connecting;
@@ -1206,6 +1206,12 @@ fn has_microphone(participant: &RemoteParticipant) -> bool {
         .track_publications()
         .values()
         .any(|publication| publication.source() == TrackSource::Microphone)
+}
+
+/// Whether their track events still describe them. A participant who is
+/// leaving loses their tracks, which says nothing about their microphone.
+fn still_in_call(participant: &RemoteParticipant) -> bool {
+    participant.state() != ParticipantState::Disconnected
 }
 
 /// What a participant's microphone looks like from what they joined with.
