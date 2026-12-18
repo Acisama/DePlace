@@ -1504,7 +1504,7 @@ where
 
     device
         .build_input_stream(
-            stream_config.clone(),
+            *stream_config,
             move |data: &[T], _| {
                 let chunk: Vec<f32> = data
                     .iter()
