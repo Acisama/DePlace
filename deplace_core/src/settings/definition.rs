@@ -18,7 +18,7 @@ use super::{CLOUD_TABLE, NameDecoration, SETTINGS_TABLE};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{
-    DEFAULT_SYSTEM_MESSAGES, BackgroundShader, DataSizeUnit, DateFormat, DayOfWeek, HourFormat,
+    BackgroundShader, DEFAULT_SYSTEM_MESSAGES, DataSizeUnit, DateFormat, DayOfWeek, HourFormat,
     SettingsSection, SystemMessageType,
 };
 
@@ -155,6 +155,16 @@ where
         if let Some(value) = table.get(self.local_name).and_then(|item| item.as_bool()) {
             cell.send_replace(value);
         }
+    }
+
+    /// Loads this field's value from the on-disk document, synchronously and
+    /// without touching the network
+    fn load_local(&self, table: &Table, default: T) {
+        let value = get_field_local(table, self.local_name, default.clone()).unwrap_or_else(|e| {
+            tracing::error!("Failed to get local setting {}: {:?}", self.type_name, e);
+            default
+        });
+        self.val.send_replace(value);
     }
 
     pub fn set_uses_cloud(&self, uses_cloud: bool, settings: &Settings) {

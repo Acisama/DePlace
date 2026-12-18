@@ -30,6 +30,7 @@ pub fn convert_settings(mut item: ItemStruct, namespace: &str) -> TokenStream {
     let mut toml_inserts = vec![];
     let mut toml_cloud_inserts = vec![];
     let mut toml_cloud_reads = vec![];
+    let mut toml_local_reads = vec![];
     let mut field_updaters = vec![];
     let mut field_refreshes = vec![];
 
@@ -167,6 +168,9 @@ pub fn convert_settings(mut item: ItemStruct, namespace: &str) -> TokenStream {
                 });
                 toml_cloud_reads.push(quote! {
                     self.#field_name.load_uses_cloud(table);
+                });
+                toml_local_reads.push(quote! {
+                    self.#field_name.load_local(table, #default_expr);
                 });
 
                 let set_cloud_name = format_ident!("set_cloud_{}", field_name);
@@ -321,6 +325,7 @@ pub fn convert_settings(mut item: ItemStruct, namespace: &str) -> TokenStream {
                     settings.create_cloud_table();
                     settings.save();
                 } else {
+                    settings.load_local_table();
                     settings.load_cloud_table();
                 }
 
@@ -371,6 +376,19 @@ pub fn convert_settings(mut item: ItemStruct, namespace: &str) -> TokenStream {
                 };
 
                 #(#toml_cloud_reads)*
+            }
+
+            /// Pulls every field's value from the on-disk document synchronously, so
+            /// the UI's first frame already reflects the saved settings instead of
+            /// each field's hardcoded default until `refresh` catches up later.
+            fn load_local_table(&self) {
+                let document = self.document.lock().unwrap_or_else(|poison| poison.into_inner());
+                let Some(table) = document.get(SETTINGS_TABLE).and_then(|item| item.as_table()) else {
+                    ::tracing::warn!("Settings table not found, not loading local settings");
+                    return;
+                };
+
+                #(#toml_local_reads)*
             }
 
             fn save(&self) {

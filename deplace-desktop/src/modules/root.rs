@@ -122,10 +122,6 @@ impl Root {
     pub fn update(&mut self, message: AppMessage) -> Task<AppMessage> {
         self.loading.transition_to(self.screen.state_index());
 
-        if let Screen::Home(home) = &self.screen {
-            animation_clock::set_background(home.state().settings().background_shader.value());
-        }
-
         if let AppMessage::TabPressed { shift } = message {
             return if shift {
                 w::operation::focus_previous()
@@ -214,7 +210,13 @@ impl Root {
             }
         }
 
-        self.update_screen(message).unwrap_or(Task::none())
+        let task = self.update_screen(message).unwrap_or(Task::none());
+
+        if let Screen::Home(home) = &self.screen {
+            animation_clock::set_background(home.state().settings().background_shader.value());
+        }
+
+        task
     }
 
     /// Whether closing the window keeps the app running in the tray, which is
