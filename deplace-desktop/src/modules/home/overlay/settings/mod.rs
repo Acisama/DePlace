@@ -1,4 +1,4 @@
-use crate::{common::*, components::profile::OpenMediaOverlayExt};
+use crate::{common::*, components::profile::OpenMediaOverlayExt, modules::home::EDIT_ICON};
 use audio::{AudioSection, AudioSectionMessage};
 use components::{
     AppearanceSection, AppearanceSectionAction, AppearanceSectionMessage, ChatsSection,
@@ -9,7 +9,7 @@ use deplace_core::{OwnProfile, settings::SettingsSection};
 use iced::{
     Alignment::{self, Center},
     Length,
-    widget::{opaque, space},
+    widget::opaque,
 };
 use macros::iced_cache;
 use phosphor_svgs::icon as icons;
@@ -143,115 +143,107 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsSection::Profile => self.profile.view().map_el(SettingsMessage::Profile),
         };
 
-        w::column![
-            space().height(Length::FillPortion(1)),
+        w::container(opaque(
             w::row![
-                space().width(Length::FillPortion(1)),
-                opaque(
-                    w::row![
-                        floating_tile(
+                floating_tile(
+                    theme,
+                    structure,
+                    w::column![
+                        render_profile_section(
                             theme,
                             structure,
-                            w::column![
-                                render_profile_section(
-                                    theme,
-                                    structure,
-                                    self.active_section,
-                                    &self.own_profile,
-                                ),
-                                w::container("")
-                                    .width(Length::Fill)
-                                    .height(structure.divider_width)
-                                    .style(move |_| ContainerStyle {
-                                        background: Some(theme.border.into()),
-                                        border: border::rounded(structure.divider_width / 2.0),
-                                        ..Default::default()
-                                    }),
-                                render_section(
-                                    theme,
-                                    structure,
-                                    SettingsSection::General,
-                                    icons::sliders::FILL,
-                                    self.active_section
-                                ),
-                                render_section(
-                                    theme,
-                                    structure,
-                                    SettingsSection::Appearance,
-                                    icons::palette::REGULAR,
-                                    self.active_section
-                                ),
-                                render_section(
-                                    theme,
-                                    structure,
-                                    SettingsSection::Audio,
-                                    icons::headphones::FILL,
-                                    self.active_section
-                                ),
-                                render_section(
-                                    theme,
-                                    structure,
-                                    SettingsSection::Chats,
-                                    icons::chat::FILL,
-                                    self.active_section
-                                ),
-                                w::container("")
-                                    .width(Length::Fill)
-                                    .height(structure.divider_width)
-                                    .style(move |_| ContainerStyle {
-                                        background: Some(theme.border.into()),
-                                        border: border::rounded(structure.divider_width / 2.0),
-                                        ..Default::default()
-                                    }),
-                                render_section(
-                                    theme,
-                                    structure,
-                                    SettingsSection::Updates,
-                                    icons::arrows_clockwise::FILL,
-                                    self.active_section
-                                ),
-                            ]
-                            .width(structure.settings.section_column_width)
-                            .height(Length::Fill)
-                            .padding(structure.small_gap)
-                            .spacing(structure.small_gap),
+                            self.active_section,
+                            &self.own_profile,
                         ),
-                        w::column![
-                            floating_tile(
-                                theme,
-                                structure,
-                                weighted_text(self.active_section.display_name(), Weight::Bold)
-                                    .color(theme.text.normal)
-                                    .width(Fill)
-                                    .height(structure.header.height)
-                                    .align_y(Center)
-                                    .size(structure.large_font_size)
-                            )
-                            .padding(padding::left(
-                                (structure.header.height - structure.large_font_size) / 2.0
-                            )),
-                            floating_tile(
-                                theme,
-                                structure,
-                                themed_scrollable(content, theme, structure)
-                                    .height(Length::Fill)
-                                    .width(Length::Fill)
-                            )
-                        ]
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .spacing(structure.small_gap)
+                        w::container("")
+                            .width(Length::Fill)
+                            .height(structure.divider_width)
+                            .style(move |_| ContainerStyle {
+                                background: Some(theme.border.into()),
+                                border: border::rounded(structure.divider_width / 2.0),
+                                ..Default::default()
+                            }),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::General,
+                            icons::sliders::FILL,
+                            self.active_section
+                        ),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::Appearance,
+                            icons::palette::REGULAR,
+                            self.active_section
+                        ),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::Audio,
+                            icons::headphones::FILL,
+                            self.active_section
+                        ),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::Chats,
+                            icons::chat::FILL,
+                            self.active_section
+                        ),
+                        w::container("")
+                            .width(Length::Fill)
+                            .height(structure.divider_width)
+                            .style(move |_| ContainerStyle {
+                                background: Some(theme.border.into()),
+                                border: border::rounded(structure.divider_width / 2.0),
+                                ..Default::default()
+                            }),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::Updates,
+                            icons::arrows_clockwise::FILL,
+                            self.active_section
+                        ),
                     ]
-                    .spacing(structure.small_gap)
-                    .width(Length::FillPortion(3)),
+                    .width(structure.settings.section_column_width)
+                    .height(Length::Fill)
+                    .padding(structure.small_gap)
+                    .spacing(structure.small_gap),
                 ),
-                space().width(Length::FillPortion(1)),
+                w::column![
+                    floating_tile(
+                        theme,
+                        structure,
+                        weighted_text(self.active_section.display_name(), Weight::Bold)
+                            .color(theme.text.normal)
+                            .width(Fill)
+                            .height(structure.header.height)
+                            .align_y(Center)
+                            .size(structure.large_font_size)
+                    )
+                    .padding(padding::left(
+                        (structure.header.height - structure.large_font_size) / 2.0
+                    )),
+                    floating_tile(
+                        theme,
+                        structure,
+                        themed_scrollable(content, theme, structure)
+                            .height(Length::Fill)
+                            .width(Length::Fill)
+                    )
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .spacing(structure.small_gap)
             ]
-            .height(Length::FillPortion(4)),
-            space().height(Length::FillPortion(1)),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
+            .spacing(structure.small_gap)
+            .width(Length::Fill.max(structure.settings.full_width))
+            .height(Length::Fill.max(structure.settings.full_height)),
+        ))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
         .boxed()
     }
 }
@@ -319,7 +311,12 @@ fn render_profile_section(
             own_profile.render_icon(structure.server_column.icon_size),
             w::column![
                 own_profile.render_name(structure.font_size),
-                w::text("Edit Profile").size(structure.small_font_size),
+                w::row![
+                    phosphor_icon(EDIT_ICON).size(structure.font_size),
+                    w::text("Edit Profile").size(structure.small_font_size)
+                ]
+                .spacing(structure.small_gap)
+                .align_y(Alignment::Center),
             ]
             .spacing(structure.small_gap / 2.0)
         ]

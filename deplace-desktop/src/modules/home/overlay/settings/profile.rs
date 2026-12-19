@@ -104,6 +104,12 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
 
         let id = self.own_profile.user_id().to_string();
 
+        let displayname = if self.displayname.is_empty() {
+            self.own_profile.real_displayname().unwrap_or_default()
+        } else {
+            self.displayname.clone()
+        };
+
         w::container(
             w::row![
                 w::container(
@@ -205,17 +211,24 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                 .padding(structure.border_thickness),
                 w::column![
                     w::column![
-                        w::text("Displayname"),
-                        text_input(id, self.displayname.clone(), theme, structure)
+                        w::text("Displayname")
+                            .color(theme.text.dim)
+                            .size(structure.font_size),
+                        text_input(id, displayname, theme, structure)
                             .on_input(ProfileSectionMessage::DisplaynameChanged)
                             .id(DISPLAYNAME_ID)
-                    ],
+                    ]
+                    .spacing(structure.small_gap),
                     Space::new().height(Fill),
                     w::column![
-                        w::text("Banner color"),
-                        w::text_input("#ffffff", self.banner_color.clone())
+                        w::text("Banner color")
+                            .color(theme.text.dim)
+                            .size(structure.font_size),
+                        text_input("#ffffff", self.banner_color.clone(), theme, structure)
                             .on_input(ProfileSectionMessage::BannerColorChanged)
-                    ],
+                    ]
+                    .spacing(structure.small_gap),
+                    Space::new().height(Fill),
                 ]
             ]
             .spacing(structure.gap),
