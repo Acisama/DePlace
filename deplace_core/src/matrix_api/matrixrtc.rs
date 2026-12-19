@@ -2007,6 +2007,8 @@ pub async fn cleanup_ghost_calls(client: &matrix_sdk::Client) {
 
 #[cfg(test)]
 mod tests {
+    use ruma::user_id;
+
     use super::*;
 
     #[test]
@@ -2114,7 +2116,7 @@ mod tests {
     #[test]
     fn the_roster_diff_ignores_only_our_own_device() {
         let own = UserDevice {
-            user_id: "@me:example.io".try_into().unwrap(),
+            user_id: user_id!("@me:example.io").to_owned(),
             device_id: "OWN".into(),
         };
 
