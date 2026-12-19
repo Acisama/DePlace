@@ -53,10 +53,20 @@ pub mod windowing;
 pub use member::{Member, OwnProfile, OwnProfileData};
 pub use room::DePlaceRoom;
 
+// Debug builds use separate names so a dev build can run alongside a release build
+// without sharing config/data/cache dirs, keyring entries, the IPC socket or the app id.
+#[cfg(not(debug_assertions))]
 pub const APP_HUMAN_NAME: &str = "DePlace";
+#[cfg(debug_assertions)]
+pub const APP_HUMAN_NAME: &str = "DePlace (Dev)";
+
+#[cfg(not(debug_assertions))]
 pub const APP_NAME: &str = "deplace";
+#[cfg(debug_assertions)]
+pub const APP_NAME: &str = "deplace_dev";
+
 pub const APP_MATRIX_NAME: &str = formatcp!("com.{APP_NAME}");
-pub const SOCKET_NAME: &str = "deplace_app.sock";
+pub const SOCKET_NAME: &str = formatcp!("{APP_NAME}_app.sock");
 
 #[cfg(target_os = "linux")]
 const PLATFORM: &str = "linux";
