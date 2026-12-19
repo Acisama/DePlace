@@ -11,6 +11,16 @@ pub struct ButtonStyle {
 }
 
 impl ButtonStyle {
+    pub fn resolve(&self, hovered: bool) -> iced::widget::button::Style {
+        iced::widget::button::Style {
+            background: self.background.get(hovered),
+            text_color: self.text_color.get(hovered),
+            border: self.border.get(hovered),
+            shadow: iced::Shadow::default(),
+            snap: iced::advanced::renderer::CRISP,
+        }
+    }
+
     pub fn from_color(
         color: DePlaceColor,
         radius: f32,

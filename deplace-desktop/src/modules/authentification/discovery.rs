@@ -2,7 +2,7 @@ use std::hash::Hash;
 
 use crate::common::*;
 use deplace_core::matrix_api::test_server;
-use iced::widget::{Id, button::Status};
+use iced::widget::Id;
 use url::Url;
 
 use crate::components::{GenericState, text_input, weighted_text};
@@ -150,25 +150,20 @@ impl IcedWidget<DiscoveryMessage, DiscoveryAction> for Discovery {
 
         let continue_button = animated_button(w::text("Continue").width(Fill).center())
             .width(Fill)
-            .style_status(move |status| w::button::Style {
-                background: Some(match status {
-                    Status::Disabled => theme.colors.muted.into(),
-                    Status::Active => theme.accent.into(),
-                    _ => theme.accent.scale_alpha(0.5).into(),
-                }),
-                text_color: theme.solid_bg.into(),
-                border: Border {
-                    radius: structure.semi_large_border_radius().into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .on_press_maybe(
-                self.state
-                    .success()
-                    .is_some()
-                    .then_some(DiscoveryMessage::Continue),
-            );
+            .style(ButtonStyle::from_color(
+                theme.accent,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
+            .disabled_style(ButtonStyle::from_color(
+                theme.colors.muted,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
+            .padding(one_and_half_padding(structure.small_gap))
+            .on_press_maybe(self.state.success().map(|_| DiscoveryMessage::Continue));
 
         let tile = floating_tile(
             theme,

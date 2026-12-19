@@ -5,7 +5,7 @@ use deplace_core::{
     matrix_api::{LoginResult, login},
     state::ImportantPaths,
 };
-use iced::widget::{Id, button::Status};
+use iced::widget::Id;
 
 use crate::components::{GenericState, text_input, weighted_text};
 
@@ -170,19 +170,19 @@ impl IcedWidget<LoginMessage, LoginAction> for Login {
 
         let login_button = animated_button(w::text("Log in").width(Fill).center())
             .width(Fill)
-            .style_status(move |status| w::button::Style {
-                background: Some(match status {
-                    Status::Disabled => theme.colors.muted.into(),
-                    Status::Active => theme.accent.into(),
-                    _ => theme.accent.scale_alpha(0.5).into(),
-                }),
-                text_color: theme.solid_bg.into(),
-                border: Border {
-                    radius: structure.semi_large_border_radius().into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
+            .padding(one_and_half_padding(structure.small_gap))
+            .style(ButtonStyle::from_color(
+                theme.accent,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
+            .disabled_style(ButtonStyle::from_color(
+                theme.colors.muted,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
             .on_press_maybe(self.state.ready().then_some(LoginMessage::Submit));
 
         let tile = floating_tile(

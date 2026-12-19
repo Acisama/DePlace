@@ -5,7 +5,7 @@ use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overla
 use iced::alignment::{self, Alignment};
 use iced::widget::button::{Catalog, Status, Style, StyleFn};
 use iced::{
-    Background, Color, Element, Event, Length, Padding, Rectangle, Renderer, Shadow, Size, Vector,
+    Background, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Vector,
     Widget as _, touch, window,
 };
 use style::ButtonStyle;
@@ -43,6 +43,7 @@ where
     duration: Duration,
     animation_scale: f32,
     class: StyleFn<'static, iced::Theme>,
+    disabled_style: Option<ButtonStyle>,
     always_hoverable: bool,
 }
 
@@ -64,6 +65,7 @@ where
             duration: Duration::from_millis(100),
             animation_scale: default_animation_scale(),
             class: Box::new(iced::widget::button::text),
+            disabled_style: None,
             always_hoverable: false,
         }
     }
@@ -150,24 +152,27 @@ where
         scaled_duration(self.duration, self.animation_scale)
     }
 
-    pub fn style_status(mut self, style: impl Fn(Status) -> Style + 'static) -> Self {
-        self.class = Box::new(move |_: &iced::Theme, status: Status| style(status))
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        self.class = Box::new(move |_: &iced::Theme, status: Status| style.resolve(status.active()))
             as StyleFn<'static, iced::Theme>;
         self
     }
 
-    pub fn style(mut self, style: ButtonStyle) -> Self {
-        self.class = Box::new(move |_: &iced::Theme, status: Status| {
-            let hovered = status.active();
-            Style {
-                background: style.background.get(hovered),
-                text_color: style.text_color.get(hovered),
-                border: style.border.get(hovered),
-                shadow: Shadow::default(),
-                snap: renderer::CRISP,
-            }
-        }) as StyleFn<'static, iced::Theme>;
+    pub fn disabled_style(mut self, style: ButtonStyle) -> Self {
+        self.disabled_style = Some(style);
         self
+    }
+
+    pub fn disabled_style_maybe(mut self, style: Option<ButtonStyle>) -> Self {
+        self.disabled_style = style;
+        self
+    }
+
+    fn resolve_style(&self, theme: &iced::Theme, status: Status) -> Style {
+        match (status, &self.disabled_style) {
+            (Status::Disabled, Some(disabled)) => disabled.resolve(false),
+            _ => theme.style(&self.class, status),
+        }
     }
 }
 
@@ -388,12 +393,12 @@ where
         let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<State>();
 
-        let target_style = theme.style(&self.class, state.status);
+        let target_style = self.resolve_style(theme, state.status);
         let style = match (state.transition, self.effective_duration()) {
             (Some((from_status, started)), Some(duration)) if started.elapsed() < duration => {
                 let t = started.elapsed().as_secs_f32() / duration.as_secs_f32();
                 let t = smoothstep(t.clamp(0.0, 1.0));
-                let from_style = theme.style(&self.class, from_status);
+                let from_style = self.resolve_style(theme, from_status);
 
                 Style {
                     background: blend_background(from_style.background, target_style.background, t),

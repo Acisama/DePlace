@@ -1,6 +1,5 @@
 use crate::common::*;
 use deplace_core::matrix_api::{EncryptionUpgradeResult, recover_client_encryption};
-use iced::widget::button::Status;
 
 #[derive(Debug, Clone)]
 pub enum VerificationMessage {
@@ -135,19 +134,19 @@ impl IcedWidget<VerificationMessage, VerificationAction> for Verification {
 
         let recovery_button = animated_button(w::text("Log in").width(Fill).center())
             .width(Fill)
-            .style_status(move |status| w::button::Style {
-                background: Some(match status {
-                    Status::Disabled => theme.colors.muted.into(),
-                    Status::Active => theme.accent.into(),
-                    _ => theme.accent.scale_alpha(0.5).into(),
-                }),
-                text_color: theme.solid_bg.into(),
-                border: Border {
-                    radius: structure.semi_large_border_radius().into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
+            .padding(one_and_half_padding(structure.small_gap))
+            .style(ButtonStyle::from_color(
+                theme.accent,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
+            .disabled_style(ButtonStyle::from_color(
+                theme.colors.muted,
+                structure.semi_large_border_radius(),
+                theme,
+                structure,
+            ))
             .on_press_maybe(self.state.ready().then_some(VerificationMessage::Submit));
 
         let tile = floating_tile(
