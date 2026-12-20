@@ -74,7 +74,7 @@ impl ExtraHash for Header {
         self.media_processor.current_download().hash(state);
         self.media_processor.current_compression().hash(state);
 
-        self.room.hash_selective(state, true, false, false, true);
+        self.room.hash_selective(state, true, false, true, true);
     }
 }
 
