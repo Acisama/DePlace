@@ -5,13 +5,13 @@ use iced::widget::slider;
 use iced::{Alignment, Radians};
 use macros::iced_cache;
 
-use crate::common::*;
 use crate::components::link::link;
 use crate::components::profile::{OpenMediaOverlayExt, OwnProfileRenderExt, render_span};
 use crate::components::{CopyTextExt, IcedWidget, color_stops, copy_button};
 use crate::helpers::iced_clipboard_write;
 use crate::modules::home::EDIT_ICON;
 use crate::modules::home::overlay::OverlayMediaType;
+use crate::{MONO_FONT, common::*};
 
 const DISPLAYNAME_ID: &str = "displayname_settings";
 
@@ -23,10 +23,12 @@ pub enum ProfileSectionMessage {
     NameClicked,
     OpenMediaOverlay(OverlayMediaType),
     DisplaynameChanged(String),
+    DisplaynameConfirmed,
     BannerColorChanged(String),
+    BannerColorConfirmed(DePlaceColor),
     CopyText(String),
     NameColorHueChanged(u32),
-    NameColorHueSelected(DePlaceColor),
+    NameColorHueConfirmed(DePlaceColor),
 }
 
 impl OpenMediaOverlayExt for ProfileSectionMessage {
@@ -53,13 +55,17 @@ pub struct ProfileSection {
 
     #[hash]
     displayname: String,
+    displayname_changed: bool,
+
     #[hash]
     banner_color_string: String,
     banner_color: Option<DePlaceColor>,
+    banner_color_changed: bool,
 
     #[hash]
     name_color_hue: u32,
     name_color: Option<DePlaceColor>,
+    name_color_changed: bool,
 
     fallback_banner_color: DePlaceColor,
 }
@@ -72,10 +78,16 @@ impl ProfileSection {
 
         Self {
             displayname: own_profile.real_displayname().unwrap_or_default(),
+            displayname_changed: false,
+
             banner_color_string: own_profile.color().to_rgb_hex_string(),
             banner_color: Some(banner_color),
+            banner_color_changed: false,
+
             name_color_hue: name_color.to_hsla()[0] as u32,
             name_color: Some(name_color),
+            name_color_changed: false,
+
             fallback_banner_color: banner_color,
             own_profile,
         }
@@ -91,11 +103,24 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                 w::operation::focus(DISPLAYNAME_ID),
             )),
             ProfileSectionMessage::DisplaynameChanged(displayname) => {
+                self.displayname_changed = (!displayname.is_empty()).then_some(&displayname)
+                    != self.own_profile.real_displayname().as_ref();
                 self.displayname = displayname;
                 None
             }
+            ProfileSectionMessage::DisplaynameConfirmed => {
+                // self.own_profile.set_displayname(&self.displayname);
+                None
+            }
             ProfileSectionMessage::BannerColorChanged(banner_color) => {
+                let new_color = DePlaceColor::from_rgb_hex_string(&formabanner_color);
                 self.banner_color_string = banner_color;
+                self.banner_color = new_color;
+                self.banner_color_changed = true;
+                None
+            }
+            ProfileSectionMessage::BannerColorConfirmed(color) => {
+                self.banner_color = Some(color);
                 None
             }
             ProfileSectionMessage::OpenMediaOverlay(media) => {
@@ -107,9 +132,10 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
             ProfileSectionMessage::NameColorHueChanged(hue) => {
                 self.name_color_hue = hue;
                 self.name_color = Some(DePlaceColor::from_hsla(hue as f32, 1.0, 0.5, 1.0));
+                self.name_color_changed = true;
                 None
             }
-            ProfileSectionMessage::NameColorHueSelected(color) => {
+            ProfileSectionMessage::NameColorHueConfirmed(color) => {
                 self.own_profile.set_name_color(color);
                 None
             }
@@ -139,12 +165,30 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
             self.displayname.clone()
         };
 
-        let setting = move |name, content| {
+        let button_style =
+            move |color, radius| ButtonStyle::from_color(color, radius, theme, structure);
+
+        let setting = move |name, content, on_change_maybe| {
             w::column![
                 w::text(name)
                     .color(theme.text.dim)
                     .size(structure.font_size),
-                content
+                w::row![
+                    content,
+                    animated_button("Save")
+                        .style(button_style(
+                            theme.accent,
+                            structure.semi_small_border_radius()
+                        ))
+                        .disabled_style(button_style(
+                            theme.text.muted,
+                            structure.semi_small_border_radius()
+                        ))
+                        .on_press_maybe(on_change_maybe)
+                        .padding(one_and_half_padding(structure.small_gap))
+                ]
+                .spacing(structure.small_gap)
+                .align_y(Alignment::Center)
             ]
             .spacing(structure.small_gap)
         };
@@ -257,7 +301,9 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                         text_input(id.clone(), displayname, theme, structure)
                             .on_input(ProfileSectionMessage::DisplaynameChanged)
                             .id(DISPLAYNAME_ID)
-                            .boxed()
+                            .boxed(),
+                        self.displayname_changed
+                            .then_some(ProfileSectionMessage::DisplaynameConfirmed)
                     ),
                     Space::new().height(Fill),
                     setting(
@@ -278,11 +324,19 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                                 theme,
                                 structure
                             )
+                            .font(MONO_FONT)
                             .on_input(ProfileSectionMessage::BannerColorChanged)
                         ]
                         .spacing(structure.gap)
                         .align_y(Alignment::Center)
-                        .boxed()
+                        .boxed(),
+                        if let Some(color) = self.banner_color
+                            && self.banner_color_changed
+                        {
+                            Some(ProfileSectionMessage::BannerColorConfirmed(color))
+                        } else {
+                            None
+                        }
                     ),
                     Space::new().height(Fill),
                     setting(
@@ -334,7 +388,14 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                             })
                             .height(banner_color_swatch_size)
                         ]
-                        .boxed()
+                        .boxed(),
+                        if let Some(color) = self.name_color
+                            && self.name_color_changed
+                        {
+                            Some(ProfileSectionMessage::NameColorHueConfirmed(color))
+                        } else {
+                            None
+                        }
                     ),
                 ]
             ]
