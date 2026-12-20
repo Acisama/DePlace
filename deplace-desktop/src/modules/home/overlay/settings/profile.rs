@@ -1,12 +1,14 @@
 use deplace_core::OwnProfile;
-use iced::Alignment;
 use iced::border::Radius;
+use iced::gradient::Linear;
+use iced::widget::slider;
+use iced::{Alignment, Radians};
 use macros::iced_cache;
 
 use crate::common::*;
 use crate::components::link::link;
-use crate::components::profile::{OpenMediaOverlayExt, OwnProfileRenderExt};
-use crate::components::{CopyTextExt, IcedWidget, copy_button};
+use crate::components::profile::{OpenMediaOverlayExt, OwnProfileRenderExt, render_span};
+use crate::components::{CopyTextExt, IcedWidget, color_stops, copy_button};
 use crate::helpers::iced_clipboard_write;
 use crate::modules::home::EDIT_ICON;
 use crate::modules::home::overlay::OverlayMediaType;
@@ -23,6 +25,8 @@ pub enum ProfileSectionMessage {
     DisplaynameChanged(String),
     BannerColorChanged(String),
     CopyText(String),
+    NameColorHueChanged(u32),
+    NameColorHueSelected(DePlaceColor),
 }
 
 impl OpenMediaOverlayExt for ProfileSectionMessage {
@@ -50,16 +54,29 @@ pub struct ProfileSection {
     #[hash]
     displayname: String,
     #[hash]
-    banner_color: String,
+    banner_color_string: String,
+    banner_color: Option<DePlaceColor>,
+
+    #[hash]
+    name_color_hue: u32,
+    name_color: Option<DePlaceColor>,
+
+    fallback_banner_color: DePlaceColor,
 }
 
 impl ProfileSection {
     pub fn new(state: &AppState) -> Self {
         let own_profile = state.own_profile();
+        let banner_color = own_profile.color();
+        let name_color = own_profile.color();
+
         Self {
             displayname: own_profile.real_displayname().unwrap_or_default(),
-            banner_color: own_profile.color().to_rgb_hex_string(),
-
+            banner_color_string: own_profile.color().to_rgb_hex_string(),
+            banner_color: Some(banner_color),
+            name_color_hue: name_color.to_hsla()[0] as u32,
+            name_color: Some(name_color),
+            fallback_banner_color: banner_color,
             own_profile,
         }
     }
@@ -78,7 +95,7 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                 None
             }
             ProfileSectionMessage::BannerColorChanged(banner_color) => {
-                self.banner_color = banner_color;
+                self.banner_color_string = banner_color;
                 None
             }
             ProfileSectionMessage::OpenMediaOverlay(media) => {
@@ -87,6 +104,15 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
             ProfileSectionMessage::CopyText(text) => {
                 Some(ProfileSectionAction::Run(iced_clipboard_write(text)))
             }
+            ProfileSectionMessage::NameColorHueChanged(hue) => {
+                self.name_color_hue = hue;
+                self.name_color = Some(DePlaceColor::from_hsla(hue as f32, 1.0, 0.5, 1.0));
+                None
+            }
+            ProfileSectionMessage::NameColorHueSelected(color) => {
+                self.own_profile.set_name_color(color);
+                None
+            }
         }
     }
 
@@ -94,7 +120,8 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
         let theme = theme();
         let structure = structure();
 
-        let banner_color = self.own_profile.color();
+        let banner_color = self.banner_color.unwrap_or(self.own_profile.color());
+        let name_color = self.name_color.unwrap_or(self.own_profile.color());
 
         let sidebar = structure.chat.sidebar;
 
@@ -102,12 +129,24 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
         let icon_gap = structure.icon_gap_ratio * icon_size;
         let bg_icon_size = icon_size + icon_gap;
 
+        let banner_color_swatch_size = structure.font_size + structure.small_gap;
+
         let id = self.own_profile.user_id().to_string();
 
         let displayname = if self.displayname.is_empty() {
             self.own_profile.real_displayname().unwrap_or_default()
         } else {
             self.displayname.clone()
+        };
+
+        let setting = move |name, content| {
+            w::column![
+                w::text(name)
+                    .color(theme.text.dim)
+                    .size(structure.font_size),
+                content
+            ]
+            .spacing(structure.small_gap)
         };
 
         w::container(
@@ -138,7 +177,10 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                                 animated_button(
                                     w::row![
                                         link(
-                                            self.own_profile.render_name(structure.large_font_size),
+                                            render_span(
+                                                self.own_profile.name_span().color(name_color),
+                                                structure.large_font_size
+                                            ),
                                             self.own_profile.name_color()
                                         ),
                                         phosphor_icon(EDIT_ICON).size(structure.font_size)
@@ -210,25 +252,90 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                 })
                 .padding(structure.border_thickness),
                 w::column![
-                    w::column![
-                        w::text("Displayname")
-                            .color(theme.text.dim)
-                            .size(structure.font_size),
-                        text_input(id, displayname, theme, structure)
+                    setting(
+                        "Displayname",
+                        text_input(id.clone(), displayname, theme, structure)
                             .on_input(ProfileSectionMessage::DisplaynameChanged)
                             .id(DISPLAYNAME_ID)
-                    ]
-                    .spacing(structure.small_gap),
+                            .boxed()
+                    ),
                     Space::new().height(Fill),
-                    w::column![
-                        w::text("Banner color")
-                            .color(theme.text.dim)
-                            .size(structure.font_size),
-                        text_input("#ffffff", self.banner_color.clone(), theme, structure)
+                    setting(
+                        "Banner color",
+                        w::row![
+                            w::container("")
+                                .colored_rounded_with_border(
+                                    self.banner_color.unwrap_or(theme.solid_bg),
+                                    banner_color_swatch_size / 2.0,
+                                    structure.border_thickness,
+                                    theme.border
+                                )
+                                .width(banner_color_swatch_size)
+                                .height(banner_color_swatch_size),
+                            text_input(
+                                self.fallback_banner_color.to_rgb_hex_string(),
+                                self.banner_color_string.clone(),
+                                theme,
+                                structure
+                            )
                             .on_input(ProfileSectionMessage::BannerColorChanged)
-                    ]
-                    .spacing(structure.small_gap),
+                        ]
+                        .spacing(structure.gap)
+                        .align_y(Alignment::Center)
+                        .boxed()
+                    ),
                     Space::new().height(Fill),
+                    setting(
+                        "Name color",
+                        w::stack![
+                            w::container("")
+                                .height(banner_color_swatch_size)
+                                .width(Fill)
+                                .colored_rounded(
+                                    Linear::new(Radians::PI / 2.0).add_stops(color_stops(
+                                        (0..=6).map(|i| {
+                                            let offset = i as f32 / 6.0;
+                                            (
+                                                offset,
+                                                DePlaceColor::from_hsla(
+                                                    offset * 360.0,
+                                                    1.0,
+                                                    0.5,
+                                                    1.0,
+                                                )
+                                                .to_iced(),
+                                            )
+                                        })
+                                    )),
+                                    banner_color_swatch_size / 2.0
+                                ),
+                            slider(
+                                0..=359,
+                                name_color.to_hsla()[0] as u32,
+                                ProfileSectionMessage::NameColorHueChanged
+                            )
+                            .style(move |_, _| w::slider::Style {
+                                handle: w::slider::Handle {
+                                    shape: slider::HandleShape::Circle {
+                                        radius: banner_color_swatch_size * 2.0 / 3.0,
+                                    },
+                                    background: name_color.into(),
+                                    border_color: theme.border.into(),
+                                    border_width: structure.divider_width * 2.0,
+                                },
+                                rail: w::slider::Rail {
+                                    backgrounds: (
+                                        Color::TRANSPARENT.into(),
+                                        Color::TRANSPARENT.into()
+                                    ),
+                                    border: Border::default(),
+                                    width: 0.0,
+                                }
+                            })
+                            .height(banner_color_swatch_size)
+                        ]
+                        .boxed()
+                    ),
                 ]
             ]
             .spacing(structure.gap),

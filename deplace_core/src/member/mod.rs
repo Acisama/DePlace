@@ -260,11 +260,25 @@ impl OwnProfile {
         self.user_data.read().custom_data.name_color
     }
 
+    pub fn banner_color(&self) -> DePlaceColor {
+        self.user_data.read().custom_data.banner_color
+    }
+
     pub fn polyicon(&self) -> PolyIcon {
         self.user_data.read().custom_data.polyicon
     }
 
     pub fn presence(&self) -> Presence {
         self.user_data.read().presence
+    }
+
+    pub fn set_name_color(&self, color: DePlaceColor) {
+        self.user_data
+            .change(move |ud| ud.custom_data.name_color = color);
+    }
+
+    pub fn set_banner_color(&self, color: DePlaceColor) {
+        self.user_data
+            .change(move |ud| ud.custom_data.banner_color = color);
     }
 }
