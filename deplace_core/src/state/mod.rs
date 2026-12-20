@@ -210,6 +210,8 @@ pub(crate) struct AppStateInner {
     pub own_device: Arc<UserDevice>,
     pub settings: Settings,
 
+    handle: tokio::runtime::Handle,
+
     pub(crate) media_processor: MediaProcessor,
 
     pub(crate) profile_store: Arc<ProfileStore>,
@@ -358,6 +360,7 @@ impl AppState {
 
         Ok(Self {
             inner: Arc::new(AppStateInner {
+                handle: tokio::runtime::Handle::current(),
                 own_avatar: Sender::default(),
                 image_cache,
 
@@ -407,6 +410,10 @@ impl AppState {
                 breadcrumbs,
             }),
         })
+    }
+
+    pub fn tokio_rt(&self) -> &tokio::runtime::Handle {
+        &self.inner.handle
     }
 
     pub fn image_cache(&self) -> &ImageCache {
