@@ -276,14 +276,19 @@ async fn run_sync_stream(client: Client, state: AppState) {
         if SYNC_CATCH_UP.swap(false, Ordering::Relaxed) {
             tracing::debug!("Catching up before the stream starts, asking without a token");
 
-            let caught_up = tokio::time::timeout(
-                SYNC_CATCH_UP_DEADLINE,
-                catch_up_sync(&client, &sync_settings),
-            )
-            .await;
+            let (caught_up_tx, caught_up_rx) = tokio::sync::oneshot::channel();
+            let catch_up_client = client.clone();
+            let catch_up_settings = sync_settings.clone();
+            tokio::spawn(async move {
+                let caught_up = catch_up_sync(&catch_up_client, &catch_up_settings).await;
+                let _ = caught_up_tx.send(caught_up);
+            });
+
+            let caught_up = tokio::time::timeout(SYNC_CATCH_UP_DEADLINE, caught_up_rx).await;
 
             let caught_up = match caught_up {
-                Ok(caught_up) => caught_up,
+                Ok(Ok(caught_up)) => caught_up,
+                Ok(Err(_closed)) => None,
                 Err(_elapsed) => {
                     tracing::warn!(
                         "Catch-up sync did not return within {SYNC_CATCH_UP_DEADLINE:?}, starting the stream without it so messages flow again"
