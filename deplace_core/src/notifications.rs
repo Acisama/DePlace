@@ -336,7 +336,7 @@ pub struct NotificationManager;
 #[cfg(not(windows))]
 #[derive(Default, Debug, Clone)]
 pub struct NotificationManager {
-    room_notifications: Arc<DashMap<OwnedEventId, NotificationHandle>>,
+    room_notifications: Arc<DashMap<OwnedEventId, Arc<NotificationHandle>>>,
 }
 
 #[cfg(not(windows))]
@@ -349,21 +349,22 @@ impl NotificationManager {
         state: AppState,
         room: Room,
     ) {
-        self.room_notifications.insert(event_id.clone(), handle);
+        self.room_notifications
+            .insert(event_id.clone(), Arc::new(handle));
 
         let notifications = self.clone();
         tokio::spawn(async move {
-            let Some(entry) = notifications.get_room_notification(&event_id) else {
+            // Take a clone before waiting. The map lock must not be held over
+            // an await, since it blocks every insert in that map shard.
+            let Some(handle) = notifications.tracked_notification(&event_id) else {
                 return;
             };
 
             let mut response = None;
 
-            entry
+            handle
                 .wait_for_action_async(|r| response = Some(r.clone()))
                 .await;
-
-            drop(entry);
 
             let Some(response) = response else {
                 // The wait can end without a response. Stop tracking the
@@ -388,7 +389,7 @@ impl NotificationManager {
                         }
                     }
                     "dismiss" => {
-                        notifications.remove_room_notification(&event_id);
+                        notifications.remove_room_notification(&event_id).await;
                     }
                     _ => {
                         tracing::trace!("Unknown action: {}", action);
@@ -430,20 +431,22 @@ impl NotificationManager {
                 NotificationResponse::Closed(_) => {}
             };
 
-            notifications.remove_room_notification(&event_id);
+            notifications.remove_room_notification(&event_id).await;
         });
     }
 
-    pub fn get_room_notification(
-        &self,
-        event_id: &EventId,
-    ) -> Option<dashmap::mapref::one::Ref<'_, OwnedEventId, NotificationHandle>> {
-        self.room_notifications.get(event_id)
+    /// Hands out a clone of the handle instead of a map reference, so callers
+    /// never hold a map lock while waiting. A held lock blocks inserts in that
+    /// shard and with it the sync loop.
+    fn tracked_notification(&self, event_id: &EventId) -> Option<Arc<NotificationHandle>> {
+        self.room_notifications
+            .get(event_id)
+            .map(|entry| Arc::clone(entry.value()))
     }
 
-    pub fn remove_room_notification(&self, event_id: &EventId) {
+    pub async fn remove_room_notification(&self, event_id: &EventId) {
         if let Some((_, handle)) = self.room_notifications.remove(event_id) {
-            handle.close();
+            handle.close_async().await;
         }
     }
 
@@ -451,18 +454,5 @@ impl NotificationManager {
     /// server, so it is not closed under the user.
     fn forget_room_notification(&self, event_id: &EventId) {
         self.room_notifications.remove(event_id);
-    }
-
-    pub fn update_room_notification(
-        &self,
-        event_id: &OwnedEventId,
-        update: impl FnOnce(&mut NotificationHandle),
-    ) {
-        if let Some(mut handle) = self.room_notifications.get_mut(event_id) {
-            update(&mut handle);
-            if let Err(e) = handle.update() {
-                tracing::error!("Failed to update notification: {}", e);
-            }
-        }
     }
 }
