@@ -17,7 +17,7 @@ use futures::{
 };
 use indexmap::IndexMap;
 use matrix_sdk::{
-    Client,
+    Client, SharedObservable, TransmissionProgress,
     media::{MediaFormat, MediaRequestParameters, UniqueKey},
     reqwest::Client as ReqwestClient,
 };
@@ -406,6 +406,7 @@ impl MediaProcessor {
         &self,
         http_request: http::Request<Vec<u8>>,
         progress: &DownloadProgress,
+        external_progress: Option<&SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::Result<Vec<u8>, matrix_sdk::Error> {
         // Deconstruct the HTTP request to build a Reqwest request
         let (parts, _body) = http_request.into_parts();
@@ -429,6 +430,9 @@ impl MediaProcessor {
 
         if let Some(total) = response.content_length() {
             progress.set_total_bytes(total);
+            if let Some(external_progress) = external_progress {
+                external_progress.update(|p| p.total = total as usize);
+            }
         }
 
         let mut bytes = Vec::new();
@@ -439,6 +443,9 @@ impl MediaProcessor {
             let chunk = chunk_res.map_err(|e| matrix_sdk::Error::UnknownError(e.into()))?;
             bytes.extend_from_slice(&chunk);
             progress.add_to_downloaded_bytes(chunk.len() as u64);
+            if let Some(external_progress) = external_progress {
+                external_progress.update(|p| p.current += chunk.len());
+            }
             self.bump_tick();
         }
 
@@ -451,9 +458,12 @@ impl MediaProcessor {
         http_request: http::Request<Vec<u8>>,
         progress: &DownloadProgress,
         request_config: Option<matrix_sdk::config::RequestConfig>,
+        external_progress: Option<&SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::Result<Vec<u8>, matrix_sdk::Error> {
         let Some(request_config) = request_config else {
-            return self.execute_and_stream(http_request, progress).await;
+            return self
+                .execute_and_stream(http_request, progress, external_progress)
+                .await;
         };
 
         let http_request = http_request.map(bytes::Bytes::from);
@@ -465,6 +475,12 @@ impl MediaProcessor {
 
         progress.set_total_bytes(bytes.len() as u64);
         progress.add_to_downloaded_bytes(bytes.len() as u64);
+        if let Some(external_progress) = external_progress {
+            external_progress.update(|p| {
+                p.total = bytes.len();
+                p.current = bytes.len();
+            });
+        }
         self.bump_tick();
 
         Ok(bytes)
@@ -479,6 +495,7 @@ impl MediaProcessor {
         request: MediaRequestParameters,
         progress: &DownloadProgress,
         request_config: Option<matrix_sdk::config::RequestConfig>,
+        external_progress: Option<&SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::Result<Vec<u8>, matrix_sdk::Error> {
         let supported_versions = client.supported_versions().await?;
         let use_auth = authenticated_media::get_content::v1::Request::PATH_BUILDER
@@ -512,7 +529,13 @@ impl MediaProcessor {
 
                 let fetch_started = std::time::Instant::now();
                 let content = self
-                    .execute(&client, http_req, progress, request_config)
+                    .execute(
+                        &client,
+                        http_req,
+                        progress,
+                        request_config,
+                        external_progress,
+                    )
                     .await?;
                 tracing::info!(
                     media_key = %request.source.unique_key(),
@@ -599,7 +622,13 @@ impl MediaProcessor {
 
                 let fetch_started = std::time::Instant::now();
                 let content = self
-                    .execute(&client, http_req, progress, request_config)
+                    .execute(
+                        &client,
+                        http_req,
+                        progress,
+                        request_config,
+                        external_progress,
+                    )
                     .await?;
                 tracing::info!(
                     media_key = %request.source.unique_key(),
@@ -648,8 +677,9 @@ impl matrix_sdk::media::MediaFetcher for MediaProcessor {
         &'a self,
         client: &'a Client,
         request: &'a matrix_sdk::media::MediaRequestParameters,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::BoxFuture<'a, matrix_sdk::Result<Vec<u8>, matrix_sdk::Error>> {
-        self.fetch(client, request, None)
+        self.fetch(client, request, None, progress)
     }
 
     fn fetch_media_content_with_config<'a>(
@@ -657,8 +687,9 @@ impl matrix_sdk::media::MediaFetcher for MediaProcessor {
         client: &'a Client,
         request: &'a MediaRequestParameters,
         request_config: matrix_sdk::config::RequestConfig,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::BoxFuture<'a, matrix_sdk::Result<Vec<u8>, matrix_sdk::Error>> {
-        self.fetch(client, request, Some(request_config))
+        self.fetch(client, request, Some(request_config), progress)
     }
 }
 
@@ -670,7 +701,7 @@ impl MediaProcessor {
         client: &Client,
         request: &MediaRequestParameters,
     ) -> Result<Vec<u8>, String> {
-        self.fetch(client, request, None)
+        self.fetch(client, request, None, None)
             .await
             .map_err(|e| e.to_string())
     }
@@ -680,6 +711,7 @@ impl MediaProcessor {
         client: &'a Client,
         request: &'a MediaRequestParameters,
         request_config: Option<matrix_sdk::config::RequestConfig>,
+        external_progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> matrix_sdk::BoxFuture<'a, matrix_sdk::Result<Vec<u8>, matrix_sdk::Error>> {
         let key = request.unique_key();
 
@@ -704,7 +736,13 @@ impl MediaProcessor {
                 let fut: BoxFuture<'static, Result<Arc<Vec<u8>>, Arc<str>>> =
                     Box::pin(async move {
                         let result = this
-                            .do_fetch(client, request, &progress, request_config)
+                            .do_fetch(
+                                client,
+                                request,
+                                &progress,
+                                request_config,
+                                external_progress.as_ref(),
+                            )
                             .await;
                         this.in_flight.remove(&key_for_fut);
 
