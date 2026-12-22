@@ -274,11 +274,9 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         theme.solid_bg
                     ),
                     w::column![
-                        w::container(
-                            pan(self.own_profile.render_name(structure.font_size)).width(Fill)
-                        )
-                        .align_bottom(Fill)
-                        .width(Fill),
+                        w::container(self.own_profile.render_name(structure.font_size))
+                            .align_bottom(Fill)
+                            .width(Fill),
                         w::container(
                             w::text(self.own_profile.presence().display_string())
                                 .color(theme.text.dim)

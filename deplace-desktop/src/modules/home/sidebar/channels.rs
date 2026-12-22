@@ -409,7 +409,7 @@ fn render_channel(
     let is_active = active_room_id.as_ref().is_some_and(|id| *id == room_id);
     let is_invite = room.is_invite();
 
-    let room_color = room.color();
+    let room_color = room.name_color();
     let mentions = if room.is_dm() {
         let total = notifications.total();
         if total > 0 { Some(total) } else { None }
@@ -813,8 +813,8 @@ fn render_call_participant(
                     volume_bar::Direction::Top,
                     // Color::from_rgb8(255, 0, 0),
                     // Color::from_rgb8(0, 255, 0),
-                    member.color(),
-                    member.color(),
+                    member.name_color(),
+                    member.name_color(),
                     if member.is_muted() {
                         theme.colors.error
                     } else {
@@ -832,11 +832,7 @@ fn render_call_participant(
         );
     }
 
-    view_row.push(
-        pan(member.render_name(structure.font_size))
-            .width(Fill)
-            .boxed(),
-    );
+    view_row.push(member.render_name(structure.font_size).boxed());
 
     if user_in_call && member.is_muted() {
         view_row.push(

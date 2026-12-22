@@ -28,7 +28,7 @@ pub fn render_room_chat_invited(
                 w::row![
                     room.render_icon(structure.chat.icon_size * 1.5),
                     w::column![
-                        w::container(room.render_name(structure.large_font_size))
+                        w::container(room.render_name_still(structure.large_font_size))
                             .height(Fill)
                             .align_left(Shrink)
                             .align_y(Alignment::Center),

@@ -126,9 +126,9 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 {
                     let new_order = self.room_store.reorder_servers(index, target_index);
                     let client = self.state.client();
-                    Some(ServerColumnAction::Run(Task::future(async move {
-                        new_order.set(&client).await
-                    })))
+                    Some(ServerColumnAction::Run(
+                        Task::future(async move { new_order.set(&client).await }).discard(),
+                    ))
                 } else {
                     None
                 }

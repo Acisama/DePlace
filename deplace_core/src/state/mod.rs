@@ -29,7 +29,7 @@ use crate::{
     matrix_api::{
         account_data::{BreadcrumbsContent, DePlaceAccountData, ServerOrderContent},
         matrixrtc::LiveKitRoomManager,
-        profile_data::{DePlaceProfileField, NameColorField},
+        profile_data::{BannerColorField, DePlaceProfileField, NameColorField},
         sync::spawn_initial_load,
     },
     media::{
@@ -37,7 +37,7 @@ use crate::{
         cache::ImageCache,
         video::{VideoCache, VideoCacheExtra},
     },
-    member::{OwnProfile, OwnProfileData, ProfileStore},
+    member::{OwnProfile, ProfileStore},
     notifications::NotificationManager,
     room::{DePlaceRoom, notifications::NotificationCounts, store::RoomStore},
     settings::Settings,
@@ -220,7 +220,7 @@ pub(crate) struct AppStateInner {
     pub(crate) room_store: Arc<RoomStore>,
     pub(crate) calls_tick: Sender<()>,
 
-    pub(crate) own_profile_data: Arc<Shared<OwnProfileData>>,
+    pub(crate) own_profile: OwnProfile,
 
     keybinds: Sender<Keybinds>,
 
@@ -354,6 +354,8 @@ impl AppState {
             own_device.clone(),
         );
 
+        let (own_id, own_data) = profile_store.user_cell(&own_device.user_id);
+
         Ok(Self {
             inner: Arc::new(AppStateInner {
                 handle: tokio::runtime::Handle::current(),
@@ -380,7 +382,7 @@ impl AppState {
                 viewing_room: Mutex::new(None),
                 important_paths,
 
-                own_profile_data: Arc::new(Shared::default()),
+                own_profile: OwnProfile::new(own_id, Arc::new(Shared::default()), own_data),
 
                 notification_manager: NotificationManager::default(),
 
@@ -471,13 +473,34 @@ impl AppState {
         }
     }
 
-    pub async fn set_own_name_color(&self, color: DePlaceColor) {
-        NameColorField::set(&self.inner.client, color).await
+    pub async fn set_own_name_color(&self, color: Option<DePlaceColor>) -> bool {
+        if NameColorField::set_or_unset(&self.inner.client, color).await {
+            self.inner.own_profile.user_data.change(|data| {
+                data.custom_data.name_color =
+                    color.unwrap_or(DePlaceColor::from(self.own_device_ref().user_id.as_str()))
+            });
+            true
+        } else {
+            false
+        }
+    }
+
+    pub async fn set_own_banner_color(&self, color: Option<DePlaceColor>) -> bool {
+        if BannerColorField::set_or_unset(&self.inner.client, color).await {
+            self.inner.own_profile.user_data.change(|data| {
+                data.custom_data.banner_color =
+                    color.unwrap_or(DePlaceColor::from(self.own_device_ref().user_id.as_str()))
+            });
+            true
+        } else {
+            false
+        }
     }
 
     pub(crate) fn set_own_avatar(&self, avatars: Option<ProfileAvatars>) {
         self.inner
-            .own_profile_data
+            .own_profile
+            .own_data
             .change(move |d| d.avatars = avatars.clone());
     }
 
@@ -624,13 +647,8 @@ impl AppState {
         self.inner.own_device.user_id.clone()
     }
 
-    /// The account's own profile, outside the context of any room -- see
-    /// [`OwnProfile`] for why this can't just be a [`Member`](crate::Member).
     pub fn own_profile(&self) -> OwnProfile {
-        let user_id = Arc::new(self.own_id());
-        let (_, user_data) = self.profile_store().user_cell(&user_id);
-
-        OwnProfile::new(user_id, self.inner.own_profile_data.clone(), user_data)
+        self.inner.own_profile.clone()
     }
 
     // Getters

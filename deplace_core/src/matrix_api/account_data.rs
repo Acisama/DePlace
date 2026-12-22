@@ -49,7 +49,15 @@ where
         + Clone,
 {
     fn fetch(client: &Client) -> impl Future<Output = Self>;
-    fn set(&self, client: &Client) -> impl Future<Output = ()>;
+    fn set(&self, client: &Client) -> impl Future<Output = bool>;
+    fn unset(client: &Client) -> impl Future<Output = bool>;
+    #[allow(async_fn_in_trait)]
+    async fn set_or_unset(client: &Client, value: Option<Self>) -> bool {
+        match value {
+            Some(value) => value.set(client).await,
+            None => Self::unset(client).await,
+        }
+    }
 }
 
 impl<T> DePlaceAccountData for T
@@ -87,13 +95,18 @@ where
         }
     }
 
-    async fn set(&self, client: &Client) {
+    async fn set(&self, client: &Client) -> bool {
         tracing::debug!("Setting acccount data of type \"{}\"", T::TYPE);
         client
             .account()
             .set_account_data(self.clone())
             .await
             .map_err(|e| tracing::error!("Failed to set account data: {}", e))
-            .ok();
+            .is_ok()
+    }
+
+    async fn unset(client: &Client) -> bool {
+        tracing::debug!("Unsetting account data of type \"{}\"", T::TYPE);
+        T::default().set(client).await
     }
 }

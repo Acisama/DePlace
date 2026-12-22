@@ -412,7 +412,7 @@ fn render_call_member(
     own_in_call: bool,
     hovered: bool,
 ) -> w::Element<'static, ChatMessage> {
-    let color = member.color().to_iced();
+    let color = member.name_color().to_iced();
     let is_speaking = member.is_speaking();
     let playback_muted = member.playback_muted();
     let is_muted = member.is_muted();

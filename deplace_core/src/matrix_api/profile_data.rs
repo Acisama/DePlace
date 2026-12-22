@@ -1,5 +1,5 @@
 use matrix_sdk::{Client, ruma::UserId};
-use ruma::api::client::profile::{get_profile_field, set_profile_field};
+use ruma::api::client::profile::{delete_profile_field, get_profile_field, set_profile_field};
 use ruma::api::error::ErrorKind;
 use ruma::profile::{ProfileFieldValue, StaticProfileField};
 
@@ -34,7 +34,15 @@ where
     Self: StaticProfileField,
 {
     fn fetch(client: &Client, user_id: &UserId) -> impl Future<Output = Option<Self::Value>>;
-    fn set(client: &Client, value: Self::Value) -> impl Future<Output = ()>;
+    fn set(client: &Client, value: Self::Value) -> impl Future<Output = bool>;
+    fn unset(client: &Client) -> impl Future<Output = bool>;
+    #[allow(async_fn_in_trait)]
+    async fn set_or_unset(client: &Client, value: Option<Self::Value>) -> bool {
+        match value {
+            Some(value) => Self::set(client, value).await,
+            None => Self::unset(client).await,
+        }
+    }
 }
 
 impl<T> DePlaceProfileField for T
@@ -72,19 +80,19 @@ where
             .ok()
     }
 
-    async fn set(client: &Client, value: Self::Value) {
+    async fn set(client: &Client, value: Self::Value) -> bool {
         let Some(user_id) = client.user_id().map(|id| id.to_owned()) else {
-            return;
+            return false;
         };
 
         let Ok(json) = serde_json::to_value(&value) else {
             tracing::error!("Failed to serialize profile field {}", Self::NAME);
-            return;
+            return false;
         };
 
         let Ok(field_value) = ProfileFieldValue::new(Self::NAME, json) else {
             tracing::error!("Failed to encode profile field {}", Self::NAME);
-            return;
+            return false;
         };
 
         tracing::debug!("Setting profile field \"{}\"", Self::NAME);
@@ -93,6 +101,23 @@ where
             .send(set_profile_field::v3::Request::new(user_id, field_value))
             .await
             .map_err(|e| tracing::error!("Failed to set profile field {}: {e}", Self::NAME))
-            .ok();
+            .is_ok()
+    }
+
+    async fn unset(client: &Client) -> bool {
+        let Some(user_id) = client.user_id().map(|id| id.to_owned()) else {
+            return false;
+        };
+
+        tracing::debug!("Unsetting profile field \"{}\"", Self::NAME);
+
+        client
+            .send(delete_profile_field::v3::Request::new(
+                user_id,
+                Self::NAME.into(),
+            ))
+            .await
+            .map_err(|e| tracing::error!("Failed to unset profile field {}: {e}", Self::NAME))
+            .is_ok()
     }
 }

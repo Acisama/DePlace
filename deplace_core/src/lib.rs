@@ -188,7 +188,8 @@ pub trait ProfileLike: Clone {
     fn avatars(&self) -> Option<ProfileAvatars>;
     fn initial(&self) -> String;
     fn icon(&self) -> PolyIcon;
-    fn color(&self) -> DePlaceColor;
+    fn name_color(&self) -> DePlaceColor;
+    fn banner_color(&self) -> DePlaceColor;
 }
 
 pub trait OrderKey<T> {
@@ -206,8 +207,12 @@ impl ProfileLike for Member {
         0.5
     }
 
-    fn color(&self) -> DePlaceColor {
+    fn name_color(&self) -> DePlaceColor {
         self.name_color()
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        self.banner_color()
     }
 
     fn avatars(&self) -> Option<ProfileAvatars> {
@@ -242,11 +247,19 @@ impl ProfileLike for DePlaceRoom {
         }
     }
 
-    fn color(&self) -> DePlaceColor {
+    fn name_color(&self) -> DePlaceColor {
         if let Some(member) = self.other_dm_member() {
-            member.color()
+            member.name_color()
         } else {
             self.info.read().color
+        }
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        if let Some(member) = self.other_dm_member() {
+            member.banner_color()
+        } else {
+            self.name_color()
         }
     }
 
@@ -311,10 +324,17 @@ impl ProfileLike for ActiveServer {
         }
     }
 
-    fn color(&self) -> DePlaceColor {
+    fn name_color(&self) -> DePlaceColor {
         match self {
             ActiveServer::Home => DePlaceColor::from_hsla(0.0, 0.0, 0.0, 1.0),
-            ActiveServer::Server(room) => room.color(),
+            ActiveServer::Server(room) => room.name_color(),
+        }
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        match self {
+            ActiveServer::Home => DePlaceColor::from_hsla(0.0, 0.0, 0.0, 1.0),
+            ActiveServer::Server(room) => room.banner_color(),
         }
     }
 }
@@ -332,8 +352,12 @@ impl ProfileLike for CallMember {
         self.member.avatars()
     }
 
-    fn color(&self) -> DePlaceColor {
-        self.member.color()
+    fn name_color(&self) -> DePlaceColor {
+        self.member.name_color()
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        self.member.banner_color()
     }
 
     fn initial(&self) -> String {
@@ -371,8 +395,12 @@ impl ProfileLike for OwnProfile {
         self.polyicon()
     }
 
-    fn color(&self) -> DePlaceColor {
+    fn name_color(&self) -> DePlaceColor {
         self.name_color()
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        self.banner_color()
     }
 }
 
@@ -439,13 +467,23 @@ impl ProfileLike for AnyProfile {
         }
     }
 
-    fn color(&self) -> DePlaceColor {
+    fn name_color(&self) -> DePlaceColor {
         match self {
-            AnyProfile::Member(p) => p.color(),
-            AnyProfile::Room(p) => p.color(),
-            AnyProfile::Server(p) => p.color(),
-            AnyProfile::CallMember(p) => p.color(),
-            AnyProfile::Own(p) => p.color(),
+            AnyProfile::Member(p) => p.name_color(),
+            AnyProfile::Room(p) => p.name_color(),
+            AnyProfile::Server(p) => p.name_color(),
+            AnyProfile::CallMember(p) => p.name_color(),
+            AnyProfile::Own(p) => p.name_color(),
+        }
+    }
+
+    fn banner_color(&self) -> DePlaceColor {
+        match self {
+            AnyProfile::Member(p) => p.banner_color(),
+            AnyProfile::Room(p) => p.banner_color(),
+            AnyProfile::Server(p) => p.banner_color(),
+            AnyProfile::CallMember(p) => p.banner_color(),
+            AnyProfile::Own(p) => p.banner_color(),
         }
     }
 }

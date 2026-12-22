@@ -44,6 +44,7 @@ impl OpenMediaOverlayExt for SettingsMessage {
 
 pub enum SettingsAction {
     Run(Task<()>),
+    Perform(Task<SettingsMessage>),
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -121,6 +122,9 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
                     Some(SettingsAction::OpenMediaOverlay(media))
                 }
                 ProfileSectionAction::Run(task) => Some(SettingsAction::Run(task)),
+                ProfileSectionAction::Perform(task) => {
+                    Some(SettingsAction::Perform(task.map(SettingsMessage::Profile)))
+                }
             },
             SettingsMessage::OpenMediaOverlay(media) => {
                 Some(SettingsAction::OpenMediaOverlay(media))

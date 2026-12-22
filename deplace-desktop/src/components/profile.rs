@@ -126,6 +126,9 @@ pub trait ProfileNameExt {
     /// Renders a span of text with the profile's color.
     fn name_span<'a>(&self) -> Span<'a>;
 
+    /// Renders the profile's name in bold using the profile's color, but without pan.
+    fn render_name_still<'a, T: 'a>(&self, size: f32) -> Element<'a, T>;
+
     /// Renders the profile's name in bold using the profile's color.
     fn render_name<'a, T: 'a>(&self, size: f32) -> Element<'a, T>;
 
@@ -204,7 +207,7 @@ impl<Profile: ProfileLike + IntoAny> ProfileIconExt for Profile {
         let rounding = size * self.icon_border_radius_ratio();
 
         let icon = self.icon();
-        let color = self.color();
+        let color = self.name_color();
 
         let fallback = Box::new(move |_, opacity| {
             polyicon(
@@ -227,10 +230,14 @@ impl<Profile: ProfileLike + IntoAny> ProfileIconExt for Profile {
 
 impl<Profile: ProfileLike> ProfileNameExt for Profile {
     fn name_span<'a>(&self) -> Span<'a> {
-        name_span(self.displayname(), self.color().to_iced())
+        name_span(self.displayname(), self.name_color().to_iced())
     }
 
     fn render_name<'a, T: 'a>(&self, size: f32) -> Element<'a, T> {
+        pan(render_span(self.name_span(), size)).boxed()
+    }
+
+    fn render_name_still<'a, T: 'a>(&self, size: f32) -> Element<'a, T> {
         render_span(self.name_span(), size)
     }
 
@@ -245,7 +252,7 @@ impl<Profile: ProfileLike> ProfileNameExt for Profile {
             size,
             decoration,
             text_color.into(),
-            self.color().into(),
+            self.name_color().into(),
         )
     }
 
@@ -260,7 +267,7 @@ impl<Profile: ProfileLike> ProfileNameExt for Profile {
             size,
             decoration,
             text_color.into(),
-            self.color().into(),
+            self.name_color().into(),
         )
     }
 }
@@ -306,9 +313,12 @@ impl MemberRenderExt for Member {
     ) -> Element<'a, T> {
         let member = self.clone();
 
-        link::link(self.render_name(text_size), self.name_color().to_iced())
-            .on_press(move |bounds| T::open_profile(member.clone(), bounds))
-            .into()
+        link::link(
+            self.render_name_still(text_size),
+            self.name_color().to_iced(),
+        )
+        .on_press(move |bounds| T::open_profile(member.clone(), bounds))
+        .into()
     }
 
     fn render_banner_column<'a, T: CopyTextExt + Clone + OpenMediaOverlayExt + 'a>(

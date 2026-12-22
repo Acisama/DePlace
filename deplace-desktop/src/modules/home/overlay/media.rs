@@ -296,7 +296,7 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
                 w::row![
                     sender.render_icon(header.button_size),
                     w::column![
-                        sender.render_name(structure.font_size),
+                        sender.render_name_still(structure.font_size),
                         w::text(format_message_long_date(
                             *timestamp,
                             *self.timezone.borrow(),

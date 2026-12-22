@@ -261,6 +261,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                     SettingsAction::OpenMediaOverlay(media) => {
                         Some(OverlayAction::OpenMediaOverlay(media))
                     }
+                    SettingsAction::Perform(task) => {
+                        Some(OverlayAction::Perform(task.map(OverlayMessage::Settings)))
+                    }
                 }
             }
             OverlayMessage::KeyboardEvent(event) => match self.overlay_state.as_mut()? {

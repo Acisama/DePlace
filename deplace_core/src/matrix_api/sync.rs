@@ -51,6 +51,10 @@ pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<Use
     SYNC_CATCH_UP.store(true, Ordering::Relaxed);
 
     tokio::spawn(run_sync_stream(client.clone(), state.clone()));
+    tokio::spawn({
+        let state = state.clone();
+        async move { update_own_profile(&state).await }
+    });
     tokio::spawn(run_sync_stall_watchdog());
     tokio::spawn(run_keystore_save_stream(client.clone()));
     spawn_room_sync(client.clone(), state.clone(), own_device.clone());
@@ -509,7 +513,8 @@ pub async fn update_own_profile(state: &AppState) {
         Ok(name) => {
             state
                 .inner
-                .own_profile_data
+                .own_profile
+                .own_data
                 .change_if_modified(move |data| data.displayname = name.clone());
         }
         Err(e) => {
@@ -522,7 +527,8 @@ pub async fn update_own_profile(state: &AppState) {
             let url = original.clone().map(Arc::new);
             let changed = state
                 .inner
-                .own_profile_data
+                .own_profile
+                .own_data
                 .read()
                 .avatars
                 .as_ref()

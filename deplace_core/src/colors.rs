@@ -97,6 +97,10 @@ impl DePlaceColor {
         DePlaceColor { r, g, b, a }
     }
 
+    pub fn from_rgb8(r: u8, g: u8, b: u8) -> DePlaceColor {
+        CssColor::from_rgba8(r, g, b, 255).into()
+    }
+
     pub fn from_hsla(h: f32, s: f32, l: f32, a: f32) -> DePlaceColor {
         CssColor::from_hsla(h, s, l, a).into()
     }
