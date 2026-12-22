@@ -3,6 +3,8 @@ use ruma::events::room::member::OriginalSyncRoomMemberEvent;
 
 use crate::{member::profile::ProfileData, state::AppState};
 
+use super::sync::update_own_profile;
+
 pub(crate) async fn handle_member_event(
     ev: OriginalSyncRoomMemberEvent,
     room: Room,
@@ -11,6 +13,11 @@ pub(crate) async fn handle_member_event(
     let room_id = room.room_id();
 
     let user_id = &ev.state_key;
+
+    if user_id == &state.inner.own_device.user_id {
+        update_own_profile(&state).await;
+        return;
+    }
 
     let member = state.profile_store_ref().get_member(room_id, user_id);
 

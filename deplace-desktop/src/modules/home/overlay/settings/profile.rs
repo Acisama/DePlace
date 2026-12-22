@@ -50,6 +50,7 @@ pub enum ProfileSectionAction {
 
 #[iced_cache(Clone, Debug)]
 pub struct ProfileSection {
+    state: AppState,
     #[hash]
     own_profile: OwnProfile,
 
@@ -77,6 +78,7 @@ impl ProfileSection {
         let name_color = own_profile.color();
 
         Self {
+            state: state.clone(),
             displayname: own_profile.real_displayname().unwrap_or_default(),
             displayname_changed: false,
 
@@ -109,11 +111,18 @@ impl IcedWidget<ProfileSectionMessage, ProfileSectionAction> for ProfileSection 
                 None
             }
             ProfileSectionMessage::DisplaynameConfirmed => {
-                // self.own_profile.set_displayname(&self.displayname);
-                None
+                let state = self.state.clone();
+                let name = if self.displayname.is_empty() {
+                    None
+                } else {
+                    Some(self.displayname.clone())
+                };
+                Some(ProfileSectionAction::Run(
+                    Task::future(async move { state.set_own_display_name(name).await }).discard(),
+                ))
             }
             ProfileSectionMessage::BannerColorChanged(banner_color) => {
-                let new_color = DePlaceColor::from_rgb_hex_string(&formabanner_color);
+                let new_color = DePlaceColor::from_rgb_hex_string(&banner_color);
                 self.banner_color_string = banner_color;
                 self.banner_color = new_color;
                 self.banner_color_changed = true;

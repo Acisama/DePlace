@@ -502,26 +502,47 @@ fn note_sync_received() {
     LAST_SYNC.store(now, Ordering::Relaxed);
 }
 
-/// Time of the last own-profile refresh, zero means never.
-static LAST_PROFILE_REFRESH: AtomicU64 = AtomicU64::new(0);
+pub async fn update_own_profile(state: &AppState) {
+    let account = state.client().account();
 
-/// How often our own display name and avatar are re-fetched.
-const PROFILE_REFRESH_INTERVAL: u64 = 300;
-
-fn own_profile_is_stale() -> bool {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|since_epoch| since_epoch.as_secs())
-        .unwrap_or(0);
-
-    let last = LAST_PROFILE_REFRESH.load(Ordering::Relaxed);
-    if now.saturating_sub(last) < PROFILE_REFRESH_INTERVAL {
-        return false;
+    match account.get_display_name().await {
+        Ok(name) => {
+            state
+                .inner
+                .own_profile_data
+                .change_if_modified(move |data| data.displayname = name.clone());
+        }
+        Err(e) => {
+            tracing::error!("Failed to get own display name: {}", e);
+        }
     }
 
-    LAST_PROFILE_REFRESH.store(now, Ordering::Relaxed);
+    match account.get_avatar_url().await {
+        Ok(original) => {
+            let url = original.clone().map(Arc::new);
+            let changed = state
+                .inner
+                .own_profile_data
+                .read()
+                .avatars
+                .as_ref()
+                .map(|avatars| &avatars.avatar_url)
+                != url.as_ref();
 
-    true
+            if changed {
+                state.set_own_avatar(original.map(|u| {
+                    ProfileAvatars::get(
+                        state.image_cache(),
+                        u,
+                        state.own_device_ref().user_id.as_str(),
+                    )
+                }));
+            }
+        }
+        Err(e) => {
+            tracing::error!("Failed to get own avatar url: {}", e);
+        }
+    }
 }
 
 async fn handle_sync_result(result: SyncResponse, state: &AppState) {
@@ -542,38 +563,8 @@ async fn handle_sync_result(result: SyncResponse, state: &AppState) {
     // Call encryption keys arrive as decrypted to-device events
     handle_to_device_messages(result.to_device, state.livekit_room_manager()).await;
 
-    // Only every few minutes: each is its own HTTP request, and refreshing per
-    // response added two round trips to the sync path.
-    if own_profile_is_stale() {
-        let account = state.client().account();
-
-        match account.get_display_name().await {
-            Ok(name) => state.set_own_display_name(name),
-            Err(e) => {
-                tracing::error!("Failed to get own display name: {}", e);
-            }
-        }
-
-        match account.get_avatar_url().await {
-            Ok(original) => {
-                let url = original.clone().map(Arc::new);
-                let changed = state.inner.own_avatar_url.borrow().as_ref() != url.as_ref();
-                state.inner.own_avatar_url.send_replace(url);
-
-                if changed {
-                    state.set_own_avatar(original.map(|u| {
-                        ProfileAvatars::get(
-                            state.image_cache(),
-                            u,
-                            state.own_device_ref().user_id.as_str(),
-                        )
-                    }));
-                }
-            }
-            Err(e) => {
-                tracing::error!("Failed to get own avatar url: {}", e);
-            }
-        }
+    if state.inner.client.joined_rooms().is_empty() {
+        update_own_profile(state).await;
     }
 
     state.bump_sync_tick();

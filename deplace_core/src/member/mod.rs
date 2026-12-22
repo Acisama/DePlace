@@ -149,23 +149,12 @@ impl Member {
     }
 }
 
-/// The account's own display name and avatar, outside the context of any
-/// room. Lives behind a [`Shared`] so every clone of an [`OwnProfile`] keeps
-/// seeing live updates, the same way [`Member`] stays live through
-/// `room_data`.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct OwnProfileData {
     pub(crate) displayname: Option<String>,
     pub(crate) avatars: Option<ProfileAvatars>,
 }
 
-/// The profile of the account's own user, outside the context of any room.
-///
-/// Unlike [`Member`], this has no `room_id`/`room_data` -- the own user isn't
-/// scoped to a room, so its display name and avatar come from the account's
-/// global profile ([`OwnProfileData`]) instead of a room-specific override.
-/// Color/icon still come from the same per-user [`UserData`] that `Member`
-/// reads, since that part was already room-independent.
 #[derive(Clone)]
 pub struct OwnProfile {
     pub(crate) user_id: Arc<OwnedUserId>,

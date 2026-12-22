@@ -17,17 +17,19 @@ use matrix_sdk::{
     },
 };
 use media_fetcher::MediaProcessor;
-use ruma::{OwnedMxcUri, RoomId, UserId};
+use ruma::{RoomId, UserId};
 use tokio::sync::watch::{self, Receiver, Sender};
 
 use crate::{
     APP_NAME, Shared,
     audio::AudioThread,
     call::CallRegistry,
+    colors::DePlaceColor,
     keybinds::Keybinds,
     matrix_api::{
         account_data::{BreadcrumbsContent, DePlaceAccountData, ServerOrderContent},
         matrixrtc::LiveKitRoomManager,
+        profile_data::{DePlaceProfileField, NameColorField},
         sync::spawn_initial_load,
     },
     media::{
@@ -218,9 +220,6 @@ pub(crate) struct AppStateInner {
     pub(crate) room_store: Arc<RoomStore>,
     pub(crate) calls_tick: Sender<()>,
 
-    pub(crate) own_display_name: Sender<Option<String>>,
-    pub(crate) own_avatar_url: Sender<Option<Arc<OwnedMxcUri>>>,
-    pub(crate) own_avatar: Sender<Option<ProfileAvatars>>,
     pub(crate) own_profile_data: Arc<Shared<OwnProfileData>>,
 
     keybinds: Sender<Keybinds>,
@@ -348,9 +347,6 @@ impl AppState {
         let livekit_room_manager: LiveKitRoomManager =
             Arc::new(tokio::sync::Mutex::new(HashMap::new()));
 
-        let (own_display_name, _) = watch::channel(None);
-        let (own_avatar_url, _) = watch::channel(None);
-
         spawn_initial_load(
             profile_store.clone(),
             client.clone(),
@@ -361,7 +357,6 @@ impl AppState {
         Ok(Self {
             inner: Arc::new(AppStateInner {
                 handle: tokio::runtime::Handle::current(),
-                own_avatar: Sender::default(),
                 image_cache,
 
                 video_cache: Arc::new(VideoCache::new(
@@ -385,8 +380,6 @@ impl AppState {
                 viewing_room: Mutex::new(None),
                 important_paths,
 
-                own_display_name,
-                own_avatar_url,
                 own_profile_data: Arc::new(Shared::default()),
 
                 notification_manager: NotificationManager::default(),
@@ -462,27 +455,27 @@ impl AppState {
         self.inner.room_store.changed.subscribe()
     }
 
-    pub fn own_display_name(&self) -> Receiver<Option<String>> {
-        self.inner.own_display_name.subscribe()
+    pub async fn set_own_display_name(&self, name: Option<String>) -> bool {
+        match self
+            .inner
+            .client
+            .account()
+            .set_display_name(name.as_deref())
+            .await
+        {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::error!("Failed to set display name: {:?}", e);
+                false
+            }
+        }
     }
 
-    pub fn set_own_display_name(&self, name: Option<String>) {
-        self.inner.own_display_name.send_replace(name.clone());
-        self.inner
-            .own_profile_data
-            .change(move |d| d.displayname = name.clone());
-    }
-
-    pub fn own_avatar_url(&self) -> Receiver<Option<Arc<OwnedMxcUri>>> {
-        self.inner.own_avatar_url.subscribe()
-    }
-
-    pub fn own_avatar(&self) -> Receiver<Option<ProfileAvatars>> {
-        self.inner.own_avatar.subscribe()
+    pub async fn set_own_name_color(&self, color: DePlaceColor) {
+        NameColorField::set(&self.inner.client, color).await
     }
 
     pub(crate) fn set_own_avatar(&self, avatars: Option<ProfileAvatars>) {
-        self.inner.own_avatar.send_replace(avatars.clone());
         self.inner
             .own_profile_data
             .change(move |d| d.avatars = avatars.clone());

@@ -96,6 +96,13 @@ impl<T: Clone, E: Clone> std::fmt::Debug for DePlaceMedia<T, E> {
     }
 }
 
+impl<T: Clone, E: Clone> PartialEq for DePlaceMedia<T, E> {
+    fn eq(&self, other: &Self) -> bool {
+        self.inner.parameters_key == other.inner.parameters_key
+            && self.inner.state.read().as_ref() == other.inner.state.read().as_ref()
+    }
+}
+
 impl<T: Clone> Hash for MediaState<T> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         match self {
@@ -245,17 +252,37 @@ impl<I: Clone + Sync + Send + 'static, Extra: Clone + Send + Sync + 'static>
     }
 }
 
-#[derive(Clone, Hash)]
+#[derive(Clone)]
 pub struct ProfileAvatars {
     small: Image,
     medium: Image,
     large: Image,
     extra_large: Image,
 
+    pub(crate) avatar_url: Arc<OwnedMxcUri>,
+
     small_thumbnail_size: UInt,
     medium_thumbnail_size: UInt,
     large_thumbnail_size: UInt,
     extra_large_thumbnail_size: UInt,
+}
+
+impl Hash for ProfileAvatars {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.small.hash(state);
+        self.medium.hash(state);
+        self.large.hash(state);
+        self.extra_large.hash(state);
+    }
+}
+
+impl PartialEq for ProfileAvatars {
+    fn eq(&self, other: &Self) -> bool {
+        self.small == other.small
+            && self.medium == other.medium
+            && self.large == other.large
+            && self.extra_large == other.extra_large
+    }
 }
 
 impl std::fmt::Debug for ProfileAvatars {
@@ -292,6 +319,7 @@ impl ProfileAvatars {
             medium: image(medium),
             large: image(large),
             extra_large: image(extra_large),
+            avatar_url: Arc::new(avatar_url),
 
             small_thumbnail_size: small.1,
             medium_thumbnail_size: medium.1,
