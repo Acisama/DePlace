@@ -169,7 +169,7 @@ pub async fn try_restore(paths: ImportantPaths) -> RestoreResult {
             return RestoreResult::NeedsLogin(client);
         }
     };
-    spawn_sync_runners(&client, &state, device);
+    spawn_sync_runners(&client, &state, device).await;
 
     tracing::info!("Restored session for user_id: {user_id}, device_id: {device_id}");
     RestoreResult::Success(Box::new(state))

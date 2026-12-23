@@ -34,9 +34,10 @@ use tokio::sync::{Notify, mpsc};
 use super::account_data::DePlaceAccountData;
 use super::matrixrtc::{cleanup_ghost_calls, handle_call_member_change, handle_to_device_messages};
 use super::members::handle_member_event;
+use super::profiles::spawn_profile_updater;
 use super::typing::handle_typing_notice;
 
-pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<UserDevice>) {
+pub async fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<UserDevice>) {
     // The last session may have died without withdrawing our call
     // memberships, ghosting us into calls: other members keep seeing
     // and waiting for us long after the app is gone. Whatever is left
@@ -59,6 +60,7 @@ pub fn spawn_sync_runners(client: &Client, state: &AppState, own_device: Arc<Use
     tokio::spawn(run_keystore_save_stream(client.clone()));
     spawn_room_sync(client.clone(), state.clone(), own_device.clone());
     run_space_hierarchy_update(client);
+    spawn_profile_updater(state.clone()).await;
 
     client.add_event_handler_context(state.clone());
     client.add_event_handler(handle_member_event);
@@ -594,8 +596,8 @@ fn spawn_room_sync(client: Client, state: AppState, own_device: Arc<UserDevice>)
                     tracing::warn!("Room update receiver lagged, skipped {n} updates");
                     continue;
                 }
-                Err(e) => {
-                    tracing::error!("Failed to receive room update: {e:?}");
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    tracing::error!("Sync stream closed");
                     break;
                 }
             };

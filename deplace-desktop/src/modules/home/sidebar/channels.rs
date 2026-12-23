@@ -288,10 +288,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                         w::row![
                             w::container(pan(weighted_text(active_server_name, Weight::Bold)
                                 .size(structure.large_font_size)
-                                .style(move |_| TextStyle {
-                                    color: Some(theme.text.normal.into()),
-                                    selection: Some(theme.accent.into())
-                                })
+                                .color(theme.text.normal)
                                 .wrapping(text::Wrapping::None)
                                 .center()
                                 .align_x(w::text::Alignment::Left)
@@ -300,7 +297,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                 (structure.header.height - structure.large_font_size) / 2.0
                             ))
                             .width(Fill)
-                            .height(Fill),
+                            .center_y(Fill),
                             w::container(
                                 help_view
                                     .call(

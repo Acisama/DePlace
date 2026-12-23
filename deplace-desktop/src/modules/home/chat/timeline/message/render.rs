@@ -239,7 +239,7 @@ pub fn render_message(
                 ),
                 TimelineDetails::Ready(p) => {
                     let icon = p.sender().render_icon(small_icon_size);
-                    let name = p.sender().render_name_still(small_text_size);
+                    let name = p.sender().render_name(small_text_size);
                     let color = p.sender().name_color();
 
                     let content =

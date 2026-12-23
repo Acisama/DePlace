@@ -18,7 +18,7 @@ use crate::{
 
 use super::SonicSignature;
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq)]
 pub struct CustomData {
     pub(crate) polyicon: PolyIcon,
     pub(crate) sonic_signature: SonicSignature,
@@ -54,7 +54,7 @@ impl DisplayString for Presence {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UserData {
     pub(crate) presence: Presence,
     pub(crate) status: Option<String>,

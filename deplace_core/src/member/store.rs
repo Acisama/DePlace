@@ -81,6 +81,11 @@ impl ProfileStore {
         user_data.read().presence
     }
 
+    pub(crate) fn spawn_custom_data_load_for(&self, user_id: &UserId) {
+        let (id, user_data) = self.user_cell(user_id);
+        self.spawn_custom_data_load(id, user_data.clone());
+    }
+
     fn spawn_custom_data_load(&self, user_id: Arc<OwnedUserId>, user_data: Arc<Shared<UserData>>) {
         let client = self.client.clone();
         let changed = self.changed.clone();

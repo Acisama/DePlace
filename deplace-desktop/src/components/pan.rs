@@ -1,6 +1,8 @@
 //! A wrapper widget that pans its content back and forth horizontally,
 //! instead of letting it overflow, whenever it doesn't fit the width it's
 //! given.
+use std::cell::RefCell;
+
 use iced::advanced::widget::{Meta, Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, Widget as _, window};
@@ -16,6 +18,15 @@ pub struct Pan<Message, Content: DePlaceWidget<Message>> {
     width: Length,
     height: Length,
     speed: f32,
+    // The content laid out at its full natural width - this is what's
+    // actually drawn/updated/hit-tested from. Kept apart from
+    // `tree.children[0]` (the tree the outer widget-tree machinery persists
+    // and reuses across frames, e.g. as a list row's cached tree): giving
+    // *that* tree's child an oversized width corrupts its text rendering
+    // from then on, even once later calls give it a normal width again.
+    // `self` (Pan) gets rebuilt fresh on every `view()` call anyway, so
+    // rebuilding this fresh in every `layout` call has no such problem.
+    wide: RefCell<Tree>,
     _marker: std::marker::PhantomData<Message>,
 }
 
@@ -26,6 +37,7 @@ impl<Message, Content: DePlaceWidget<Message>> Pan<Message, Content> {
             width: Length::Shrink,
             height: Length::Shrink,
             speed: 40.0,
+            wide: RefCell::new(Tree::empty()),
             _marker: std::marker::PhantomData,
         }
     }
@@ -102,39 +114,56 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
         let limits = limits.width(self.width).height(self.height);
 
-        // Let the content measure its own natural width, uncapped by the
-        // space we've actually been given - that gap is the overflow we pan.
+        // Lay the content out at its full natural width into `self.wide`,
+        // never into `tree.children[0]` - see the comment on `wide` above.
+        // The height axis keeps whatever `infinite` flag it came in with:
+        // inside a vertical scrollable, height is already unbounded and
+        // `max.height` is just a meaningless hint (sometimes literally
+        // `0.0`) - forcing `infinite.height = false` here would make
+        // `resolve()` treat that hint as a hard cap, flooring every row's
+        // measured height to zero.
         let unbounded = layout::Limits::with_flags(
             Size::new(0.0, limits.min.height),
             limits.max,
             Size::new(false, false),
-            Size::new(true, false),
+            Size::new(true, limits.infinite.height),
         );
+        let mut wide = Tree::new(&self.content);
+        self.content.diff(&mut wide);
+        self.content.layout(&mut wide, renderer, &unbounded);
+        *self.wide.get_mut() = wide;
 
+        // `tree.children[0]` only has to be sized correctly so `tree.size`
+        // below comes out right - it's never drawn from, so an ordinary
+        // bounded layout is fine (and, per the comment above, necessary).
         let child = &mut tree.children[0];
-        self.content.layout(child, renderer, &unbounded);
+        self.content.layout(child, renderer, &limits);
 
         tree.size = limits.resolve(self.width, self.height, child.size);
     }
 
     fn operate(
         &mut self,
-        tree: &mut Tree,
+        _tree: &mut Tree,
         layout: Layout,
         viewport: &Rectangle,
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let Some((layout, tree)) = layout.iter_mut(&mut tree.children).next() else {
-            return;
-        };
-        self.content
-            .operate(tree, layout, viewport, renderer, operation);
+        let content_layout = Layout::new(self.wide.get_mut().size).move_to(layout.position());
+
+        self.content.operate(
+            self.wide.get_mut(),
+            content_layout,
+            viewport,
+            renderer,
+            operation,
+        );
     }
 
     fn update(
         &mut self,
-        tree: &mut Tree,
+        _tree: &mut Tree,
         event: &Event,
         layout: Layout,
         cursor: mouse::Cursor,
@@ -143,10 +172,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let Some((content_layout, content_tree)) = layout.iter_mut(&mut tree.children).next()
-        else {
-            return;
-        };
+        let content_layout = Layout::new(self.wide.get_mut().size).move_to(bounds.position());
         let overflow = (content_layout.size().width - bounds.width).max(0.0);
 
         if overflow > 0.0 && matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
@@ -164,7 +190,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         };
 
         self.content.update(
-            content_tree,
+            self.wide.get_mut(),
             event,
             content_layout,
             cursor,
@@ -176,16 +202,15 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
 
     fn mouse_interaction(
         &self,
-        tree: &Tree,
+        _tree: &Tree,
         layout: Layout,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let bounds = layout.bounds();
-        let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {
-            return mouse::Interaction::default();
-        };
+        let wide = self.wide.borrow();
+        let content_layout = Layout::new(wide.size).move_to(bounds.position());
         let overflow = (content_layout.size().width - bounds.width).max(0.0);
         let translation = Vector::new(shift(overflow, self.speed), 0.0);
 
@@ -195,7 +220,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         };
 
         self.content.mouse_interaction(
-            content_tree,
+            &wide,
             content_layout,
             cursor,
             &(*viewport + translation),
@@ -205,7 +230,7 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
 
     fn draw(
         &self,
-        tree: &Tree,
+        _tree: &Tree,
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
@@ -218,9 +243,8 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             return;
         };
 
-        let Some((content_layout, content_tree)) = layout.iter(&tree.children).next() else {
-            return;
-        };
+        let wide = self.wide.borrow();
+        let content_layout = Layout::new(wide.size).move_to(bounds.position());
         let overflow = (content_layout.size().width - bounds.width).max(0.0);
         let translation = Vector::new(shift(overflow, self.speed), 0.0);
 
@@ -229,27 +253,25 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
             None => cursor.obstruct() + translation,
         };
 
-        renderer.with_layer(clipped_viewport, |renderer| {
-            renderer.with_translation(
-                (-translation).hint(renderer.hint_factor().unwrap_or(1.0)),
-                |renderer| {
-                    self.content.draw(
-                        content_tree,
-                        renderer,
-                        theme,
-                        style,
-                        content_layout,
-                        cursor,
-                        &(clipped_viewport + translation),
-                    );
-                },
-            );
-        });
+        renderer.with_translation(
+            (-translation).hint(renderer.hint_factor().unwrap_or(1.0)),
+            |renderer| {
+                self.content.draw(
+                    &wide,
+                    renderer,
+                    theme,
+                    style,
+                    content_layout,
+                    cursor,
+                    &(clipped_viewport + translation),
+                );
+            },
+        );
     }
 
     fn overlay<'b>(
         &'b mut self,
-        tree: &'b mut Tree,
+        _tree: &'b mut Tree,
         layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
@@ -257,16 +279,13 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         let bounds = layout.bounds();
-        let Some((content_layout, content_tree)) = layout.iter_mut(&mut tree.children).next()
-        else {
-            return Vec::new();
-        };
+        let content_layout = Layout::new(self.wide.get_mut().size).move_to(bounds.position());
         let overflow = (content_layout.size().width - bounds.width).max(0.0);
         let my_translation = Vector::new(shift(overflow, self.speed), 0.0);
         let viewport = viewport.intersection(&bounds).unwrap_or(*viewport);
 
         self.content.overlay(
-            content_tree,
+            self.wide.get_mut(),
             content_layout,
             renderer,
             &(viewport + my_translation),

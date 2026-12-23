@@ -126,9 +126,6 @@ pub trait ProfileNameExt {
     /// Renders a span of text with the profile's color.
     fn name_span<'a>(&self) -> Span<'a>;
 
-    /// Renders the profile's name in bold using the profile's color, but without pan.
-    fn render_name_still<'a, T: 'a>(&self, size: f32) -> Element<'a, T>;
-
     /// Renders the profile's name in bold using the profile's color.
     fn render_name<'a, T: 'a>(&self, size: f32) -> Element<'a, T>;
 
@@ -237,10 +234,6 @@ impl<Profile: ProfileLike> ProfileNameExt for Profile {
         pan(render_span(self.name_span(), size)).boxed()
     }
 
-    fn render_name_still<'a, T: 'a>(&self, size: f32) -> Element<'a, T> {
-        render_span(self.name_span(), size)
-    }
-
     fn render_name_decorated<'a, T: 'a>(
         &self,
         size: f32,
@@ -313,12 +306,9 @@ impl MemberRenderExt for Member {
     ) -> Element<'a, T> {
         let member = self.clone();
 
-        link::link(
-            self.render_name_still(text_size),
-            self.name_color().to_iced(),
-        )
-        .on_press(move |bounds| T::open_profile(member.clone(), bounds))
-        .into()
+        link::link(self.render_name(text_size), self.name_color().to_iced())
+            .on_press(move |bounds| T::open_profile(member.clone(), bounds))
+            .into()
     }
 
     fn render_banner_column<'a, T: CopyTextExt + Clone + OpenMediaOverlayExt + 'a>(

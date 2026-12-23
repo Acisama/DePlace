@@ -36,6 +36,8 @@ pub const REDACT_ICON: &str = icons::trash::BOLD;
 pub const DISCONNECT: &str = phosphor_svgs::icon::phone_disconnect::REGULAR;
 pub const CONNECT: &str = phosphor_svgs::icon::phone::REGULAR;
 
+pub const HELP_ICON: &str = icons::question::REGULAR;
+
 pub const SPEAKER_ICON: &str = icons::speaker_high::FILL;
 pub const SPACE_ICON: &str = icons::house_simple::BOLD;
 pub const DEFAULT_ROOM_ICON: &str = icons::hash::BOLD;

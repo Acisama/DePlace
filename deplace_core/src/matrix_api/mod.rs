@@ -19,6 +19,7 @@ pub mod matrixrtc;
 pub mod members;
 pub mod messages;
 pub mod profile_data;
+pub mod profiles;
 pub mod sync;
 pub mod typing;
 pub mod video_info;
@@ -217,7 +218,7 @@ where
             return LoginResult::Error(e.to_string());
         }
     };
-    spawn_sync_runners(&client, &state, device.clone());
+    spawn_sync_runners(&client, &state, device.clone()).await;
 
     LoginResult::Success(state)
 }

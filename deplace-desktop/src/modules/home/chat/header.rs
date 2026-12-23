@@ -12,7 +12,7 @@ use macros::iced_cache;
 use crate::{
     common::*,
     components::{fps::fps_counter, help_mode::HeaderHelpKey, profile::OpenMediaOverlayExt},
-    modules::home::{CONNECT, DISCONNECT, overlay::OverlayMediaType},
+    modules::home::{CONNECT, DISCONNECT, HELP_ICON, overlay::OverlayMediaType},
 };
 
 use super::sidebar::SidebarState;
@@ -341,7 +341,7 @@ impl IcedWidget<HeaderMessage, HeaderAction> for Header {
                             theme.text.dim,
                             theme.accent,
                             false,
-                            phosphor_svgs::icon::question::REGULAR,
+                            HELP_ICON,
                             HeaderMessage::OpenHelpMenu,
                             "Open Help Menu"
                         )

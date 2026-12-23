@@ -1,4 +1,4 @@
-use crate::{common::*, components::PushElement};
+use crate::{common::*, components::PushElement, modules::home::HELP_ICON};
 use deplace_core::settings::{EnumSetPresets, EnumVariants, MatrixSettingField};
 use enumset::{EnumSet, EnumSetType};
 use iced::{Alignment, Length};
@@ -312,9 +312,16 @@ where
 {
     let cloud_button = cloud_button(field.local_name, &field.uses_cloud, theme, structure);
     let text = themed_tooltip_text(
-        w::text(field.human_readable)
-            .color(theme.text.normal)
-            .size(structure.font_size),
+        w::row![
+            w::text(field.human_readable)
+                .color(theme.text.normal)
+                .size(structure.font_size),
+            phosphor_icon(HELP_ICON)
+                .size(structure.font_size)
+                .color(theme.text.dim)
+        ]
+        .spacing(structure.small_gap / 2.0)
+        .align_y(Alignment::Center),
         field.description,
         structure,
         theme,
