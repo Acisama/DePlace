@@ -213,6 +213,16 @@ impl TimelineEvent {
         self.event_id_ref().cloned()
     }
 
+    /// The event id of any row backed by an event, so of system messages too.
+    /// Used to tell how far a chat has been read.
+    pub fn any_event_id(&self) -> Option<Arc<OwnedEventId>> {
+        match self {
+            TimelineEvent::Message { message, .. } => message.event_id().cloned(),
+            TimelineEvent::System { event, .. } => event.event_id_ref().cloned(),
+            _ => None,
+        }
+    }
+
     /// A small, `Copy` id for this event, stable for the lifetime of the
     /// timeline. `None` for `TimelineStart`/`ReadMarker`, which don't have an
     /// underlying `TimelineUniqueId`.

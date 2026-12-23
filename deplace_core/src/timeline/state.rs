@@ -253,6 +253,13 @@ impl TimelineState {
                     visible.push(TimelineEvent::TimelineStart)
                 }
                 SimpleTimelineEvent::ReadMarker => {
+                    // Nothing unread follows the read marker, so it would sit
+                    // below the newest message. The sdk only keeps it off the
+                    // last item, and that can be one we don't show.
+                    if next.is_none() {
+                        continue;
+                    }
+
                     // The read marker only sits between two messages, so a run
                     // continues over it. Else the message below it briefly shows
                     // a name and avatar of its own.

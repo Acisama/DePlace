@@ -290,13 +290,12 @@ pub struct ChatTimeline {
     #[hash]
     editing_item: Option<TimelineEventId>,
 
-    /// Row id of the newest message from someone else that has been rendered
-    /// since it arrived, this is used to determine whether the user has read
-    /// the newest messages and then to set local and remote read indicators
-    rendered_last_message_id: Option<TimelineEventId>,
-    /// Row id of the newest message from someone else that the read indication
-    /// was already sent for, so it is sent at most once per message.
-    marked_last_message_id: Option<TimelineEventId>,
+    /// Row id of the newest row that has been rendered since it arrived. Used
+    /// to tell whether the user has seen the newest message yet.
+    rendered_newest_id: Option<TimelineEventId>,
+    /// Row id of the newest row the read indication was already sent for, so
+    /// it is sent at most once per row.
+    marked_newest_id: Option<TimelineEventId>,
     /// Whether this chat is the one currently displayed. Only the displayed
     /// chat may short-circuit read marking when a new message arrives.
     active: bool,
@@ -401,8 +400,8 @@ impl ChatTimeline {
             messages_version: 0,
             focused_message_id: None,
             editing_item: None,
-            rendered_last_message_id: None,
-            marked_last_message_id: None,
+            rendered_newest_id: None,
+            marked_newest_id: None,
             active: false,
 
             send_read_receipts: settings.send_read_markers.watch(),
@@ -613,40 +612,43 @@ impl ChatTimeline {
         }
     }
 
-    /// The row id and event id of the newest message sent by someone else.
-    fn last_remote_message(&self) -> Option<(TimelineEventId, Arc<OwnedEventId>)> {
+    /// The bottom-most row that carries an event, so the newest thing the chat
+    /// shows. A system message like a name change counts, it also raises the
+    /// unread line and has to be markable as read.
+    fn newest_row(&self) -> Option<(TimelineEventId, Arc<OwnedEventId>)> {
         (0..self.content.len()).rev().find_map(|index| {
             let items = self.content.index_map();
             let (id, item) = items.get_index(index)?;
-            let (is_own, ..) = item.booleans();
-            if is_own {
-                return None;
-            }
-            Some((*id, item.event_id()?))
+            Some((*id, item.any_event_id()?))
         })
     }
 
-    /// Read tracking: a room counts as fully read once the newest message
-    /// from someone else has been rendered and the window was focused at
-    /// that point or afterwards. When that happens, everything up to that
-    /// message is marked read by sending the read marker (`m.fully_read`,
-    /// ocal red marker) and the public read receipt
-    /// (`m.read`, what other users see) in a single request.
+    /// Whether the newest row was already marked read, so the unread line
+    /// stays hidden even when scrolled up or unfocused. A newer row shows it
+    /// again, and this is what keeps it from coming back on its own.
+    fn read_up_to_newest(&self) -> bool {
+        self.newest_row()
+            .is_some_and(|(id, _)| Some(id) == self.marked_newest_id)
+    }
+
+    /// Read tracking: a room counts as read once the newest row it shows has
+    /// been rendered and the window was focused at that point or later. Then
+    /// the read marker and the read receipt are sent for that row.
     fn try_mark_remote_message_read(&mut self) -> Option<TimelineAction> {
         if !*self.send_read_receipts.borrow() {
             return None;
         }
 
         let timeline = self.timeline.clone()?;
-        let (item_id, event_id) = self.last_remote_message()?;
+        let (item_id, event_id) = self.newest_row()?;
 
-        // The newest message from someone else hasn't been rendered yet, so
-        // the room can't count as read.
-        if self.rendered_last_message_id != Some(item_id) {
+        // The newest row hasn't been rendered yet, so the room can't count as
+        // read.
+        if self.rendered_newest_id != Some(item_id) {
             return None;
         }
         // Already marked so sending again wouldn't move the receipts forward.
-        if self.marked_last_message_id == Some(item_id) {
+        if self.marked_newest_id == Some(item_id) {
             return None;
         }
         // Not focused at rendering time, wait until the window regains focus.
@@ -659,11 +661,11 @@ impl ChatTimeline {
             return None;
         }
 
-        self.marked_last_message_id = Some(item_id);
+        self.marked_newest_id = Some(item_id);
 
-        // Remember how far we read, and clear the badges right away, waiting
-        // for the next sync to confirm the receipts would leave them up for a
-        // round trip, and the marker keeps the stale ones from coming back.
+        // Everything up to the newest row counts as read, a trailing system
+        // message included. The seen marker keeps stale counts from the sync
+        // from bringing the badge back before our receipt lands.
         self.state
             .mark_room_seen(self.room.room_id(), event_id.clone());
         self.room.clear_notification_counts();
@@ -1389,7 +1391,7 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 }
             }
             TimelineMessage::LastMessageRendered { id } => {
-                self.rendered_last_message_id = Some(id);
+                self.rendered_newest_id = Some(id);
                 self.try_mark_remote_message_read()
             }
             TimelineMessage::WindowFocused => {
@@ -1409,9 +1411,9 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
         let focused_id = self.focused_message_id;
 
-        // Only the newest message from someone else carries the read
-        // indication, so mark its row so it reports being rendered.
-        let last_remote_id = self.last_remote_message().map(|(id, _)| id);
+        // Only the newest row carries the read indication, so mark it to
+        // report being rendered. A system message counts here too.
+        let newest_id = self.newest_row().map(|(id, _)| id);
 
         let help_state = help_state();
 
@@ -1431,7 +1433,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
         // Focused and at the bottom means everything is in view anyway, so the
         // unread line is hidden instead of flashing until our receipt arrives.
-        let hide_read_marker = self.at_bottom && self.state.window_focused();
+        // Once the newest row is marked read it stays hidden while scrolled up
+        // too, until a newer row arrives.
+        let hide_read_marker =
+            (self.at_bottom && self.state.window_focused()) || self.read_up_to_newest();
 
         let skeleton_row =
             |padding: Padding| w::container(skeleton(structure, theme.text.dim)).padding(padding);
@@ -1527,9 +1532,9 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     })
                     .boxed();
 
-                // Only the newest message from someone else reports
-                // being rendered; the others report a harmless no-op.
-                let message = if last_remote_id == Some(id) {
+                // Only the newest row reports being rendered; the others
+                // report a harmless no-op.
+                let message = if newest_id == Some(id) {
                     TimelineMessage::LastMessageRendered { id }
                 } else {
                     TimelineMessage::None
