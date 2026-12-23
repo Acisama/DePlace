@@ -1,14 +1,17 @@
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     sync::Arc,
     time::SystemTime,
 };
 
-use matrix_sdk_ui::timeline::{TimelineDetails, TimelineUniqueId};
+use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineDetails, TimelineUniqueId};
 use message::{Message, reply::ReplyToDetails};
 use rtc::RtcNotification;
-use ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId};
+use ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId, RoomId};
 use system::SystemEvent;
+
+use crate::{Member, state::AppState};
 
 pub mod convert;
 pub mod message;
@@ -82,6 +85,26 @@ impl FailedToParseState {
     }
 }
 
+/// The read receipts of a row, the newest first.
+pub(crate) fn read_receipts(
+    event: &EventTimelineItem,
+    room_id: &RoomId,
+    state: &AppState,
+) -> Vec<(Member, Arc<String>)> {
+    let mut receipts: Vec<_> = event.read_receipts().iter().collect();
+    receipts.sort_by_key(|(_, receipt)| Reverse(receipt.ts));
+
+    receipts
+        .into_iter()
+        .map(|(user_id, _)| {
+            (
+                state.profile_store_ref().get_member(room_id, user_id),
+                Arc::new(format!("read-by:{room_id:?}:{user_id}")),
+            )
+        })
+        .collect()
+}
+
 pub(crate) enum SimpleTimelineEvent {
     Message {
         message: Arc<Message>,
@@ -112,6 +135,9 @@ pub enum TimelineEvent {
         connect_previous: bool,
         connect_next: bool,
         is_pinned: bool,
+        // Receipts of the system rows below, which draw no avatars, so they
+        // are shown on this message instead.
+        extra_read_by: Vec<(Member, Arc<String>)>,
     },
     System {
         event: Arc<SystemEvent>,
@@ -149,6 +175,7 @@ impl TimelineEvent {
                     connect_previous: prev_a,
                     connect_next: next_a,
                     is_pinned: pinned_a,
+                    extra_read_by: extra_a,
                     ..
                 },
                 TimelineEvent::Message {
@@ -157,6 +184,7 @@ impl TimelineEvent {
                     connect_previous: prev_b,
                     connect_next: next_b,
                     is_pinned: pinned_b,
+                    extra_read_by: extra_b,
                     ..
                 },
             ) => {
@@ -165,6 +193,7 @@ impl TimelineEvent {
                     && prev_a == prev_b
                     && next_a == next_b
                     && pinned_a == pinned_b
+                    && extra_a == extra_b
             }
             (
                 TimelineEvent::DateDivider { id: a, .. },
@@ -261,6 +290,7 @@ impl TimelineEvent {
                 message,
                 show_header,
                 replies_to,
+                extra_read_by,
                 ..
             } => {
                 let mut users = HashSet::new();
@@ -278,6 +308,7 @@ impl TimelineEvent {
                     message
                         .read_by()
                         .iter()
+                        .chain(extra_read_by)
                         .map(|(member, _)| member.user_id.clone()),
                 );
                 Some(users)

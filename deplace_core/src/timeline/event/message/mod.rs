@@ -1,5 +1,4 @@
 use std::{
-    cmp::Reverse,
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     sync::Arc,
@@ -73,19 +72,9 @@ impl Message {
         state: &AppState,
         event_id: Option<Arc<OwnedEventId>>,
     ) -> Self {
-        let mut receipts: Vec<_> = event.read_receipts().iter().collect();
-        receipts.sort_by_key(|(_, receipt)| Reverse(receipt.ts));
         let identifier = Arc::new(event.identifier());
 
-        let read_by: Vec<(Member, Arc<String>)> = receipts
-            .into_iter()
-            .map(|(user_id, _)| {
-                (
-                    state.profile_store_ref().get_member(room_id, user_id),
-                    Arc::new(format!("read-by:{room_id:?}:{user_id}")),
-                )
-            })
-            .collect();
+        let read_by = super::read_receipts(event, room_id, state);
 
         let reactions = convert_reactions(
             event.reactions(),

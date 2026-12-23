@@ -1129,6 +1129,7 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                             w::container(
                                 render_message(
                                     &msg,
+                                    &[],
                                     true,
                                     &None,
                                     false,

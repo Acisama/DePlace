@@ -27,6 +27,10 @@ pub struct SystemEvent {
 
     source: Option<Arc<String>>,
     message: SystemMessage,
+
+    // This row shows no receipts, so the timeline moves them to the last
+    // message above.
+    read_by: Vec<(Member, Arc<String>)>,
 }
 
 impl SystemEvent {
@@ -36,6 +40,7 @@ impl SystemEvent {
         sender: Member,
         event_id: Option<Arc<OwnedEventId>>,
         source: Option<Arc<String>>,
+        read_by: Vec<(Member, Arc<String>)>,
         message: SystemMessage,
     ) -> Self {
         Self {
@@ -45,7 +50,12 @@ impl SystemEvent {
             event_id,
             source,
             message,
+            read_by,
         }
+    }
+
+    pub fn read_by(&self) -> &[(Member, Arc<String>)] {
+        &self.read_by
     }
 
     pub fn id(&self) -> u64 {

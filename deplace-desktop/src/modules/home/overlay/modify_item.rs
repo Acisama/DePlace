@@ -174,6 +174,7 @@ impl IcedWidget<ModifyItemMessage, ModifyItemAction> for Modifymessage {
 
         let content = render_message(
             &self.message,
+            &[],
             true,
             &None,
             false,

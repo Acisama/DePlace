@@ -1,5 +1,6 @@
 use chrono_tz::Tz;
 use deplace_core::{
+    Member,
     formatting::{format_message_long_date, format_message_short_date},
     settings::{DataSizeUnit, DateFormat, HourFormat},
     timeline::event::{
@@ -80,6 +81,7 @@ pub fn render_event_with_buttons(
 #[allow(clippy::too_many_arguments)]
 pub fn render_message(
     message: &Message,
+    extra_read_by: &[(Member, Arc<String>)],
     show_header: bool,
     replies_to: &Option<Arc<Vec<ReplyToDetails>>>,
     is_pinned: bool,
@@ -393,6 +395,7 @@ pub fn render_message(
     let (read_by, read_by_ids): (Vec<_>, Vec<_>) = message
         .read_by()
         .iter()
+        .chain(extra_read_by)
         .map(|(member, id)| (member.clone(), id.clone()))
         .unzip();
 

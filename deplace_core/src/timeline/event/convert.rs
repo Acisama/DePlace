@@ -16,6 +16,7 @@ use crate::{
     timeline::event::{
         FailedToParseMessageLike, FailedToParseState,
         message::{Message, reply::get_reply_details},
+        read_receipts,
         rtc::RtcNotification,
         system::SystemMessage,
     },
@@ -54,7 +55,13 @@ impl SimpleTimelineEvent {
                 macro_rules! system {
                     ($content:expr) => {
                         SimpleTimelineEvent::System(Arc::new(SystemEvent::new(
-                            id, timestamp, sender, event_id, source, $content,
+                            id,
+                            timestamp,
+                            sender,
+                            event_id,
+                            source,
+                            read_receipts(event, room_id, state),
+                            $content,
                         )))
                     };
                 }

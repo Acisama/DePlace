@@ -17,7 +17,7 @@ use matrix_sdk_ui::{
 use ruma::{OwnedEventId, OwnedRoomId, OwnedUserId};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::{settings::SystemMessageType, state::AppState};
+use crate::{Member, settings::SystemMessageType, state::AppState};
 
 pub struct TimelineState {
     sender: UnboundedSender<Vec<VectorDiff<Arc<TimelineEvent>>>>,
@@ -130,6 +130,39 @@ impl TimelineState {
         // The anchor message of the run of consecutive, same-sender messages
         let mut current_run: Option<(Arc<Message>, TimeStamp)> = None;
 
+        // Receipts of system rows, keyed by the message that draws them.
+        let mut extra_read_by: HashMap<u64, Vec<(Member, Arc<String>)>> = HashMap::new();
+        // The message above, a system row hands its receipts to it.
+        let mut message_above: Option<&Arc<Message>> = None;
+
+        for event in self.total_ui_events.iter() {
+            match event.as_ref() {
+                SimpleTimelineEvent::Message { message, .. } => message_above = Some(message),
+                SimpleTimelineEvent::System(system) => {
+                    if system.read_by().is_empty() {
+                        continue;
+                    }
+                    let Some(message) = message_above else {
+                        continue;
+                    };
+
+                    let extra = extra_read_by.entry(message.id).or_default();
+                    for receipt in system.read_by() {
+                        let known = message
+                            .read_by()
+                            .iter()
+                            .chain(extra.iter())
+                            .any(|(member, _)| member.user_id == receipt.0.user_id);
+
+                        if !known {
+                            extra.push(receipt.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
         let filtered_events: Vec<&Arc<SimpleTimelineEvent>> = self
             .total_ui_events
             .iter()
@@ -208,6 +241,7 @@ impl TimelineState {
                         connect_previous: joins_run,
                         connect_next,
                         is_pinned,
+                        extra_read_by: extra_read_by.remove(&message.id).unwrap_or_default(),
                     });
                 }
                 SimpleTimelineEvent::DateDivider { id, date } => {

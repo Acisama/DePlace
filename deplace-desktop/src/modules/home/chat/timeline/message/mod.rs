@@ -327,6 +327,7 @@ pub fn render_event(
                         show_header,
                         replies_to,
                         is_pinned,
+                        extra_read_by,
                         ..
                     } = event
                     else {
@@ -334,6 +335,7 @@ pub fn render_event(
                     };
                     render_message(
                         message,
+                        extra_read_by,
                         *show_header,
                         replies_to,
                         *is_pinned,
