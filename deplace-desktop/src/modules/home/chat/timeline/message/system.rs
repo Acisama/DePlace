@@ -1,4 +1,4 @@
-use crate::common::*;
+use crate::{common::*, components::PushElement};
 use chrono_tz::Tz;
 use deplace_core::{
     formatting::format_message_long_date,
@@ -29,8 +29,7 @@ pub fn render_system_event(
 
     let content = render_system_message(event.message(), theme, structure, sender_name);
     let content = if is_hovered {
-        w::row![
-            content,
+        content.push_element(
             w::text(format_message_long_date(
                 event.timestamp(),
                 timezone,
@@ -39,10 +38,7 @@ pub fn render_system_event(
             ))
             .size(structure.chat.text_size)
             .color(theme.text.dim),
-        ]
-        .align_y(Alignment::Center)
-        .spacing(structure.small_gap)
-        .boxed()
+        )
     } else {
         content
     };
@@ -52,7 +48,7 @@ pub fn render_system_event(
             .style(move |_| ContainerStyle::default().color(icon_color))
             .width(col_width)
             .center_x(col_width),
-        content,
+        content.align_y(Alignment::Center).wrap(),
     ]
     .padding(padding::vertical(structure.small_gap / 2.0))
     .align_y(Alignment::Center)
@@ -64,7 +60,7 @@ fn render_system_message(
     theme: Theme,
     structure: Structure,
     sender_name: impl Fn() -> Element<'static, TimelineItemMessage>,
-) -> Element<'static, TimelineItemMessage> {
+) -> Row<Element<'static, TimelineItemMessage>> {
     let text_size = structure.chat.text_size;
 
     if let SystemMessage::MembershipChange(change, subject) = message
@@ -77,9 +73,7 @@ fn render_system_message(
             w::text(" ").size(text_size),
             subject.render_name_with_overlay(text_size),
         ]
-        .align_y(Alignment::Center)
-        .wrap()
-        .boxed();
+        .align_y(Alignment::Center);
     }
 
     let basic_text = move |text: String| {
@@ -95,7 +89,7 @@ fn render_system_message(
             );
         }
 
-        w::row(children).align_y(Alignment::Center).wrap().boxed()
+        w::row(children).align_y(Alignment::Center)
     };
 
     match message {
