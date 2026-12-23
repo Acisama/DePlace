@@ -283,7 +283,7 @@ async fn run_sync_stream(client: Client, state: AppState) {
             let catch_up_settings = sync_settings.clone();
             tokio::spawn(async move {
                 let caught_up = catch_up_sync(&catch_up_client, &catch_up_settings).await;
-                let _ = caught_up_tx.send(caught_up);
+                caught_up_tx.send(caught_up).ok();
             });
 
             let caught_up = tokio::time::timeout(SYNC_CATCH_UP_DEADLINE, caught_up_rx).await;

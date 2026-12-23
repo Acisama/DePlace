@@ -116,16 +116,22 @@ impl<Message, Content: DePlaceWidget<Message>> Widget<Message, Theme, Renderer>
 
         // Lay the content out at its full natural width into `self.wide`,
         // never into `tree.children[0]` - see the comment on `wide` above.
-        // The height axis keeps whatever `infinite` flag it came in with:
-        // inside a vertical scrollable, height is already unbounded and
-        // `max.height` is just a meaningless hint (sometimes literally
-        // `0.0`) - forcing `infinite.height = false` here would make
-        // `resolve()` treat that hint as a hard cap, flooring every row's
-        // measured height to zero.
+        // Only the width axis is unbounded here; height keeps every flag
+        // (`min`, `compression`, `infinite`) exactly as the bounded pass
+        // below gets it, so `wide` and `tree.children[0]` always agree on
+        // height. Diverging on any of them bit us before: forcing
+        // `infinite.height = false` turned an unbounded scrollable's
+        // meaningless `max.height` hint (sometimes literally `0.0`) into a
+        // hard cap that floored every row's measured height to zero;
+        // forcing `compression.height = false` let a `Fill`-height child
+        // actually expand to fill height here while the bounded pass (used
+        // for the drawn/clipped bounds) kept it compressed to its
+        // intrinsic size, via `resolve()`'s `Length::Fill` branch only
+        // firing `if !compression`.
         let unbounded = layout::Limits::with_flags(
             Size::new(0.0, limits.min.height),
             limits.max,
-            Size::new(false, false),
+            Size::new(false, limits.compression.height),
             Size::new(true, limits.infinite.height),
         );
         let mut wide = Tree::new(&self.content);

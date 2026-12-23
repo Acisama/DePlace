@@ -364,7 +364,7 @@ impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
                     w::container(
                         w::row![
                             room.render_simple_icon(icon_size, theme, structure, background_color),
-                            room.render_name_decorated_still(
+                            room.render_name_decorated(
                                 structure.font_size,
                                 name_decoration,
                                 text_color
