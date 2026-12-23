@@ -30,11 +30,9 @@ pub fn render_system_event(
     let content = render_system_message(event.message(), theme, structure, sender_name);
     let content = if is_hovered {
         content.push_element(
-            w::text(format_message_long_date(
-                event.timestamp(),
-                timezone,
-                hour_format,
-                date_format,
+            w::text(format!(
+                " {}",
+                format_message_long_date(event.timestamp(), timezone, hour_format, date_format,)
             ))
             .size(structure.chat.text_size)
             .color(theme.text.dim),
