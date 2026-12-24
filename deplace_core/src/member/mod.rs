@@ -3,6 +3,7 @@ use crate::{Shared, colors::DePlaceColor, media::ProfileAvatars, polyicon::PolyI
 use chrono::Duration;
 use profile::ProfileData;
 use rodio::buffer::SamplesBuffer;
+use std::ops::Deref;
 use std::{
     hash::{Hash, Hasher},
     sync::Arc,
@@ -20,6 +21,18 @@ pub use store::ProfileStore;
 
 #[derive(Clone)]
 pub struct Member {
+    inner: Arc<MemberInner>,
+}
+
+impl Deref for Member {
+    type Target = MemberInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+pub struct MemberInner {
     pub(crate) user_id: Arc<OwnedUserId>,
     pub(crate) room_id: Arc<OwnedRoomId>,
     pub(crate) room_data: Arc<Shared<ProfileData>>,
@@ -51,6 +64,22 @@ impl Hash for Member {
 }
 
 impl Member {
+    pub(crate) fn new(
+        user_id: Arc<OwnedUserId>,
+        room_id: Arc<OwnedRoomId>,
+        room_data: Arc<Shared<ProfileData>>,
+        user_data: Arc<Shared<UserData>>,
+    ) -> Self {
+        Self {
+            inner: Arc::new(MemberInner {
+                user_id,
+                room_id,
+                room_data,
+                user_data,
+            }),
+        }
+    }
+
     pub fn hash_selective<H: Hasher>(
         &self,
         state: &mut H,

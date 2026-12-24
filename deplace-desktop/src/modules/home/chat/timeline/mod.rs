@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use chrono_tz::Tz;
 use deplace_core::PaginationDirection;
 use deplace_core::matrix_api::attachments::download_file_to_picked;
-use deplace_core::matrix_api::messages::RoomSendingExt;
 use deplace_core::settings::{DataSizeUnit, DateFormat, HourFormat, SystemMessageType};
 use deplace_core::timeline::Timeline;
 use deplace_core::timeline::event::message::Message;
@@ -908,14 +907,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     TimelineItemAction::ToggleReaction {
                         reaction,
                         identifier,
-                    } => Some(TimelineAction::Run(Task::future(async move {
-                        if let Err(e) = timeline
-                            .toggle_reaction(identifier.as_ref(), reaction.as_ref())
-                            .await
-                        {
-                            tracing::error!("Failed to toggle reaction: {}", e);
-                        }
-                    }))),
+                    } => {
+                        timeline.spawn_reaction_toggle(identifier, reaction);
+                        None
+                    }
                     TimelineItemAction::SubmitEdit => {
                         let event_id = item.event_id()?;
                         let event_id = (*event_id).clone();
@@ -926,11 +921,8 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         cancel_editing(&self.room_id);
                         self.editing_item = None;
 
-                        Some(TimelineAction::Run(Task::future(async move {
-                            if let Err(e) = timeline.edit_message(event_id, text).await {
-                                tracing::warn!("Failed to edit message: {}", e);
-                            }
-                        })))
+                        timeline.spawn_message_edit(event_id, text);
+                        None
                     }
                     TimelineItemAction::CancelEdit => {
                         cancel_editing(&self.room_id);

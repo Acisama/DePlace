@@ -22,7 +22,7 @@ mod state;
 
 #[derive(Clone)]
 pub struct Timeline {
-    inner: Arc<DePlaceTimelineInner>,
+    pub(crate) inner: Arc<DePlaceTimelineInner>,
 }
 
 impl std::fmt::Debug for Timeline {
@@ -31,12 +31,13 @@ impl std::fmt::Debug for Timeline {
     }
 }
 
-struct DePlaceTimelineInner {
-    timeline: Arc<SdkTimeline>,
-    room_id: Arc<OwnedRoomId>,
-    own_user_id: OwnedUserId,
-    state: AppState,
-    room: DePlaceRoom,
+pub(crate) struct DePlaceTimelineInner {
+    pub(crate) timeline: Arc<SdkTimeline>,
+    pub(crate) room_id: Arc<OwnedRoomId>,
+    pub(crate) own_user_id: OwnedUserId,
+    pub(crate) state: AppState,
+    pub(crate) room: DePlaceRoom,
+    pub(crate) handle: tokio::runtime::Handle,
 }
 
 enum TimelineUpdate {
@@ -54,6 +55,7 @@ impl Timeline {
         own_user_id: OwnedUserId,
         state: AppState,
         room: DePlaceRoom,
+        handle: tokio::runtime::Handle,
     ) -> (
         Self,
         impl Stream<Item = Vec<VectorDiff<Arc<TimelineEvent>>>>,
@@ -67,6 +69,7 @@ impl Timeline {
                 own_user_id,
                 state,
                 room,
+                handle,
             }),
         };
         tl.spawn_update_task(sender);
@@ -201,15 +204,18 @@ pub async fn build_timelines(
         }
     };
 
+    let handle = state.inner.tokio_handle.clone();
+
     let (timeline, updates) = Timeline::new(
         live,
         room_id.clone(),
         own_user_id.clone(),
         state.clone(),
         room.clone(),
+        handle.clone(),
     );
     let (pinned_timeline, pinned_updates) =
-        Timeline::new(pinned, room_id.clone(), own_user_id, state, room);
+        Timeline::new(pinned, room_id.clone(), own_user_id, state, room, handle);
 
     tracing::debug!("Subscribed to timeline for room {}", room_id);
 

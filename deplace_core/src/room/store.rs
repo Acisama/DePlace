@@ -44,6 +44,7 @@ impl RoomStore {
         last_server_order: ServerOrderContent,
         own_device: Arc<UserDevice>,
         cache: Arc<ImageCache>,
+        handle: tokio::runtime::Handle,
     ) -> Self {
         let rooms = client.rooms();
         let own_handle = CallParticipantHandle::default();
@@ -63,6 +64,7 @@ impl RoomStore {
                         own_handle.clone(),
                         &cache,
                         true,
+                        handle.clone(),
                     ),
                 )
             })
@@ -250,6 +252,7 @@ impl RoomStore {
                     self.own_handle.clone(),
                     &self.cache,
                     false,
+                    self.handle.clone(),
                 );
                 e.insert(room.clone());
                 (room, true)

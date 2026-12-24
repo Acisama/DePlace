@@ -397,14 +397,10 @@ impl NotificationManager {
                 },
                 NotificationResponse::Default => {
                     tracing::trace!("Notification in room {} clicked", room_id);
-                    state
-                        .set_active_server(
-                            state
-                                .set_active_room(state.room_store_ref().get_room_by_id(&room_id))
-                                .await,
-                            false,
-                        )
-                        .await;
+                    state.set_active_server(
+                        state.set_active_room(state.room_store_ref().get_room_by_id(&room_id)),
+                        false,
+                    );
 
                     // Convert socket identifier for interprocess
                     let socket_name = match SOCKET_NAME.to_ns_name::<GenericNamespaced>() {

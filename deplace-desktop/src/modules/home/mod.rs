@@ -381,30 +381,23 @@ impl Home {
         None
     }
 
-    fn set_active_server_task(&mut self, server: ActiveServer) -> Option<HomeAction> {
+    fn set_active_server(&mut self, server: ActiveServer) -> Option<HomeAction> {
         let state = self.state.clone();
-        Some(HomeAction::Run(Task::future(async move {
-            state.set_active_server(server, true).await;
-        })))
+        state.set_active_server(server, true);
+        None
     }
 
-    fn set_active_room_and_server_task(&mut self, server: DePlaceRoom) -> Option<HomeAction> {
+    fn set_active_room_and_server(&mut self, server: DePlaceRoom) -> Option<HomeAction> {
         let state = self.state.clone();
-        Some(HomeAction::Run(Task::future(async move {
-            state
-                .set_active_server(ActiveServer::Server(Box::new(server.clone())), false)
-                .await;
-            state.set_active_room(Some(server)).await;
-        })))
+        state.set_active_server(ActiveServer::Server(Box::new(server.clone())), false);
+        state.set_active_room(Some(server));
+        None
     }
 
-    fn set_active_room_task(&mut self, room: Option<DePlaceRoom>) -> Option<HomeAction> {
+    fn set_active_room(&mut self, room: Option<DePlaceRoom>) -> Option<HomeAction> {
         let state = self.state.clone();
-        Some(HomeAction::Run(Task::future(async move {
-            state
-                .set_active_server(state.set_active_room(room).await, false)
-                .await;
-        })))
+        state.set_active_room(room);
+        None
     }
 
     fn clear_active_chat_hover(&mut self) {
@@ -504,7 +497,7 @@ impl Home {
             }
             OverlayAction::Run(task) => Some(HomeAction::Run(task)),
             OverlayAction::ExitFullscreen => Some(HomeAction::SetFullscreen(false)),
-            OverlayAction::ChangeRoom(room) => self.set_active_room_task(room),
+            OverlayAction::ChangeRoom(room) => self.set_active_room(room),
             OverlayAction::SetIsReplyingTo { item_id, room_id } => self.dispatch_to_chat(
                 room_id,
                 ChatMessage::Timeline(TimelineMessage::SetIsReplyingTo { id: item_id }),
@@ -642,8 +635,8 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                     self.overlay.open_media_overlay(media);
                     None
                 }
-                SidebarAction::ChangeRoom(room) => self.set_active_room_task(room),
-                SidebarAction::ChangeServer(server) => self.set_active_server_task(server),
+                SidebarAction::ChangeRoom(room) => self.set_active_room(room),
+                SidebarAction::ChangeServer(server) => self.set_active_server(server),
                 SidebarAction::Run(task) => Some(HomeAction::Run(task)),
                 SidebarAction::HelpHover(key) => self.set_help_hovered(key),
                 SidebarAction::OpenSettings => {
@@ -665,7 +658,7 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                     None
                 }
                 SidebarAction::SetActiveRoomAndServer(room_id) => {
-                    self.set_active_room_and_server_task(room_id)
+                    self.set_active_room_and_server(room_id)
                 }
             },
             HomeMessage::ActiveRoomChanged(Some(room)) => self.load_room(room),

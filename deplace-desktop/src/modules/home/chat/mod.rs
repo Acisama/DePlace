@@ -402,39 +402,14 @@ impl IcedWidget<ChatMessage, ChatAction> for Chat {
                 self.handle_timeline_message(TimelineMessage::KeyboardEvent(event))
             }
             ChatMessage::AcceptInvite => {
-                let room = self.room.room.clone();
-                tracing::trace!("Accepting invite for room: {}", room.room_id());
-
-                Some(ChatAction::Run(Task::future(async move {
-                    if let Err(e) = room.join().await {
-                        tracing::error!("Failed to accept invite: {:?}", e);
-                    }
-                })))
+                tracing::trace!("Accepting invite for room: {}", self.room.room_id_ref());
+                self.room.spawn_join();
+                None
             }
             ChatMessage::DeclineInvite => {
-                let state = self.state.clone();
-                let room_id = self.room.room_id_ref().to_owned();
-                let sdk_room = self.room.room.clone();
-                tracing::trace!("Declining invite for room: {}", room_id);
-
-                Some(ChatAction::Run(Task::future(async move {
-                    if let Err(e) = sdk_room.leave().await {
-                        tracing::error!("Failed to decline invite: {:?}", e);
-                        return;
-                    }
-
-                    let previous_room = state
-                        .breadcrumbs()
-                        .recent_rooms()
-                        .iter()
-                        .skip_while(|id| *id != &room_id)
-                        .nth(1)
-                        .and_then(|id| state.room_store().get_room_by_id(id));
-
-                    state
-                        .set_active_server(state.set_active_room(previous_room).await, false)
-                        .await;
-                })))
+                tracing::trace!("Declining invite for room: {}", self.room.room_id_ref());
+                self.state.spawn_room_leave(self.room.clone());
+                None
             }
         }
     }

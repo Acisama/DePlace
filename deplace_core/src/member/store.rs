@@ -199,7 +199,6 @@ impl ProfileStore {
             let user_id = member.user_id();
             user_ids.insert(user_id.to_owned());
 
-            // Already known in this room
             if room_members.get(user_id).is_some() {
                 continue;
             }
@@ -208,12 +207,12 @@ impl ProfileStore {
             let profile_data = ProfileData::from_room_member(member, &self.thumbnail_cache, true);
             let room_data = Arc::new(Shared::new(profile_data));
 
-            let member = Member {
-                user_id: Arc::new(user_id.to_owned()),
-                room_id: Arc::new(room_id.to_owned()),
+            let member = Member::new(
+                Arc::new(user_id.to_owned()),
+                Arc::new(room_id.to_owned()),
                 room_data,
                 user_data,
-            };
+            );
 
             new_members.push(member);
         }

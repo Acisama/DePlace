@@ -87,12 +87,12 @@ impl RoomMembers {
         match self.by_id.entry((*user_id).clone()) {
             Entry::Occupied(e) => (e.get().clone(), false),
             Entry::Vacant(e) => {
-                let m = Member {
-                    room_data: Arc::new(Shared::new(ProfileData::new(user_id.clone()))),
-                    room_id: self.room_id.clone(),
-                    user_id,
+                let m = Member::new(
+                    user_id.clone(),
+                    self.room_id.clone(),
+                    Arc::new(Shared::new(ProfileData::new(user_id.clone()))),
                     user_data,
-                };
+                );
                 e.insert(m.clone());
                 (m, true)
             }

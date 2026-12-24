@@ -212,7 +212,7 @@ pub(crate) struct AppStateInner {
     pub own_device: Arc<UserDevice>,
     pub settings: Settings,
 
-    handle: tokio::runtime::Handle,
+    pub(crate) tokio_handle: tokio::runtime::Handle,
 
     pub(crate) media_processor: MediaProcessor,
 
@@ -284,6 +284,9 @@ impl AppState {
 
         let image_cache = Arc::new(ImageCache::new(client.clone(), ()));
         let profile_store = Arc::new(ProfileStore::new(&client, image_cache.clone()));
+
+        let handle = tokio::runtime::Handle::current();
+
         let room_store = Arc::new(
             RoomStore::new(
                 &client,
@@ -291,6 +294,7 @@ impl AppState {
                 last_server_order,
                 own_device.clone(),
                 image_cache.clone(),
+                handle.clone(),
             )
             .await,
         );
@@ -358,7 +362,7 @@ impl AppState {
 
         Ok(Self {
             inner: Arc::new(AppStateInner {
-                handle: tokio::runtime::Handle::current(),
+                tokio_handle: handle,
                 image_cache,
 
                 video_cache: Arc::new(VideoCache::new(
@@ -408,7 +412,7 @@ impl AppState {
     }
 
     pub fn tokio_rt(&self) -> &tokio::runtime::Handle {
-        &self.inner.handle
+        &self.inner.tokio_handle
     }
 
     pub fn image_cache(&self) -> &ImageCache {
@@ -694,7 +698,7 @@ impl AppState {
     }
 
     /// Sets the active server. Also sets the active room to the server's room if `change_room` is true.
-    pub async fn set_active_server(&self, server: ActiveServer, change_room: bool) {
+    pub fn set_active_server(&self, server: ActiveServer, change_room: bool) {
         tracing::trace!(
             "Setting active server: {:?}",
             server
@@ -737,7 +741,7 @@ impl AppState {
             };
 
             if change_room {
-                self.set_active_room(new_room).await;
+                self.set_active_room(new_room);
             }
         }
     }
@@ -745,7 +749,7 @@ impl AppState {
     /// Set the currently focused room. This function als takes care of updating the breadcrumbs and active server
     ///
     /// Returns the new server if it changed
-    pub async fn set_active_room(&self, room: Option<DePlaceRoom>) -> ActiveServer {
+    pub fn set_active_room(&self, room: Option<DePlaceRoom>) -> ActiveServer {
         tracing::trace!(
             "Setting active room: {:?}",
             room.as_ref().map(|r| r.room_id().to_owned())
@@ -776,7 +780,7 @@ impl AppState {
                 self.mark_room_seen(room_id.clone(), Arc::new(event_id.clone()));
 
                 let sdk_room = room.room.clone();
-                tokio::spawn(async move {
+                self.tokio_rt().spawn(async move {
                     if let Err(e) = sdk_room
                         .send_single_receipt(ReceiptType::Read, ReceiptThread::Unthreaded, event_id)
                         .await
@@ -817,7 +821,9 @@ impl AppState {
             let client = self.client();
             let breadcrumbs = self.breadcrumbs();
 
-            breadcrumbs.set(&client).await;
+            self.tokio_rt().spawn(async move {
+                breadcrumbs.set(&client).await;
+            });
         }
 
         new_server
@@ -853,9 +859,30 @@ impl AppState {
         };
 
         if let Some(room) = room {
-            self.set_active_server(ActiveServer::Home, false).await;
-            self.set_active_room(Some(room)).await;
+            self.set_active_server(ActiveServer::Home, false);
+            self.set_active_room(Some(room));
         }
+    }
+
+    // Spawns a task to leave the room and update the active room.
+    pub fn spawn_room_leave(&self, room: DePlaceRoom) {
+        let state = self.clone();
+        self.inner.tokio_handle.spawn(async move {
+            if !room.leave().await {
+                tracing::error!("Failed to decline invite");
+                return;
+            }
+
+            let previous_room = state
+                .breadcrumbs()
+                .recent_rooms()
+                .iter()
+                .skip_while(|id| *id != room.room_id_ref())
+                .nth(1)
+                .and_then(|id| state.room_store().get_room_by_id(id));
+
+            state.set_active_server(state.set_active_room(previous_room), false);
+        });
     }
 }
 

@@ -1,7 +1,10 @@
 use chrono_tz::Tz;
 use deplace_core::{
     keybinds::Keybinds,
-    matrix_api::{attachments::MatrixAttachment, messages::RoomSendingExt},
+    matrix_api::{
+        attachments::MatrixAttachment,
+        messages::{AttachmentUpload, AttachmentUploadStatus},
+    },
     settings::{DataSizeUnit, DateFormat, HourFormat},
     state::media_fetcher::MediaProcessor,
     timeline::{Timeline, event::message::Message},
@@ -10,18 +13,15 @@ use iced::{
     Alignment,
     Length::{self, Shrink},
     border::{Radius, radius},
-    futures::SinkExt,
     widget::{Id, operation, text::LineHeight, text_editor},
 };
 use image::ImageReader;
 use macros::iced_cache;
-use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
     path::PathBuf,
 };
-use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use crate::{
@@ -54,20 +54,14 @@ pub struct Attachment {
     pending: bool,
     /// Set while the attachment is in the send queue, so its chip can show
     /// upload progress and leave once the upload finished.
-    upload: Option<UploadState>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct UploadState {
-    current: usize,
-    total: usize,
+    upload: Option<AttachmentUpload>,
 }
 
 impl Hash for Attachment {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.id.hash(state);
         self.pending.hash(state);
-        self.upload.map(|u| (u.current, u.total)).hash(state);
+        self.upload.as_ref().map(|u| u.status()).hash(state);
         self.attachment.filename.hash(state);
         self.attachment.mime_type.hash(state);
     }
@@ -314,120 +308,15 @@ fn attachment_task(attachment: Option<MatrixAttachment>) -> Task<InputMessage> {
     })
 }
 
-/// Queues one attachment and streams its upload progress into the input bar.
-///
-/// Subscribing happens before queueing, so a tiny upload cannot finish in
-/// between and leave its chip stuck forever.
-fn attachment_upload_task(
-    timeline: Timeline,
-    id: Uuid,
-    attachment: MatrixAttachment,
-    replies_to: Option<Arc<OwnedEventId>>,
-) -> Task<InputMessage> {
-    Task::stream(iced::stream::channel::<InputMessage>(
-        64,
-        move |mut output: iced::futures::channel::mpsc::Sender<InputMessage>| async move {
-            macro_rules! emit {
-                ($msg:expr) => {
-                    if output.send($msg).await.is_err() {
-                        return;
-                    }
-                };
-            }
-
-            let queue = timeline.room().send_queue();
-
-            let started = std::time::Instant::now();
-            let (_echoes, mut rx) = match queue.subscribe().await {
-                Ok(subscribed) => subscribed,
-                Err(e) => {
-                    tracing::warn!("Failed to subscribe to send queue: {}", e);
-                    emit!(InputMessage::UploadFailed(id));
-                    return;
-                }
-            };
-
-            let txn_id = match timeline
-                .send_deplace_attachment(attachment, replies_to.map(|id| (*id).clone()), None)
-                .await
-            {
-                Ok(txn_id) => txn_id,
-                Err(e) => {
-                    tracing::warn!("Failed to queue attachment: {}", e);
-                    emit!(InputMessage::UploadFailed(id));
-                    return;
-                }
-            };
-            tracing::info!(
-                id = %id,
-                queue_ms = started.elapsed().as_millis() as u64,
-                "attachment queued, waiting for upload progress"
-            );
-
-            loop {
-                match rx.recv().await {
-                    Ok(RoomSendQueueUpdate::MediaUpload {
-                        related_to,
-                        progress,
-                        ..
-                    }) if related_to == txn_id => {
-                        tracing::info!(
-                            id = %id,
-                            elapsed_ms = started.elapsed().as_millis() as u64,
-                            current = progress.current,
-                            total = progress.total,
-                            "media upload progress"
-                        );
-                        emit!(InputMessage::UploadProgress(
-                            id,
-                            progress.current,
-                            progress.total,
-                        ));
-
-                        // The send queue uploads first and sends the event right
-                        // after, so full progress means the chip can leave now.
-                        if progress.total > 0 && progress.current >= progress.total {
-                            emit!(InputMessage::UploadDone(id));
-                            return;
-                        }
-                    }
-                    Ok(RoomSendQueueUpdate::SentEvent { transaction_id, .. })
-                        if transaction_id == txn_id =>
-                    {
-                        tracing::info!(
-                            id = %id,
-                            elapsed_ms = started.elapsed().as_millis() as u64,
-                            "attachment upload sent"
-                        );
-                        emit!(InputMessage::UploadDone(id));
-                        return;
-                    }
-                    Ok(RoomSendQueueUpdate::SendError {
-                        transaction_id,
-                        error,
-                        ..
-                    }) if transaction_id == txn_id => {
-                        tracing::warn!(
-                            id = %id,
-                            elapsed_ms = started.elapsed().as_millis() as u64,
-                            "Attachment upload failed: {}",
-                            error
-                        );
-                        emit!(InputMessage::UploadFailed(id));
-                        return;
-                    }
-                    Ok(_) => {}
-                    Err(RecvError::Lagged(n)) => {
-                        tracing::warn!("Missed {n} send queue updates for an upload");
-                        // Keep going; only completion matters now, and progress
-                        // will be corrected by the next MediaUpload update.
-                    }
-                    Err(_) => {
-                        emit!(InputMessage::UploadFailed(id));
-                        return;
-                    }
-                }
-            }
+/// Wakes the input bar whenever an attachment's upload status changes;
+/// `view()` re-reads the status straight off `handle` on the next render, so
+/// nothing but the wake-up needs to flow through this message.
+fn attachment_upload_task(id: Uuid, handle: AttachmentUpload) -> Task<InputMessage> {
+    Task::stream(iced::futures::stream::unfold(
+        handle.watch(),
+        move |mut rx| async move {
+            rx.changed().await.ok()?;
+            Some((InputMessage::UploadTick(id), rx))
         },
     ))
 }
@@ -448,9 +337,7 @@ pub enum InputMessage {
     Paste,
     AttachmentReady(Uuid, MatrixAttachment),
     AttachmentFailed(Uuid),
-    UploadProgress(Uuid, usize, usize),
-    UploadDone(Uuid),
-    UploadFailed(Uuid),
+    UploadTick(Uuid),
     RemoveAttachment(usize),
     OpenEmojiPicker(Point, iced::overlay::Position),
     EmojiPicked(Arc<String>),
@@ -723,31 +610,24 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                 self.attachments.retain(|a| a.id != id);
                 None
             }
-            InputMessage::UploadProgress(id, current, total) => {
-                if let Some(attachment) = self.attachments.iter_mut().find(|a| a.id == id) {
-                    // Progress never goes backwards (e.g. a thumbnail whose
-                    // bytes land after the file finished).
-                    let previous = match attachment.upload {
-                        Some(state) => state.current,
-                        None => 0,
-                    };
-                    attachment.upload = Some(UploadState {
-                        current: current.max(previous),
-                        total,
-                    });
+            InputMessage::UploadTick(id) => {
+                let attachment = self.attachments.iter_mut().find(|a| a.id == id)?;
+                let status = attachment.upload.as_ref().map(|u| u.status())?;
+
+                match *status {
+                    AttachmentUploadStatus::Done => {
+                        self.attachments.retain(|a| a.id != id);
+                        Some(InputAction::Perform(self.focus()))
+                    }
+                    // Keep the chip so the user can retry with another Enter.
+                    AttachmentUploadStatus::Failed => {
+                        attachment.upload = None;
+                        None
+                    }
+                    AttachmentUploadStatus::Queued | AttachmentUploadStatus::Progress { .. } => {
+                        None
+                    }
                 }
-                None
-            }
-            InputMessage::UploadDone(id) => {
-                self.attachments.retain(|a| a.id != id);
-                Some(InputAction::Perform(self.focus()))
-            }
-            InputMessage::UploadFailed(id) => {
-                // Keep the chip so the user can retry with another Enter.
-                if let Some(attachment) = self.attachments.iter_mut().find(|a| a.id == id) {
-                    attachment.upload = None;
-                }
-                None
             }
             InputMessage::AttachmentPreview(id, handle) => {
                 for attachment in &mut self.attachments {
@@ -810,33 +690,27 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         return true;
                     }
 
-                    let total = attachment.attachment.data.len();
                     let id = attachment.id;
                     let to_send = attachment.attachment.clone();
                     let replies_to = first_reply.take();
-                    attachment.upload = Some(UploadState { current: 0, total });
 
-                    upload_tasks.push(attachment_upload_task(
-                        timeline.clone(),
-                        id,
-                        to_send,
-                        replies_to,
-                    ));
+                    let handle = timeline
+                        .spawn_attachment_upload(to_send, replies_to.map(|id| (*id).clone()));
+                    upload_tasks.push(attachment_upload_task(id, handle.clone()));
+                    attachment.upload = Some(handle);
                     true
                 });
 
-                let text_task = Task::future({
-                    let timeline = timeline.clone();
-                    async move {
-                        if let Some(text) = text
-                            && let Err(e) = timeline
-                                .send_message(text, replying_to.map(|id| (*id).clone()))
-                                .await
-                        {
-                            tracing::warn!("Failed to send message: {}", e);
-                        }
-                    }
-                });
+                let text_task = if let Some(text) = text {
+                    Task::future(async move {
+                        let timeline = timeline.clone();
+                        timeline
+                            .send_message(text, replying_to.map(|id| (*id).clone()))
+                            .await;
+                    })
+                } else {
+                    Task::done(())
+                };
 
                 Some(InputAction::SendMessage(Task::batch([
                     text_task.map(|()| ChatMessage::None),
@@ -991,56 +865,65 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
 
                         // While uploading, dim the chip and pin an upload
                         // progress bar to its bottom edge.
-                        let image: Element<'static, InputMessage> = match attachment.upload {
-                            Some(upload) => {
-                                let ratio = if upload.total > 0 {
-                                    (upload.current as f32 / upload.total as f32).clamp(0.0, 1.0)
-                                } else {
-                                    0.0
-                                };
+                        let image: Element<'static, InputMessage> =
+                            match attachment.upload.as_ref().map(|u| u.status()) {
+                                Some(status) => {
+                                    let (current, total) = match *status {
+                                        AttachmentUploadStatus::Progress { current, total } => {
+                                            (current, total)
+                                        }
+                                        _ => (0, 0),
+                                    };
+                                    let ratio = if total > 0 {
+                                        (current as f32 / total as f32).clamp(0.0, 1.0)
+                                    } else {
+                                        0.0
+                                    };
 
-                                w::stack![
-                                    image,
-                                    w::container(
-                                        w::progress_bar(0.0..=1.0, ratio).girth(4.0).style(
-                                            move |_| {
-                                                w::progress_bar::Style {
-                                                    background: theme.solid_bg.to_iced().into(),
-                                                    bar: theme.accent.to_iced().into(),
-                                                    border: Border::default(),
+                                    w::stack![
+                                        image,
+                                        w::container(
+                                            w::progress_bar(0.0..=1.0, ratio).girth(4.0).style(
+                                                move |_| {
+                                                    w::progress_bar::Style {
+                                                        background: theme.solid_bg.to_iced().into(),
+                                                        bar: theme.accent.to_iced().into(),
+                                                        border: Border::default(),
+                                                    }
                                                 }
+                                            ),
+                                        )
+                                        .width(size)
+                                        .height(size)
+                                        .padding(iced::Padding {
+                                            top: 0.0,
+                                            right: 4.0,
+                                            bottom: 4.0,
+                                            left: 4.0,
+                                        })
+                                        .align_y(iced::alignment::Vertical::Bottom)
+                                        .style(move |_| {
+                                            w::container::Style {
+                                                background: Some(
+                                                    theme.solid_bg.set_alpha(0.75).to_iced().into(),
+                                                ),
+                                                border: Border {
+                                                    radius: structure
+                                                        .semi_large_border_radius()
+                                                        .into(),
+                                                    ..Default::default()
+                                                },
+                                                ..Default::default()
                                             }
-                                        ),
-                                    )
+                                        }),
+                                    ]
+                                    .clip(true)
                                     .width(size)
                                     .height(size)
-                                    .padding(iced::Padding {
-                                        top: 0.0,
-                                        right: 4.0,
-                                        bottom: 4.0,
-                                        left: 4.0,
-                                    })
-                                    .align_y(iced::alignment::Vertical::Bottom)
-                                    .style(move |_| {
-                                        w::container::Style {
-                                            background: Some(
-                                                theme.solid_bg.set_alpha(0.75).to_iced().into(),
-                                            ),
-                                            border: Border {
-                                                radius: structure.semi_large_border_radius().into(),
-                                                ..Default::default()
-                                            },
-                                            ..Default::default()
-                                        }
-                                    }),
-                                ]
-                                .clip(true)
-                                .width(size)
-                                .height(size)
-                                .boxed()
-                            }
-                            None => image,
-                        };
+                                    .boxed()
+                                }
+                                None => image,
+                            };
 
                         help_view
                             .call(

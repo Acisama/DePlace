@@ -1,5 +1,6 @@
 use std::{
     hash::{Hash, Hasher},
+    ops::Deref,
     sync::Arc,
     time::SystemTime,
 };
@@ -67,16 +68,29 @@ impl DePlaceRoomType {
 
 #[derive(Clone)]
 pub struct DePlaceRoom {
+    inner: Arc<DePlaceRoomInner>,
+}
+
+impl Deref for DePlaceRoom {
+    type Target = DePlaceRoomInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+pub struct DePlaceRoomInner {
     pub room: Room,
     pub(crate) room_id: Arc<OwnedRoomId>,
     pub(crate) polyicon: PolyIcon,
-    room_type: Arc<Shared<DePlaceRoomType>>,
-    pub(crate) info: Arc<Shared<RoomInfo>>,
-    pub(crate) live: Arc<Shared<RoomLive>>,
+    room_type: Shared<DePlaceRoomType>,
+    pub(crate) info: Shared<RoomInfo>,
+    pub(crate) live: Shared<RoomLive>,
     pub(crate) members: Arc<RoomMembers>,
     pub(crate) call: Arc<RoomCall>,
 
     pub(crate) own_handle: CallParticipantHandle,
+    pub(crate) tokio_handle: tokio::runtime::Handle,
 }
 
 impl std::fmt::Debug for DePlaceRoom {
@@ -96,20 +110,24 @@ impl DePlaceRoom {
         own_handle: CallParticipantHandle,
         cache: &ImageCache,
         eagerly_load: bool,
+        handle: tokio::runtime::Handle,
     ) -> Self {
         let room_id = room.room_id();
         let members = profile_store.get_members(room_id);
 
         Self {
-            polyicon: PolyIcon::from(room_id.as_str()),
-            room_id: Arc::new(room_id.to_owned()),
-            room: room.clone(),
-            room_type: Arc::new(Shared::new(DePlaceRoomType::new(room))),
-            info: Arc::new(Shared::new(RoomInfo::new(room, cache, eagerly_load))),
-            live: Arc::new(Shared::new(RoomLive::new(room))),
-            members,
-            call: Arc::new(RoomCall::new(own_device, own_handle.clone())),
-            own_handle,
+            inner: Arc::new(DePlaceRoomInner {
+                polyicon: PolyIcon::from(room_id.as_str()),
+                room_id: Arc::new(room_id.to_owned()),
+                room: room.clone(),
+                room_type: Shared::new(DePlaceRoomType::new(room)),
+                info: Shared::new(RoomInfo::new(room, cache, eagerly_load)),
+                live: Shared::new(RoomLive::new(room)),
+                members,
+                call: Arc::new(RoomCall::new(own_device, own_handle.clone())),
+                own_handle,
+                tokio_handle: handle,
+            }),
         }
     }
 
@@ -287,5 +305,35 @@ impl DePlaceRoom {
         } else {
             None
         }
+    }
+
+    pub async fn join(&self) -> bool {
+        if let Err(e) = self.room.join().await {
+            tracing::error!("Failed to join room: {e}");
+            return false;
+        }
+        true
+    }
+
+    pub fn spawn_join(&self) {
+        let room = self.clone();
+        self.tokio_handle.spawn(async move {
+            room.join().await;
+        });
+    }
+
+    pub async fn leave(&self) -> bool {
+        if let Err(e) = self.room.leave().await {
+            tracing::error!("Failed to leave room: {e}");
+            return false;
+        }
+        true
+    }
+
+    pub fn spawn_leave(&self) {
+        let room = self.clone();
+        self.tokio_handle.spawn(async move {
+            room.leave().await;
+        });
     }
 }
