@@ -916,6 +916,9 @@ pub enum SidebarHelpKey {
     ServerName,
     Channel(usize),
 
+    AddUserButton,
+    ServerHomeButton,
+
     MuteIcon,
     LiveIcon,
     SilentIcon,

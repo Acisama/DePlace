@@ -388,6 +388,16 @@ impl Home {
         })))
     }
 
+    fn set_active_room_and_server_task(&mut self, server: DePlaceRoom) -> Option<HomeAction> {
+        let state = self.state.clone();
+        Some(HomeAction::Run(Task::future(async move {
+            state
+                .set_active_server(ActiveServer::Server(Box::new(server.clone())), false)
+                .await;
+            state.set_active_room(Some(server)).await;
+        })))
+    }
+
     fn set_active_room_task(&mut self, room: Option<DePlaceRoom>) -> Option<HomeAction> {
         let state = self.state.clone();
         Some(HomeAction::Run(Task::future(async move {
@@ -652,6 +662,9 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 SidebarAction::ShowProfile { member, bounds } => {
                     self.overlay.open_profile(member, bounds);
                     None
+                }
+                SidebarAction::SetActiveRoomAndServer(room_id) => {
+                    self.set_active_room_and_server_task(room_id)
                 }
             },
             HomeMessage::ActiveRoomChanged(Some(room)) => self.load_room(room),

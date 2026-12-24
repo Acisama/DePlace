@@ -32,6 +32,7 @@ impl HelpOverMessage for SidebarMessage {
 pub enum SidebarAction {
     ChangeRoom(Option<DePlaceRoom>),
     ChangeServer(ActiveServer),
+    SetActiveRoomAndServer(DePlaceRoom),
     Run(Task<()>),
     HelpHover(Option<HelpKey>),
     OpenSettings,
@@ -90,6 +91,9 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 }
                 ChannelsAction::OpenMediaOverlay(media) => {
                     Some(SidebarAction::OpenMediaOverlay(media))
+                }
+                ChannelsAction::SetActiveRoomAndServer(room) => {
+                    Some(SidebarAction::SetActiveRoomAndServer(room))
                 }
             },
             SidebarMessage::Account(msg) => match self.account.update(msg)? {

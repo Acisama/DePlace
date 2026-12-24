@@ -37,6 +37,7 @@ pub enum ChannelsMessage {
     #[default]
     None,
     SetActiveRoom(DePlaceRoom),
+    SetActiveRoomAndServer(DePlaceRoom),
     ToggleCategory(Arc<OwnedRoomId>),
     RoomHovered(Arc<OwnedRoomId>),
     RoomUnhovered(Arc<OwnedRoomId>),
@@ -79,6 +80,7 @@ impl OpenMediaOverlayExt for ChannelsMessage {
 
 pub enum ChannelsAction {
     SetActiveRoom(DePlaceRoom),
+    SetActiveRoomAndServer(DePlaceRoom),
     HelpHover(Option<HelpKey>),
     ShowProfile { member: Member, bounds: Rectangle },
     ParticipantMenu(ContextMenu),
@@ -150,6 +152,9 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
         match msg {
             ChannelsMessage::OpenMediaOverlay(media) => {
                 Some(ChannelsAction::OpenMediaOverlay(media))
+            }
+            ChannelsMessage::SetActiveRoomAndServer(room_id) => {
+                Some(ChannelsAction::SetActiveRoomAndServer(room_id))
             }
             ChannelsMessage::JoinCall(room) => {
                 // Only call rooms join on double click, and only when we
@@ -276,52 +281,78 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
 
         let padding = (structure.header.height - structure.large_font_size) / 2.0;
 
-        let icon = move |icon: &'static str| {
-            w::container(
-                animated_button(phosphor_icon(icon))
-                    .style(
-                        ButtonStyle::default()
-                            .text_colors(theme.colors.success, theme.solid_bg)
-                            .backgrounds(
-                                Some(theme.colors.success.scale_alpha(0.3)),
-                                Some(theme.colors.success),
-                            )
-                            .normal_border_on_hover(
-                                border::rounded(structure.large_font_size * 1.3 * 0.5),
-                                |border| border.rounded(structure.large_font_size * 1.3 * 0.25),
-                            ),
-                    )
-                    .padding(structure.small_gap / 2.0)
-                    .center(structure.large_font_size * 1.3)
-                    .always_hoverable(true),
-            )
-            .padding(padding::right(padding))
-        };
-
         let name = pan(weighted_text(active_server_name, Weight::Bold)
             .size(structure.large_font_size)
             .color(theme.text.normal)
             .wrapping(text::Wrapping::None)
             .center()
             .align_x(w::text::Alignment::Left)
-            .height(Fill));
+            .height(Fill))
+        .width(Fill);
 
-        let header = if active_server.is_home() {
-            w::row![
-                name,
-                Space::new().width(Fill),
-                icon(phosphor_svgs::icon::user_plus::REGULAR)
-            ]
-            .align_y(Alignment::Center)
-            .height(structure.header.height)
-            .padding(padding::left(padding))
-            .boxed()
-        } else {
-            w::container(name)
-                .padding(padding::left(padding))
-                .center_y(structure.header.height)
+        let header = w::row![
+            name,
+            if let Some(server) = active_server.as_server().cloned() {
+                w::container(
+                    help_view.call(
+                        SidebarHelpKey::ServerHomeButton,
+                        "Opens the server home view",
+                        themed_tooltip_text(
+                            animated_button(phosphor_icon(phosphor_svgs::icon::house_simple::BOLD))
+                                .center(structure.large_font_size)
+                                .style(ButtonStyle::default().standard_text_color(theme))
+                                .on_press(ChannelsMessage::SetActiveRoomAndServer(server)),
+                            "Server home view",
+                            structure,
+                            theme,
+                        ),
+                    ),
+                )
+                .padding(padding::right(padding).left(structure.small_gap))
                 .boxed()
-        };
+            } else {
+                w::container(
+                    help_view
+                        .call(
+                            SidebarHelpKey::AddUserButton,
+                            "Start a chat with a user",
+                            themed_tooltip_text(
+                                animated_button(phosphor_icon(
+                                    phosphor_svgs::icon::user_plus::REGULAR,
+                                ))
+                                .style(
+                                    ButtonStyle::default()
+                                        .text_colors(theme.colors.success, theme.solid_bg)
+                                        .backgrounds(
+                                            Some(theme.colors.success.scale_alpha(0.3)),
+                                            Some(theme.colors.success),
+                                        )
+                                        .normal_border_on_hover(
+                                            border::rounded(structure.large_font_size * 1.3 * 0.5),
+                                            |border| {
+                                                border
+                                                    .rounded(structure.large_font_size * 1.3 * 0.25)
+                                            },
+                                        ),
+                                )
+                                .padding(structure.small_gap / 2.0)
+                                .center(structure.large_font_size * 1.3)
+                                .always_hoverable(true),
+                                "Start a new chat",
+                                structure,
+                                theme,
+                            ),
+                        )
+                        .boxed(),
+                )
+                .padding(padding::right(padding).left(structure.small_gap))
+                .boxed()
+            }
+        ]
+        .align_y(Alignment::Center)
+        .height(structure.header.height)
+        .padding(padding::left(padding))
+        .boxed();
 
         let content = floating_tile(
             theme,
