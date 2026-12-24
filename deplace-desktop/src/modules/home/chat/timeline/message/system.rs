@@ -27,14 +27,14 @@ pub fn render_system_event(
 
     let sender_name = move || event.sender().render_name_with_overlay(text_size);
 
-    let content = render_system_message(event.message(), theme, structure, sender_name);
+    let content = render_system_message(event.message(), theme, text_size, sender_name);
     let content = if is_hovered {
         content.push_element(
             w::text(format!(
                 " {}",
                 format_message_long_date(event.timestamp(), timezone, hour_format, date_format,)
             ))
-            .size(structure.chat.text_size)
+            .size(text_size)
             .color(theme.text.dim),
         )
     } else {
@@ -42,7 +42,7 @@ pub fn render_system_event(
     };
 
     w::row![
-        w::container(phosphor_icon(icon).size(structure.chat.text_size))
+        w::container(phosphor_icon(icon).size(text_size))
             .style(move |_| ContainerStyle::default().color(icon_color))
             .width(col_width)
             .center_x(col_width),
@@ -56,11 +56,9 @@ pub fn render_system_event(
 fn render_system_message(
     message: &SystemMessage,
     theme: Theme,
-    structure: Structure,
+    text_size: f32,
     sender_name: impl Fn() -> Element<'static, TimelineItemMessage>,
 ) -> Row<Element<'static, TimelineItemMessage>> {
-    let text_size = structure.chat.text_size;
-
     if let SystemMessage::MembershipChange(change, subject) = message
         && matches!(change.change(), Some(MembershipChange::Invited))
     {
