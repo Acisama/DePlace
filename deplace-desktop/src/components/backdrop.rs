@@ -9,26 +9,45 @@ use iced::{
 use crate::common::DePlaceWidget;
 
 /// Wraps `content` and emits `on_press` on a left click that `content`
-/// itself doesn't claim - then swallows every other mouse event instead of
-/// letting it fall through to whatever is rendered underneath.
+/// itself doesn't claim.
 ///
 /// `iced`'s own `mouse_area` only calls `shell.capture_event()` for the
-/// specific press/scroll handlers it has wired up, and never for
-/// `CursorMoved` or button releases at all. A modal built on bare
-/// `mouse_area` therefore still lets the app behind it scroll, right/middle
-/// click, and hover-highlight while the modal is open. This wrapper claims
-/// every mouse event over its bounds once `content` has had first refusal,
-/// so nothing behind it reacts at all.
+/// specific handlers it has wired up, and never for `CursorMoved` or button
+/// releases. A modal built on bare `mouse_area` therefore still lets the app
+/// behind it scroll, right/middle click and hover-highlight while it is open.
+/// This wrapper takes every mouse event over its bounds after `content` has
+/// had first refusal, so a modal blocks what is below it.
 pub struct Backdrop<Message, Content: DePlaceWidget<Message>> {
     content: Content,
     on_press: Message,
+    popup: bool,
 }
 
 pub fn backdrop<Message: Clone, Content: DePlaceWidget<Message>>(
     content: Content,
     on_press: Message,
 ) -> Backdrop<Message, Content> {
-    Backdrop { content, on_press }
+    Backdrop {
+        content,
+        on_press,
+        popup: false,
+    }
+}
+
+/// Same, but only the left click that lands on `content` belongs to it, every
+/// other click closes it and still reaches the layer below.
+///
+/// A context menu needs this, otherwise it blocks what is below it and no
+/// second menu could be opened while it is shown.
+pub fn popup_backdrop<Message: Clone, Content: DePlaceWidget<Message>>(
+    content: Content,
+    on_press: Message,
+) -> Backdrop<Message, Content> {
+    Backdrop {
+        content,
+        on_press,
+        popup: true,
+    }
 }
 
 impl<Message, Content: DePlaceWidget<Message>> iced::advanced::widget::Meta
@@ -81,12 +100,14 @@ impl<Message: Clone, Content: DePlaceWidget<Message>> Widget<Message, Theme, Ren
             return;
         }
 
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
-            shell.publish(self.on_press.clone());
-        }
-
-        if matches!(event, Event::Mouse(_)) {
-            shell.capture_event();
+        match event {
+            // A click outside closes a popup, a click on it belongs to it.
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                shell.publish(self.on_press.clone());
+                shell.capture_event();
+            }
+            Event::Mouse(_) if !self.popup => shell.capture_event(),
+            _ => {}
         }
     }
 
@@ -131,6 +152,12 @@ impl<Message: Clone, Content: DePlaceWidget<Message>> Widget<Message, Theme, Ren
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
+        // A popup must not claim the cursor either, otherwise the layer below
+        // stops tracking it and a right click over the popup would do nothing.
+        if self.popup {
+            return mouse::Interaction::None;
+        }
+
         let content_interaction =
             self.content
                 .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer);

@@ -437,7 +437,8 @@ impl Home {
         if let Some(action) = chat.update(msg) {
             match action {
                 ChatAction::ContextMenu(menu) => {
-                    chat.clear_hover();
+                    // The hover stays, so a right click can open another menu
+                    // while this one is displayed.
                     self.overlay.open_context_menu(*menu);
                     None
                 }

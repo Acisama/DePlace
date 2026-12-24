@@ -1,4 +1,7 @@
-use crate::{components::backdrop::backdrop, helpers::iced_clipboard_write};
+use crate::{
+    components::backdrop::{backdrop, popup_backdrop},
+    helpers::iced_clipboard_write,
+};
 use context_menu::{ContextMenuAction, ContextMenuMessage};
 use deplace_core::{state::AppState, timeline::event::TimelineEventId};
 use iced::{
@@ -444,7 +447,11 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
             ),
         };
 
-        backdrop(content, OverlayMessage::Close).boxed()
+        // A menu behaves like a popup, everything else like a modal.
+        match state {
+            OverlayState::ContextMenu(_) => popup_backdrop(content, OverlayMessage::Close).boxed(),
+            _ => backdrop(content, OverlayMessage::Close).boxed(),
+        }
     }
 }
 
