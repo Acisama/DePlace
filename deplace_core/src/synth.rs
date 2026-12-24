@@ -1,6 +1,7 @@
 use std::sync::{Arc, LazyLock};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use enumset::EnumSetType;
 use rodio::buffer::SamplesBuffer;
 use rodio::{ChannelCount, SampleRate};
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 const BASE_MIDI: i32 = 57;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash)]
+#[derive(Debug, Default, Serialize, Deserialize, Hash, EnumSetType)]
 #[serde(rename_all = "snake_case")]
 pub enum Scale {
     #[default]
@@ -33,7 +34,7 @@ impl Scale {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash)]
+#[derive(Debug, Default, Serialize, Deserialize, Hash, EnumSetType)]
 #[serde(rename_all = "snake_case")]
 pub enum Rhythm {
     #[default]
@@ -63,7 +64,7 @@ impl Rhythm {
 /// The lead voice. All of them are smooth — no noise, no hard edges — so the
 /// difference between two users is character rather than one of them sounding
 /// rougher than the rest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash)]
+#[derive(Debug, Default, Serialize, Deserialize, Hash, EnumSetType)]
 pub enum Instrument {
     #[default]
     Synth,
@@ -199,7 +200,7 @@ const CLICK_STRETCH: f32 = 2.5;
 
 const MIN_NOTE: f32 = 0.04;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, Hash, EnumSetType)]
 pub enum SignatureEvent {
     Joined,
     Left,
