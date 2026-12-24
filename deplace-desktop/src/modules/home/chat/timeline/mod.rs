@@ -48,6 +48,17 @@ pub mod message;
 
 const LIST_ID: iced::widget::Id = iced::widget::Id::new("list");
 
+/// Whether a scroll was done by the user instead of by the app or a relayout.
+fn scrolled_by_user(source: w::scrollable::Source) -> bool {
+    matches!(
+        source,
+        w::scrollable::Source::Wheel
+            | w::scrollable::Source::Touch
+            | w::scrollable::Source::Scrollbar
+            | w::scrollable::Source::AutoScroll
+    )
+}
+
 #[derive(Clone)]
 pub enum TimelineMessage {
     Item {
@@ -62,6 +73,7 @@ pub enum TimelineMessage {
     None,
     Scroll {
         position: AbsoluteOffset,
+        by_user: bool,
     },
     ScrolledFromTop(ScrollMetrics),
     ButtonsHovered {
@@ -270,6 +282,9 @@ pub struct ChatTimeline {
     /// Whether the newest messages are on screen, in which case content below
     /// them should scroll along instead of being held still.
     at_bottom: bool,
+    /// Whether the view was moved by hand, so content arriving below it should
+    /// be held. Until then a chat stays on the newest message by itself.
+    scrolled_by_user: bool,
     /// Consecutive pagination attempts that did not bring any content in, so a
     /// pagination that keeps coming back empty can't spin.
     pagination_retries: u8,
@@ -393,6 +408,7 @@ impl ChatTimeline {
             holding: None,
             hold_growth: false,
             at_bottom: true,
+            scrolled_by_user: false,
             pagination_retries: 0,
             measure_generation: next_measure_generation(),
 
@@ -1018,8 +1034,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
 
                 // Messages inserted above or below the view move the end the
                 // offset is measured from, so the view would drift up by their
-                // height. The scroll handler holds the view where it was.
-                if (prepended || appended) && !self.at_bottom {
+                // height. The scroll handler holds the view where it was, but
+                // only once it was moved by hand, since a chat that was never
+                // scrolled belongs on the newest message.
+                if (prepended || appended) && !self.at_bottom && self.scrolled_by_user {
                     self.holding = Some(self.last_translation);
                     self.hold_growth = false;
                 } else if prepended {
@@ -1106,11 +1124,15 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     None
                 }
             }
-            TimelineMessage::Scroll { position } => {
+            TimelineMessage::Scroll { position, by_user } => {
                 // Whether the newest message is on screen is measured
                 // from the list's geometry below, which every frame reports.
                 self.scroll_position = position;
                 self.pagination_retries = 0;
+
+                if by_user {
+                    self.scrolled_by_user = true;
+                }
 
                 None
             }
@@ -1573,7 +1595,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         let viewport = scroll.destination();
                         let position = viewport.absolute_offset();
 
-                        TimelineMessage::Scroll { position }
+                        TimelineMessage::Scroll {
+                            position,
+                            by_user: scrolled_by_user(scroll.source),
+                        }
                     })
                     .id(SCROLLABLE_ID),
                     self.measure_generation,
