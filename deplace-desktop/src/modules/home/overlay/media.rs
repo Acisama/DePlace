@@ -12,7 +12,6 @@ use crate::{
 use chrono_tz::Tz;
 use deplace_core::{
     formatting::format_message_long_date,
-    matrix_api::attachments::download_file_to_picked,
     media::cache::Image,
     screen_share::ScreenShareSlot,
     settings::{DataSizeUnit, DateFormat, HourFormat},
@@ -130,7 +129,6 @@ pub enum MediaOverlayAction {
     HelpHover(Option<HelpKey>),
     LeaveFullscreen,
     OpenMediaOverlay(OverlayMediaType),
-    Run(Task<()>),
 }
 
 #[iced_cache(Debug, Clone)]
@@ -235,10 +233,8 @@ impl IcedWidget<MediaOverlayMessage, MediaOverlayAction> for MediaOverlay {
             }
             MediaOverlayMessage::Close => Some(MediaOverlayAction::Close),
             MediaOverlayMessage::DownloadFile { source, filename } => {
-                let state = self.state.clone();
-                Some(MediaOverlayAction::Run(Task::future(async move {
-                    download_file_to_picked(source, filename, state).await
-                })))
+                self.state.download_file_to_picked(source, filename);
+                None
             }
         }
     }

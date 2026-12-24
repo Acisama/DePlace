@@ -49,7 +49,6 @@ impl OpenMediaOverlayExt for ServerColumnMessage {
 pub enum ServerColumnAction {
     SetActiveServer(ActiveServer),
     SetActiveDm(DePlaceRoom),
-    Run(Task<()>),
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
     OpenQuickselect,
@@ -129,9 +128,10 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 {
                     let new_order = self.room_store.reorder_servers(index, target_index);
                     let client = self.state.client();
-                    Some(ServerColumnAction::Run(
-                        Task::future(async move { new_order.set(&client).await }).discard(),
-                    ))
+                    self.state
+                        .tokio_rt()
+                        .spawn(async move { new_order.set(&client).await });
+                    None
                 } else {
                     None
                 }

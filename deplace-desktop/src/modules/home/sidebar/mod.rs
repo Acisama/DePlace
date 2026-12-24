@@ -33,7 +33,6 @@ pub enum SidebarAction {
     ChangeRoom(Option<DePlaceRoom>),
     ChangeServer(ActiveServer),
     SetActiveRoomAndServer(DePlaceRoom),
-    Run(Task<()>),
     HelpHover(Option<HelpKey>),
     OpenSettings,
     OpenQuickselect,
@@ -77,7 +76,6 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 ServerColumnAction::SetActiveDm(room) => {
                     Some(SidebarAction::ChangeRoom(Some(room)))
                 }
-                ServerColumnAction::Run(task) => Some(SidebarAction::Run(task)),
                 ServerColumnAction::HelpHover(key) => Some(SidebarAction::HelpHover(key)),
                 ServerColumnAction::OpenQuickselect => Some(SidebarAction::OpenQuickselect),
             },

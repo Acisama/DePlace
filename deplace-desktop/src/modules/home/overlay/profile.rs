@@ -11,7 +11,7 @@ use super::OverlayMediaType;
 #[derive(Debug, Clone)]
 pub enum ProfileMessage {
     CopyUserId(String),
-    CreateDm(OwnedUserId),
+    CreateDm(Arc<OwnedUserId>),
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -29,7 +29,7 @@ impl OpenMediaOverlayExt for ProfileMessage {
 
 pub enum ProfileAction {
     CopyUserId(String),
-    CloseOverlayWithTask(Task<()>),
+    Close,
     OpenMediaOverlay(OverlayMediaType),
 }
 
@@ -57,13 +57,9 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
     fn update(&mut self, message: ProfileMessage) -> Option<ProfileAction> {
         match message {
             ProfileMessage::CopyUserId(id) => Some(ProfileAction::CopyUserId(id)),
-            ProfileMessage::CreateDm(id) => {
-                let state = self.state.clone();
-                Some(ProfileAction::CloseOverlayWithTask(Task::future(
-                    async move {
-                        state.change_or_create_dm(&id).await;
-                    },
-                )))
+            ProfileMessage::CreateDm(user_id) => {
+                self.state.change_or_create_dm(user_id);
+                Some(ProfileAction::Close)
             }
             ProfileMessage::OpenMediaOverlay(media) => Some(ProfileAction::OpenMediaOverlay(media)),
         }
@@ -99,7 +95,7 @@ impl IcedWidget<ProfileMessage, ProfileAction> for OverlayProfile {
                             theme,
                             structure,
                         ))
-                        .on_press(ProfileMessage::CreateDm(member.user_id().to_owned())),
+                        .on_press(ProfileMessage::CreateDm(member.user_id_arc())),
                     )
                     .padding(padding::left(structure.gap)),
                 )

@@ -298,16 +298,8 @@ impl Chat {
     }
 
     fn handle_input_action(&mut self, typing: bool) -> Option<ChatAction> {
-        if self.state.settings().send_typing_indicators.value() {
-            let room = self.room.room.clone();
-            Some(ChatAction::Run(Task::future(async move {
-                if let Err(e) = room.typing_notice(typing).await {
-                    tracing::error!("Failed to send typing notice: {e}");
-                }
-            })))
-        } else {
-            None
-        }
+        self.room.send_typing_notice(typing);
+        None
     }
 }
 

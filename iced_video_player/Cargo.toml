@@ -1,17 +1,17 @@
 [package]
 name = "iced_video_player"
+version = "0.6.0"
+# authors = ["jazzfool"]
+edition = "2024"
 description = "A convenient video player widget for Iced"
+readme = "README.md"
 homepage = "https://github.com/jazzfool/iced_video_player"
 repository = "https://github.com/jazzfool/iced_video_player"
-readme = "README.md"
+license = "MIT OR Apache-2.0"
 keywords = ["gui", "iced", "video"]
 categories = ["gui", "multimedia"]
-version = "0.6.0"
-authors = ["jazzfool"]
-edition = "2024"
-resolver = "2"
-license = "MIT OR Apache-2.0"
 exclude = [".media/test.mp4"]
+resolver = "2"
 
 [package.metadata.docs.rs]
 rustc-args = ["--cfg", "docsrs"]

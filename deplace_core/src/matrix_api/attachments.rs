@@ -302,54 +302,63 @@ fn zip_folder(
     Ok(buffer.into_inner())
 }
 
-pub async fn download_file_to_picked(source: MediaSource, filename: String, state: AppState) {
-    let Some(handle) = AsyncFileDialog::new()
-        .set_title("File destination")
-        .set_file_name(sanitize_filename(&filename))
-        .save_file()
-        .await
-    else {
-        tracing::debug!("No path to save file selected");
-        return;
-    };
+impl AppState {
+    pub fn download_file_to_picked(&self, source: MediaSource, filename: String) {
+        let state = self.clone();
+        self.tokio_rt().spawn(async move {
+            let Some(handle) = AsyncFileDialog::new()
+                .set_title("File destination")
+                .set_file_name(sanitize_filename(&filename))
+                .save_file()
+                .await
+            else {
+                tracing::debug!("No path to save file selected");
+                return;
+            };
 
-    let path = handle.path();
+            let path = handle.path();
 
-    let request = MediaRequestParameters {
-        source,
-        format: matrix_sdk::media::MediaFormat::File,
-    };
-    let media_processor = state.media_processor();
-    media_processor.add_relevant_source(&request, path.into());
+            let request = MediaRequestParameters {
+                source,
+                format: matrix_sdk::media::MediaFormat::File,
+            };
+            let media_processor = state.media_processor();
+            media_processor.add_relevant_source(&request, path.into());
 
-    let started_at = SystemTime::now();
-    let content = match state
-        .client()
-        .media()
-        .get_media_content(&request, true)
-        .await
-    {
-        Ok(content) => {
-            media_processor.ensure_download_recorded(&request, started_at, &Ok(()));
-            content
-        }
-        Err(e) => {
-            tracing::error!("Failed to download media: {}", e);
-            media_processor.ensure_download_recorded(&request, started_at, &Err(e.to_string()));
-            return;
-        }
-    };
+            let started_at = SystemTime::now();
+            let content = match state
+                .client()
+                .media()
+                .get_media_content(&request, true)
+                .await
+            {
+                Ok(content) => {
+                    media_processor.ensure_download_recorded(&request, started_at, &Ok(()));
+                    content
+                }
+                Err(e) => {
+                    tracing::error!("Failed to download media: {}", e);
+                    media_processor.ensure_download_recorded(
+                        &request,
+                        started_at,
+                        &Err(e.to_string()),
+                    );
+                    return;
+                }
+            };
 
-    let mut file = match File::create(path).await {
-        Ok(file) => file,
-        Err(e) => {
-            tracing::error!("Failed to create file: {}", e);
-            return;
-        }
-    };
+            let mut file = match File::create(path).await {
+                Ok(file) => file,
+                Err(e) => {
+                    tracing::error!("Failed to create file: {}", e);
+                    return;
+                }
+            };
 
-    if let Err(e) = file.write_all(&content).await {
-        tracing::error!("Failed to write file: {}", e);
+            if let Err(e) = file.write_all(&content).await {
+                tracing::error!("Failed to write file: {}", e);
+            }
+        });
     }
 }
 

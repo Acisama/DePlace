@@ -546,7 +546,7 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
             }
             HomeMessage::Sidebar(msg) => match self.sidebar.update(msg)? {
                 SidebarAction::JoinCall(room) => {
-                    self.state.spawn_call_leave(&room);
+                    self.state.spawn_call_join(room);
                     None
                 }
                 SidebarAction::ParticipantMenu(menu) => {
@@ -559,7 +559,6 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 }
                 SidebarAction::ChangeRoom(room) => self.set_active_room(room),
                 SidebarAction::ChangeServer(server) => self.set_active_server(server),
-                SidebarAction::Run(task) => Some(HomeAction::Run(task)),
                 SidebarAction::HelpHover(key) => self.set_help_hovered(key),
                 SidebarAction::OpenSettings => {
                     self.overlay.toggle_settings();

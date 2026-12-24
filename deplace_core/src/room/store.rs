@@ -7,11 +7,11 @@ use ruma::{
     MilliSecondsSinceUnixEpoch, OwnedRoomId, RoomId, UserId,
     events::space::child::{OriginalSyncSpaceChildEvent, SpaceChildEventContent},
 };
-use tokio::sync::watch;
+use tokio::sync::watch::{self, Receiver};
 
 use crate::{
     Shared, call::CallParticipantHandle, matrix_api::account_data::ServerOrderContent,
-    media::cache::ImageCache, member::ProfileStore, state::UserDevice,
+    media::cache::ImageCache, member::ProfileStore, settings::Settings, state::UserDevice,
 };
 
 use super::{
@@ -35,6 +35,8 @@ pub struct RoomStore {
     home_rooms: Arc<Shared<Vec<DePlaceRoom>>>,
     hierarchy: Arc<Shared<SpaceHierarchy>>,
     pub(crate) changed: watch::Sender<()>,
+
+    send_typing_notice: Receiver<bool>,
 }
 
 impl RoomStore {
@@ -45,12 +47,15 @@ impl RoomStore {
         own_device: Arc<UserDevice>,
         cache: Arc<ImageCache>,
         handle: tokio::runtime::Handle,
+        settings: &Settings,
     ) -> Self {
         let rooms = client.rooms();
         let own_handle = CallParticipantHandle::default();
         own_handle
             .participant
             .change(|p| p.encryption = crate::call::CallEncryptionState::Ok);
+
+        let send_typing_notice = settings.send_typing_indicators.watch();
 
         let room_map = rooms
             .iter()
@@ -65,6 +70,7 @@ impl RoomStore {
                         &cache,
                         true,
                         handle.clone(),
+                        send_typing_notice.clone(),
                     ),
                 )
             })
@@ -88,6 +94,7 @@ impl RoomStore {
             home_rooms: Arc::new(Shared::new(Vec::new())),
             hierarchy: Arc::new(Shared::new(SpaceHierarchy::new(last_server_order))),
             changed: watch::channel(()).0,
+            send_typing_notice,
         };
         for room in invited_rooms {
             store.spawn_room_type_fix(room.clone());
@@ -253,6 +260,7 @@ impl RoomStore {
                     &self.cache,
                     false,
                     self.handle.clone(),
+                    self.send_typing_notice.clone(),
                 );
                 e.insert(room.clone());
                 (room, true)

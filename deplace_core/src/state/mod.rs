@@ -17,7 +17,7 @@ use matrix_sdk::{
     },
 };
 use media_fetcher::MediaProcessor;
-use ruma::{RoomId, UserId};
+use ruma::RoomId;
 use tokio::sync::watch::{self, Receiver, Sender};
 
 use crate::{
@@ -295,6 +295,7 @@ impl AppState {
                 own_device.clone(),
                 image_cache.clone(),
                 handle.clone(),
+                &settings,
             )
             .await,
         );
@@ -851,17 +852,20 @@ impl AppState {
     }
 
     /// Creates a DM room or changes the active room to an existing DM room with `user_id`.
-    pub async fn change_or_create_dm(&self, user_id: &UserId) {
-        let room = if let Some(room) = self.inner.room_store.get_dm_room(user_id) {
-            Some(room)
-        } else {
-            self.inner.room_store.create_dm(user_id).await
-        };
+    pub fn change_or_create_dm(&self, user_id: Arc<OwnedUserId>) {
+        let state = self.clone();
+        self.tokio_rt().spawn(async move {
+            let room = if let Some(room) = state.inner.room_store.get_dm_room(&user_id) {
+                Some(room)
+            } else {
+                state.inner.room_store.create_dm(&user_id).await
+            };
 
-        if let Some(room) = room {
-            self.set_active_server(ActiveServer::Home, false);
-            self.set_active_room(Some(room));
-        }
+            if let Some(room) = room {
+                state.set_active_server(ActiveServer::Home, false);
+                state.set_active_room(Some(room));
+            }
+        });
     }
 
     // Spawns a task to leave the room and update the active room.

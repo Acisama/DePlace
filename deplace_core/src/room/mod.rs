@@ -8,6 +8,7 @@ use std::{
 use live::RoomLive;
 use matrix_sdk::Room;
 use ruma::{OwnedRoomId, RoomId, UserId};
+use tokio::sync::watch::Receiver;
 
 use crate::{
     ProfileLike, Shared,
@@ -91,6 +92,7 @@ pub struct DePlaceRoomInner {
 
     pub(crate) own_handle: CallParticipantHandle,
     pub(crate) tokio_handle: tokio::runtime::Handle,
+    send_typing_notice: Receiver<bool>,
 }
 
 impl std::fmt::Debug for DePlaceRoom {
@@ -103,6 +105,7 @@ impl std::fmt::Debug for DePlaceRoom {
 }
 
 impl DePlaceRoom {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         room: &Room,
         profile_store: &ProfileStore,
@@ -111,6 +114,7 @@ impl DePlaceRoom {
         cache: &ImageCache,
         eagerly_load: bool,
         handle: tokio::runtime::Handle,
+        send_typing_notice: Receiver<bool>,
     ) -> Self {
         let room_id = room.room_id();
         let members = profile_store.get_members(room_id);
@@ -127,6 +131,7 @@ impl DePlaceRoom {
                 call: Arc::new(RoomCall::new(own_device, own_handle.clone())),
                 own_handle,
                 tokio_handle: handle,
+                send_typing_notice,
             }),
         }
     }
@@ -334,6 +339,20 @@ impl DePlaceRoom {
         let room = self.clone();
         self.tokio_handle.spawn(async move {
             room.leave().await;
+        });
+    }
+
+    /// Spawns a task to send a typing notice to the room, if enabled by the settings
+    pub fn send_typing_notice(&self, typing: bool) {
+        if !*self.send_typing_notice.borrow() {
+            return;
+        }
+
+        let clone = self.clone();
+        self.tokio_handle.spawn(async move {
+            if let Err(e) = clone.room.typing_notice(typing).await {
+                tracing::error!("Failed to send typing notice: {e}");
+            }
         });
     }
 }

@@ -619,7 +619,6 @@ impl IcedWidget<InputMessage, InputAction> for ChatInput {
                         self.attachments.retain(|a| a.id != id);
                         Some(InputAction::Perform(self.focus()))
                     }
-                    // Keep the chip so the user can retry with another Enter.
                     AttachmentUploadStatus::Failed => {
                         attachment.upload = None;
                         None

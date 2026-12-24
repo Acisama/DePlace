@@ -106,7 +106,7 @@ pub enum TimelineItemAction {
     },
     DownloadFile {
         source: MediaSource,
-        file_name: Arc<String>,
+        filename: Arc<String>,
     },
     CopyText(Arc<String>),
     JoinCall,
@@ -128,7 +128,10 @@ impl MessageUpdateExt for TimelineEvent {
             }
             TimelineItemMessage::JoinCall => Some(TimelineItemAction::JoinCall),
             TimelineItemMessage::DownloadFile { source, file_name } => {
-                Some(TimelineItemAction::DownloadFile { source, file_name })
+                Some(TimelineItemAction::DownloadFile {
+                    source,
+                    filename: file_name,
+                })
             }
             TimelineItemMessage::ToggleReaction {
                 reaction,

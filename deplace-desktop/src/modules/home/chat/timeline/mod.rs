@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use chrono_tz::Tz;
 use deplace_core::PaginationDirection;
-use deplace_core::matrix_api::attachments::download_file_to_picked;
 use deplace_core::settings::{DataSizeUnit, DateFormat, HourFormat, SystemMessageType};
 use deplace_core::timeline::Timeline;
 use deplace_core::timeline::event::message::Message;
@@ -826,11 +825,10 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     TimelineItemAction::CopyText(text) => {
                         Some(TimelineAction::Run(iced_clipboard_write((*text).clone())))
                     }
-                    TimelineItemAction::DownloadFile { source, file_name } => {
-                        let state = self.state.clone();
-                        Some(TimelineAction::Run(Task::future(async move {
-                            download_file_to_picked(source, (*file_name).clone(), state).await
-                        })))
+                    TimelineItemAction::DownloadFile { source, filename } => {
+                        self.state
+                            .download_file_to_picked(source, (*filename).clone());
+                        None
                     }
                     TimelineItemAction::OpenMediaOverlay(params) => {
                         Some(TimelineAction::OpenMediaOverlay(params))

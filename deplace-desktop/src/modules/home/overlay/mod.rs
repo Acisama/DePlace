@@ -344,9 +344,9 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         ProfileAction::CopyUserId(user_id) => {
                             Some(OverlayAction::Run(iced_clipboard_write(user_id)))
                         }
-                        ProfileAction::CloseOverlayWithTask(task) => {
+                        ProfileAction::Close => {
                             self.close();
-                            Some(OverlayAction::Run(task))
+                            None
                         }
                         ProfileAction::OpenMediaOverlay(media) => {
                             Some(OverlayAction::OpenMediaOverlay(media))
@@ -367,7 +367,6 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         MediaOverlayAction::OpenMediaOverlay(media) => {
                             Some(OverlayAction::OpenMediaOverlay(media))
                         }
-                        MediaOverlayAction::Run(task) => Some(OverlayAction::Run(task)),
                     }
                 } else {
                     None

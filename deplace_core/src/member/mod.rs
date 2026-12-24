@@ -145,6 +145,10 @@ impl Member {
         &self.user_id
     }
 
+    pub fn user_id_arc(&self) -> Arc<OwnedUserId> {
+        self.user_id.clone()
+    }
+
     pub fn room_id(&self) -> &RoomId {
         &self.room_id
     }
