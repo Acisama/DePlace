@@ -177,7 +177,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 .radius(icon_size / 2.0)
                 .boxed(),
         ))
-        .padding(padding::top(structure.small_gap * 1.5));
+        .padding(padding::top(structure.small_gap * 1.5).left(structure.small_gap / 2.0));
 
         let dm_notification_pills: Vec<Element<'static, ServerColumnMessage>> = self
             .room_store
@@ -278,13 +278,13 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
             })
             .collect();
 
-        let mut column = w::column![home_icon].align_x(Alignment::Center);
+        let mut column = w::column![home_icon];
 
         if !dm_notification_pills.is_empty() {
             column = column.push_element(
                 w::column(dm_notification_pills)
                     .spacing(structure.gap)
-                    .padding(padding::top(structure.gap)),
+                    .padding(padding::top(structure.gap).left(structure.small_gap / 2.0)),
             );
         }
 
@@ -362,7 +362,25 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 .align_x(Alignment::Center)
                 .padding(padding::vertical(structure.gap)),
             )
-            .push_element(servers_with_pills)
+            .push_element(
+                w::container(servers_with_pills).padding(padding::left(structure.small_gap / 2.0)),
+            )
+            .push_element(
+                w::container(
+                    animated_button(phosphor_icon(phosphor_svgs::icon::plus_circle::FILL))
+                        .style(
+                            ButtonStyle::default()
+                                .text_colors(theme.text.dim, theme.solid_hover_bg)
+                                .backgrounds(Some(theme.solid_hover_bg), Some(theme.accent))
+                                .both_borders(border::rounded(icon_size * 0.25)),
+                        )
+                        .padding(structure.small_gap)
+                        .always_hoverable(true)
+                        .center(icon_size),
+                )
+                .padding(padding::top(structure.gap))
+                .center_x(Fill),
+            )
             .push_element(Space::new().height(Fill))
             .push_element(
                 w::container(EMPTY_WIDGET)
