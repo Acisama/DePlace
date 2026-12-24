@@ -274,6 +274,55 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
 
         let active_server_name = active_server.displayname();
 
+        let padding = (structure.header.height - structure.large_font_size) / 2.0;
+
+        let icon = move |icon: &'static str| {
+            w::container(
+                animated_button(phosphor_icon(icon))
+                    .style(
+                        ButtonStyle::default()
+                            .text_colors(theme.colors.success, theme.solid_bg)
+                            .backgrounds(
+                                Some(theme.colors.success.scale_alpha(0.3)),
+                                Some(theme.colors.success),
+                            )
+                            .normal_border_on_hover(
+                                border::rounded(structure.large_font_size * 1.3 * 0.5),
+                                |border| border.rounded(structure.large_font_size * 1.3 * 0.25),
+                            ),
+                    )
+                    .padding(structure.small_gap / 2.0)
+                    .center(structure.large_font_size * 1.3)
+                    .always_hoverable(true),
+            )
+            .padding(padding::right(padding))
+        };
+
+        let name = pan(weighted_text(active_server_name, Weight::Bold)
+            .size(structure.large_font_size)
+            .color(theme.text.normal)
+            .wrapping(text::Wrapping::None)
+            .center()
+            .align_x(w::text::Alignment::Left)
+            .height(Fill));
+
+        let header = if active_server.is_home() {
+            w::row![
+                name,
+                Space::new().width(Fill),
+                icon(phosphor_svgs::icon::user_plus::REGULAR)
+            ]
+            .align_y(Alignment::Center)
+            .height(structure.header.height)
+            .padding(padding::left(padding))
+            .boxed()
+        } else {
+            w::container(name)
+                .padding(padding::left(padding))
+                .center_y(structure.header.height)
+                .boxed()
+        };
+
         let content = floating_tile(
             theme,
             structure,
@@ -282,18 +331,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                     .call(
                         HelpKey::Sidebar(SidebarHelpKey::ServerName),
                         name_key,
-                        w::container(pan(weighted_text(active_server_name, Weight::Bold)
-                            .size(structure.large_font_size)
-                            .color(theme.text.normal)
-                            .wrapping(text::Wrapping::None)
-                            .center()
-                            .align_x(w::text::Alignment::Left)
-                            .height(Fill)))
-                        .padding(padding::left(
-                            (structure.header.height - structure.large_font_size) / 2.0
-                        ))
-                        .width(Fill)
-                        .center_y(structure.header.height),
+                        header,
                     )
                     .radius(Radius {
                         top_left: structure.outer_border_radius,

@@ -371,11 +371,11 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                         animated_button(phosphor_icon(phosphor_svgs::icon::plus_circle::FILL))
                             .style(
                                 ButtonStyle::default()
-                                    .text_colors(
-                                        theme.text.dim,
-                                        theme.solid_hover_bg.scale_alpha(0.5),
+                                    .text_colors(theme.text.dim, theme.solid_hover_bg)
+                                    .backgrounds(
+                                        Some(theme.solid_hover_bg.scale_alpha(0.75)),
+                                        Some(theme.accent),
                                     )
-                                    .backgrounds(Some(theme.solid_hover_bg), Some(theme.accent))
                                     .both_borders(border::rounded(icon_size * 0.25)),
                             )
                             .padding(structure.small_gap)
