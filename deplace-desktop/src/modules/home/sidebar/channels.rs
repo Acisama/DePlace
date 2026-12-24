@@ -13,7 +13,7 @@ use crate::{
     MONO_FONT,
     common::*,
     components::{
-        PushElement, animated_rotate,
+        PushElement,
         help_mode::SidebarHelpKey,
         link::link,
         profile::{
@@ -41,7 +41,6 @@ pub enum ChannelsMessage {
     RoomHovered(Arc<OwnedRoomId>),
     RoomUnhovered(Arc<OwnedRoomId>),
     HelpHover(Option<HelpKey>),
-    OpenQuickselect,
     ShowProfile {
         member: Member,
         bounds: Rectangle,
@@ -81,7 +80,6 @@ impl OpenMediaOverlayExt for ChannelsMessage {
 pub enum ChannelsAction {
     SetActiveRoom(DePlaceRoom),
     HelpHover(Option<HelpKey>),
-    OpenQuickselect,
     ShowProfile { member: Member, bounds: Rectangle },
     ParticipantMenu(ContextMenu),
     JoinCall(DePlaceRoom),
@@ -163,7 +161,6 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                 }
             }
             ChannelsMessage::ParticipantMenu(menu) => Some(ChannelsAction::ParticipantMenu(menu)),
-            ChannelsMessage::OpenQuickselect => Some(ChannelsAction::OpenQuickselect),
             ChannelsMessage::HelpHover(key) => Some(ChannelsAction::HelpHover(key)),
             ChannelsMessage::RoomHovered(id) => {
                 self.hovered_room_id = Some(id);
@@ -285,51 +282,18 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                     .call(
                         HelpKey::Sidebar(SidebarHelpKey::ServerName),
                         name_key,
-                        w::row![
-                            w::container(pan(weighted_text(active_server_name, Weight::Bold)
-                                .size(structure.large_font_size)
-                                .color(theme.text.normal)
-                                .wrapping(text::Wrapping::None)
-                                .center()
-                                .align_x(w::text::Alignment::Left)
-                                .height(Fill)))
-                            .padding(padding::left(
-                                (structure.header.height - structure.large_font_size) / 2.0
-                            ))
-                            .width(Fill)
-                            .center_y(Fill),
-                            w::container(
-                                help_view
-                                    .call(
-                                        HelpKey::Sidebar(SidebarHelpKey::QuickselectButton),
-                                        "Quickselect button, press to open quickselect",
-                                        themed_tooltip_text(
-                                            animated_button(animated_rotate(
-                                                phosphor_icon(phosphor_svgs::icon::compass::FILL)
-                                                    .size(
-                                                        structure.header.height
-                                                            - structure.small_gap * 3.0
-                                                    )
-                                            ))
-                                            .style(
-                                                ButtonStyle::default()
-                                                    .standard_text_color(theme)
-                                                    .both_borders(border::rounded(
-                                                        structure.inner_border_radius
-                                                    ))
-                                            )
-                                            .on_press(ChannelsMessage::OpenQuickselect)
-                                            .padding(structure.small_gap / 2.0),
-                                            "Open quick select",
-                                            structure,
-                                            theme
-                                        )
-                                    )
-                                    .radius(structure.inner_border_radius)
-                            )
-                            .padding(structure.small_gap)
-                        ]
-                        .height(structure.header.height),
+                        w::container(pan(weighted_text(active_server_name, Weight::Bold)
+                            .size(structure.large_font_size)
+                            .color(theme.text.normal)
+                            .wrapping(text::Wrapping::None)
+                            .center()
+                            .align_x(w::text::Alignment::Left)
+                            .height(Fill)))
+                        .padding(padding::left(
+                            (structure.header.height - structure.large_font_size) / 2.0
+                        ))
+                        .width(Fill)
+                        .center_y(structure.header.height),
                     )
                     .radius(Radius {
                         top_left: structure.outer_border_radius,

@@ -78,13 +78,13 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 }
                 ServerColumnAction::Run(task) => Some(SidebarAction::Run(task)),
                 ServerColumnAction::HelpHover(key) => Some(SidebarAction::HelpHover(key)),
+                ServerColumnAction::OpenQuickselect => Some(SidebarAction::OpenQuickselect),
             },
             SidebarMessage::Channels(msg) => match self.channels.update(msg)? {
                 ChannelsAction::JoinCall(room) => Some(SidebarAction::JoinCall(room)),
                 ChannelsAction::ParticipantMenu(menu) => Some(SidebarAction::ParticipantMenu(menu)),
                 ChannelsAction::SetActiveRoom(room) => Some(SidebarAction::ChangeRoom(Some(room))),
                 ChannelsAction::HelpHover(key) => Some(SidebarAction::HelpHover(key)),
-                ChannelsAction::OpenQuickselect => Some(SidebarAction::OpenQuickselect),
                 ChannelsAction::ShowProfile { member, bounds } => {
                     Some(SidebarAction::ShowProfile { member, bounds })
                 }

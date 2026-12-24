@@ -13,7 +13,7 @@ use super::pill::PillCanvas;
 use crate::{
     common::*,
     components::{
-        PushElement,
+        PushElement, animated_rotate,
         help_mode::SidebarHelpKey,
         profile::{OpenMediaOverlayExt, render_row_of_icons},
     },
@@ -31,6 +31,7 @@ pub enum ServerColumnMessage {
     ServerDragged(DragEvent),
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
+    OpenQuickselect,
 }
 
 impl HelpOverMessage for ServerColumnMessage {
@@ -51,6 +52,7 @@ pub enum ServerColumnAction {
     Run(Task<()>),
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
+    OpenQuickselect,
 }
 
 #[iced_cache(Clone)]
@@ -100,6 +102,7 @@ impl ServerColumn {
 impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
     fn update(&mut self, message: ServerColumnMessage) -> Option<ServerColumnAction> {
         match message {
+            ServerColumnMessage::OpenQuickselect => Some(ServerColumnAction::OpenQuickselect),
             ServerColumnMessage::OpenMediaOverlay(media) => {
                 Some(ServerColumnAction::OpenMediaOverlay(media))
             }
@@ -152,7 +155,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
 
         let help_view = HelpView::new(theme);
 
-        let home_icon = pill(
+        let home_icon = w::container(pill(
             theme,
             structure,
             active_server.is_home(),
@@ -173,7 +176,8 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 )
                 .radius(icon_size / 2.0)
                 .boxed(),
-        );
+        ))
+        .padding(padding::top(structure.small_gap * 1.5));
 
         let dm_notification_pills: Vec<Element<'static, ServerColumnMessage>> = self
             .room_store
@@ -274,10 +278,14 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
             })
             .collect();
 
-        let mut column = w::column![home_icon].spacing(structure.gap);
+        let mut column = w::column![home_icon].align_x(Alignment::Center);
 
         if !dm_notification_pills.is_empty() {
-            column = column.push_element(w::column(dm_notification_pills).spacing(structure.gap));
+            column = column.push_element(
+                w::column(dm_notification_pills)
+                    .spacing(structure.gap)
+                    .padding(padding::top(structure.gap)),
+            );
         }
 
         let mut server_targets: Vec<f32> = Vec::new();
@@ -351,9 +359,47 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                         }),
                 )
                 .width(Fill)
-                .align_x(Alignment::Center),
+                .align_x(Alignment::Center)
+                .padding(padding::vertical(structure.gap)),
             )
-            .push_element(servers_with_pills);
+            .push_element(servers_with_pills)
+            .push_element(Space::new().height(Fill))
+            .push_element(
+                w::container(EMPTY_WIDGET)
+                    .height(structure.border_thickness)
+                    .width(Fill)
+                    .colored_rounded(theme.border, 0.0),
+            )
+            .push_element(
+                w::container(
+                    help_view
+                        .call(
+                            HelpKey::Sidebar(SidebarHelpKey::QuickselectButton),
+                            "Quickselect button, press to open quickselect",
+                            themed_tooltip_text(
+                                animated_button(animated_rotate(
+                                    phosphor_icon(phosphor_svgs::icon::compass::FILL)
+                                        .size(structure.header.height - structure.small_gap * 2.0),
+                                ))
+                                .style(
+                                    ButtonStyle::default()
+                                        .standard_text_color(theme)
+                                        .both_borders(border::rounded(
+                                            structure.inner_border_radius,
+                                        )),
+                                )
+                                .on_press(ServerColumnMessage::OpenQuickselect)
+                                .padding(structure.small_gap / 2.0),
+                                "Open quick select",
+                                structure,
+                                theme,
+                            ),
+                        )
+                        .radius(structure.inner_border_radius),
+                )
+                .center_y(structure.header.height)
+                .center_x(Fill),
+            );
 
         help_view
             .call(
@@ -361,13 +407,12 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                 "The server column, switch between servers and direct messages here",
                 floating_tile(theme, structure, column)
                     .width(structure.server_column_width())
-                    .height(Fill)
-                    .padding(Padding {
-                        top: structure.small_gap * 1.5,
-                        bottom: structure.small_gap / 2.0,
-                        left: structure.small_gap / 2.0,
-                        right: structure.small_gap / 2.0,
-                    }),
+                    .height(Fill), // .padding(Padding {
+                                   //     top: structure.small_gap * 1.5,
+                                   //     bottom: structure.small_gap / 2.0,
+                                   //     left: structure.small_gap / 2.0,
+                                   //     right: structure.small_gap / 2.0,
+                                   // }),
             )
             .radius(structure.outer_border_radius)
             .boxed()
