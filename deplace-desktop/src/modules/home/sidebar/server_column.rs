@@ -388,8 +388,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                                             structure.inner_border_radius,
                                         )),
                                 )
-                                .on_press(ServerColumnMessage::OpenQuickselect)
-                                .padding(structure.small_gap / 2.0),
+                                .on_press(ServerColumnMessage::OpenQuickselect),
                                 "Open quick select",
                                 structure,
                                 theme,
