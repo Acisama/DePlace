@@ -367,16 +367,23 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
             )
             .push_element(
                 w::container(
-                    animated_button(phosphor_icon(phosphor_svgs::icon::plus_circle::FILL))
-                        .style(
-                            ButtonStyle::default()
-                                .text_colors(theme.text.dim, theme.solid_hover_bg)
-                                .backgrounds(Some(theme.solid_hover_bg), Some(theme.accent))
-                                .both_borders(border::rounded(icon_size * 0.25)),
-                        )
-                        .padding(structure.small_gap)
-                        .always_hoverable(true)
-                        .center(icon_size),
+                    themed_tooltip_text_gap(
+                        animated_button(phosphor_icon(phosphor_svgs::icon::plus_circle::FILL))
+                            .style(
+                                ButtonStyle::default()
+                                    .text_colors(theme.text.dim, theme.solid_hover_bg)
+                                    .backgrounds(Some(theme.solid_hover_bg), Some(theme.accent))
+                                    .both_borders(border::rounded(icon_size * 0.25)),
+                            )
+                            .padding(structure.small_gap)
+                            .always_hoverable(true)
+                            .center(icon_size),
+                        "Add a server",
+                        structure,
+                        theme,
+                        structure.small_gap * 1.5 - structure.border_thickness,
+                    )
+                    .position(w::tooltip::Position::Right),
                 )
                 .padding(padding::top(structure.gap))
                 .center_x(Fill),

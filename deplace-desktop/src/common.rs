@@ -18,7 +18,7 @@ pub use crate::components::{
         unknown_icon,
     },
     text_input, themed_scrollable,
-    tooltip::{themed_tooltip_content, themed_tooltip_text},
+    tooltip::{themed_tooltip_content, themed_tooltip_text, themed_tooltip_text_gap},
     weighted_text,
 };
 pub use crate::helpers::one_and_half_padding;

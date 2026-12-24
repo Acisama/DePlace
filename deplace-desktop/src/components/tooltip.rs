@@ -22,6 +22,23 @@ pub fn themed_tooltip_text<'a, W>(
     )
 }
 
+pub fn themed_tooltip_text_gap<'a, W>(
+    content: W,
+    tooltip: impl IntoFragment<'a>,
+    structure: Structure,
+    theme: Theme,
+    gap: impl Into<Pixels>,
+) -> w::tooltip::Tooltip<W, Container<'a, Container<'a, Text<'a>>>> {
+    themed_tooltip_content(
+        content,
+        w::container(w::text(tooltip).color(theme.text.normal)),
+        structure,
+        theme,
+        w::tooltip::Position::Bottom,
+        gap,
+    )
+}
+
 pub fn themed_tooltip_content<'a, W, V>(
     content: W,
     tooltip_content: V,
