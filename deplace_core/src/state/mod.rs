@@ -884,6 +884,91 @@ impl AppState {
             state.set_active_server(state.set_active_room(previous_room), false);
         });
     }
+
+    /// Joins the MatrixRTC call in a room: gets a LiveKit token from the room's
+    /// RTC focus, signals the join to the room and plays all call audio there
+    pub fn spawn_call_join(&self, room: DePlaceRoom) {
+        let Some(audio) = self.audio() else {
+            tracing::warn!(
+                "Not joining the call in {}: no audio connection",
+                room.room_id()
+            );
+            return;
+        };
+
+        let device = self.own_device();
+        let manager = self.livekit_room_manager();
+        let call_registry = self.call_registry();
+        let calls_tick = self.calls_tick().clone();
+        let profile_store = self.profile_store();
+
+        // Spamming the button shouldn't try to join the call multiple times, and
+        // a join that was left but is still winding down counts as running
+        if room.call().is_joining() || call_registry.get(room.room_id_ref()).is_some() {
+            return;
+        }
+
+        // The join itself starts in a task that is only polled after this view
+        // update, so it is marked here already to give an immediate response
+        room.call().begin_join();
+
+        self.tokio_rt().spawn(async move {
+            if let Err(e) = crate::matrix_api::matrixrtc::join_matrixrtc_call(
+                room,
+                profile_store,
+                device,
+                manager,
+                call_registry,
+                audio,
+                calls_tick,
+            )
+            .await
+            {
+                tracing::error!("Could not join the call: {e:#}");
+            }
+        });
+    }
+
+    /// Leaves the MatrixRTC call in a room, if there is one
+    pub fn spawn_call_leave(&self, room: &DePlaceRoom) {
+        let call = self.call_registry().get(room.room_id_ref());
+
+        if call.is_none() {
+            // No live call is known, but the room can still list us as in the
+            // call, a leftover from a crashed session or a join that failed
+            // halfway. Withdrawing the membership still lets the user leave.
+            tracing::warn!(
+                "No live call known in {}, withdrawing the call membership anyway",
+                room.room_id()
+            );
+        }
+
+        // A join that is still running has no call handle to leave yet, so it is
+        // told to stop instead, it takes back what it already put into the room
+        // and clears its progress, which also closes the call area again.
+        room.call().cancel_join();
+
+        let livekit_room_manager = self.livekit_room_manager();
+        let own_device = self.own_device();
+        let room = room.room.clone();
+
+        self.tokio_rt().spawn(async move {
+            if let Some(call) = call {
+                call.leave().await;
+            } else if let Err(e) = crate::matrix_api::matrixrtc::leave_matrixrtc_call(
+                &room,
+                &own_device,
+                livekit_room_manager,
+            )
+            .await
+            {
+                tracing::error!(
+                    "Could not withdraw the call membership in {}: {e:#}",
+                    room.room_id()
+                );
+            }
+        });
+    }
 }
 
 // Identity only, for Subscription diffing - not content equality.
