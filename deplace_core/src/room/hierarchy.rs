@@ -230,6 +230,10 @@ impl SpaceHierarchy {
     }
 
     pub fn get_server_of(&self, room_id: &RoomId) -> Option<OwnedRoomId> {
+        if let Some(server) = self.servers.iter().find(|server| *server == room_id) {
+            return Some(server.clone());
+        }
+
         for server in self.servers.iter() {
             if let Some(children) = self.parent_to_all_children.get(server)
                 && children.contains(room_id)

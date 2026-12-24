@@ -731,6 +731,7 @@ impl AppState {
                 ActiveServerId::Dms => breadcrumbs
                     .last_dm_id
                     .clone()
+                    .filter(|id| self.inner.room_store.is_in_home_list(id))
                     .and_then(|id| self.inner.room_store.get_room_by_id(&id))
                     .or_else(|| self.inner.room_store.home_rooms().iter().next().cloned()),
             };
