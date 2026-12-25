@@ -1,6 +1,5 @@
 use std::{
     collections::{HashMap, HashSet},
-    iter::once,
     sync::Arc,
 };
 
@@ -175,7 +174,6 @@ impl TimelineState {
             })
             .collect();
 
-        let prev_iter = once(None).chain(filtered_events.iter().map(Some));
         let curr_iter = filtered_events.iter().copied();
         // The read marker sits inside a run of messages, so every row looks
         // past it. Otherwise the row above it draws the gap of a last message.
@@ -196,11 +194,14 @@ impl TimelineState {
 
         let next_iter = next_of.into_iter();
 
-        for (prev, curr, next) in prev_iter
-            .zip(curr_iter)
-            .zip(next_iter)
-            .map(|((prev, curr), next)| (prev, curr, next))
-        {
+        // Rows up to here are already part of a group pushed before.
+        let mut grouped_until = 0;
+
+        for (index, (curr, next)) in curr_iter.zip(next_iter).enumerate() {
+            if index < grouped_until {
+                continue;
+            }
+
             match curr.as_ref() {
                 SimpleTimelineEvent::Message {
                     message,
@@ -259,24 +260,25 @@ impl TimelineState {
                     })
                 }
                 SimpleTimelineEvent::System(system) => {
-                    let connect_previous = prev.is_some_and(|event| {
-                        matches!(event.as_ref(), SimpleTimelineEvent::System { .. })
-                    });
-                    let connect_next = next.is_some_and(|event| {
-                        matches!(event.as_ref(), SimpleTimelineEvent::System { .. })
-                    });
+                    let mut events = vec![system.clone()];
 
-                    let is_pinned = system
-                        .event_id_ref()
-                        .is_some_and(|id| self.pinned_event_ids.contains(id.as_ref()));
+                    while let Some(SimpleTimelineEvent::System(following)) = filtered_events
+                        .get(index + events.len())
+                        .map(|event| event.as_ref())
+                    {
+                        events.push(following.clone());
+                    }
+
+                    grouped_until = index + events.len();
+
+                    let is_pinned = events.iter().any(|event| {
+                        event
+                            .event_id_ref()
+                            .is_some_and(|id| self.pinned_event_ids.contains(id.as_ref()))
+                    });
 
                     current_run = None;
-                    visible.push(TimelineEvent::System {
-                        event: system.clone(),
-                        connect_previous,
-                        connect_next,
-                        is_pinned,
-                    })
+                    visible.push(TimelineEvent::System { events, is_pinned })
                 }
                 SimpleTimelineEvent::TimelineStart => {
                     if next.is_none() {

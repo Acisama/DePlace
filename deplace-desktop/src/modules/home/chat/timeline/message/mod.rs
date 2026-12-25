@@ -246,16 +246,16 @@ pub fn render_event(
         .padding(padding::vertical(structure.small_gap))
         .boxed(),
         TimelineEvent::TimelineStart => render_timeline_start(theme, structure, room),
+        // Grouped system rows get their own design later.
+        TimelineEvent::System { events, .. } if events.len() > 1 => EMPTY_WIDGET.boxed(),
         TimelineEvent::System {
-            event,
-            connect_next,
-            connect_previous,
+            events,
             // TODO: Use this
             is_pinned: _,
         } => render_event_with_buttons(
             w::lazy(
                 (
-                    event.clone(),
+                    events[0].clone(),
                     is_hovered,
                     timezone,
                     hour_format,
@@ -277,8 +277,8 @@ pub fn render_event(
             theme,
             is_hovered,
             false,
-            *connect_previous,
-            *connect_next,
+            false,
+            false,
             gap,
         ),
         TimelineEvent::RtcNotification(notification) => render_event_with_buttons(

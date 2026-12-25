@@ -139,10 +139,9 @@ pub enum TimelineEvent {
         // are shown on this message instead.
         extra_read_by: Vec<(Member, Arc<String>)>,
     },
+    /// Consecutive system rows, always at least one, so `events[0]` is safe.
     System {
-        event: Arc<SystemEvent>,
-        connect_previous: bool,
-        connect_next: bool,
+        events: Vec<Arc<SystemEvent>>,
         is_pinned: bool,
     },
     TimelineStart,
@@ -157,7 +156,7 @@ impl TimelineEvent {
         match self {
             TimelineEvent::DateDivider { id, .. } => TimelineEventId::Number(*id),
             TimelineEvent::Message { message, .. } => TimelineEventId::Number(message.id),
-            TimelineEvent::System { event, .. } => TimelineEventId::Number(event.id()),
+            TimelineEvent::System { events, .. } => TimelineEventId::Number(events[0].id()),
             TimelineEvent::TimelineStart => TimelineEventId::TimelineStart,
             TimelineEvent::ReadMarker => TimelineEventId::ReadMarker,
             TimelineEvent::FailedToParseMessageLike(event) => TimelineEventId::Number(event.id),
@@ -210,22 +209,17 @@ impl TimelineEvent {
             (TimelineEvent::ReadMarker, TimelineEvent::ReadMarker) => true,
             (
                 TimelineEvent::System {
-                    event,
-                    connect_previous,
-                    connect_next,
-                    is_pinned,
+                    events: a,
+                    is_pinned: pinned_a,
                 },
                 TimelineEvent::System {
-                    event: b,
-                    connect_previous: b_previous,
-                    connect_next: b_next,
-                    is_pinned: b_pinned,
+                    events: b,
+                    is_pinned: pinned_b,
                 },
             ) => {
-                event.id == b.id
-                    && connect_previous == b_previous
-                    && connect_next == b_next
-                    && is_pinned == b_pinned
+                pinned_a == pinned_b
+                    && a.len() == b.len()
+                    && a.iter().zip(b).all(|(a, b)| a.id == b.id)
             }
             _ => false,
         }
@@ -247,7 +241,9 @@ impl TimelineEvent {
     pub fn any_event_id(&self) -> Option<Arc<OwnedEventId>> {
         match self {
             TimelineEvent::Message { message, .. } => message.event_id().cloned(),
-            TimelineEvent::System { event, .. } => event.event_id_ref().cloned(),
+            TimelineEvent::System { events, .. } => events
+                .last()
+                .and_then(|event| event.event_id_ref().cloned()),
             _ => None,
         }
     }
@@ -313,9 +309,12 @@ impl TimelineEvent {
                 );
                 Some(users)
             }
-            TimelineEvent::System { event, .. } => {
-                Some(HashSet::from([event.sender().user_id.clone()]))
-            }
+            TimelineEvent::System { events, .. } => Some(
+                events
+                    .iter()
+                    .map(|event| event.sender().user_id.clone())
+                    .collect(),
+            ),
             TimelineEvent::RtcNotification(notification) => notification
                 .active_members()
                 .as_ref()
@@ -327,7 +326,7 @@ impl TimelineEvent {
     pub fn source(&self) -> Option<Arc<String>> {
         match self {
             TimelineEvent::Message { message, .. } => message.source(),
-            TimelineEvent::System { event, .. } => event.source(),
+            TimelineEvent::System { events, .. } => events.last()?.source(),
             _ => None,
         }
     }
@@ -335,7 +334,7 @@ impl TimelineEvent {
     pub fn copyable_text(&self) -> Option<Arc<String>> {
         match self {
             TimelineEvent::Message { message, .. } => message.copyable_text(),
-            TimelineEvent::System { event, .. } => event.copyable_text(),
+            TimelineEvent::System { events, .. } => events.last()?.copyable_text(),
             _ => None,
         }
     }
