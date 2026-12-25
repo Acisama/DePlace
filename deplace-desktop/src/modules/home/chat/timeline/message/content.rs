@@ -148,32 +148,32 @@ pub fn render_message_content(
                     render_image_message(image, theme, structure)
                 }),
                 w::container(
-                    collapsible(
-                        w::container(render_media_label(
-                            message.image().filename().to_string(),
-                            message.image().size(),
-                            DataSizeUnit::Bytes,
-                            text_size,
-                        ))
-                        .style(move |_| ContainerStyle {
-                            background: Some(theme.solid_bg.into()),
-                            border: Border {
-                                color: theme.border.into(),
-                                width: structure.border_thickness,
-                                radius: ((structure.smaller_border_radius
-                                    + structure.inner_border_radius)
-                                    / 2.0)
-                                    .into(),
-                            },
-                            ..Default::default()
-                        })
-                        .padding(
-                            padding::vertical(structure.small_gap / 2.0)
-                                .horizontal(structure.small_gap),
-                        ),
-                        media_is_hovered
-                    )
-                    .axis(collapsible::Axis::Horizontal)
+                    // collapsible(
+                    media_is_hovered.then(|| w::container(render_media_label(
+                        message.image().filename().to_string(),
+                        message.image().size(),
+                        DataSizeUnit::Bytes,
+                        text_size,
+                    ))
+                    .style(move |_| ContainerStyle {
+                        background: Some(theme.solid_bg.into()),
+                        border: Border {
+                            color: theme.border.into(),
+                            width: structure.border_thickness,
+                            radius: ((structure.smaller_border_radius
+                                + structure.inner_border_radius)
+                                / 2.0)
+                                .into(),
+                        },
+                        ..Default::default()
+                    })
+                    .padding(
+                        padding::vertical(structure.small_gap / 2.0)
+                            .horizontal(structure.small_gap),
+                    )),
+                    // media_is_hovered
+                    // )
+                    // .axis(collapsible::Axis::Horizontal)
                 )
                 .height(message.image().dimensions().1)
                 .padding(structure.small_gap / 2.0)

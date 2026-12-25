@@ -145,6 +145,15 @@ where
     fn diff(&mut self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State<Content>>();
 
+        tracing::info!(
+            self_active = self.active,
+            state_active = state.active,
+            state_initialized = state.initialized,
+            state_progress = state.progress,
+            effective_duration = ?self.effective_duration(),
+            "collapsible diff"
+        );
+
         if !state.initialized || self.effective_duration().is_none() {
             // First frame (or animations disabled): snap straight to `active`.
             state.initialized = true;
@@ -258,6 +267,13 @@ where
         };
 
         let state = tree.state.downcast_mut::<State<Content>>();
+
+        tracing::info!(
+            self_active = self.active,
+            state_active = state.active,
+            state_progress = state.progress,
+            "collapsible update redraw"
+        );
 
         if self.active != state.active {
             state.transition = Some((state.progress, *now));

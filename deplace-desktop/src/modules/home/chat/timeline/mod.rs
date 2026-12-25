@@ -891,13 +891,15 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                         if let Some(old_id) = self.hovered_media_item
                             && old_id != id
                         {
-                            self.content.get_mut(&old_id); // mark for rerender
+                            self.content.get_mut(&old_id);
                         }
                         self.hovered_media_item = Some(id);
+                        self.content.get_mut(&id);
                         self.messages_version += 1;
                         None
                     }
                     TimelineItemAction::MediaHoverExited => {
+                        self.content.get_mut(&id);
                         self.hovered_media_item = None;
                         self.messages_version += 1;
                         None
