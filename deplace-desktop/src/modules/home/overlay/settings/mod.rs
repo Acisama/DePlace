@@ -326,10 +326,10 @@ fn render_profile_section(
             w::column![
                 own_profile.render_name(structure.font_size),
                 w::row![
-                    phosphor_icon(EDIT_ICON).size(structure.font_size),
+                    phosphor_icon(EDIT_ICON).size(structure.small_font_size * 1.3),
                     w::text("Edit Profile").size(structure.small_font_size)
                 ]
-                .spacing(structure.small_gap)
+                .spacing(structure.small_gap / 2.0)
                 .align_y(Alignment::Center),
             ]
             .spacing(structure.small_gap / 2.0)
