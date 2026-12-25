@@ -18,7 +18,9 @@ use crate::{
         profile::{OpenMediaOverlayExt, render_row_of_icons},
     },
     modules::home::{
-        INVITE_ICON, SPEAKER_ICON, chat::render_member_numbers, overlay::OverlayMediaType,
+        INVITE_ICON, SPEAKER_ICON,
+        chat::render_member_numbers,
+        overlay::{OverlayMediaType, RoomSearchParams},
     },
 };
 
@@ -32,6 +34,7 @@ pub enum ServerColumnMessage {
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
     OpenQuickselect,
+    OpenSpaceSearch,
 }
 
 impl HelpOverMessage for ServerColumnMessage {
@@ -52,6 +55,7 @@ pub enum ServerColumnAction {
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
     OpenQuickselect,
+    OpenRoomSearch(RoomSearchParams),
 }
 
 #[iced_cache(Clone)]
@@ -101,6 +105,9 @@ impl ServerColumn {
 impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
     fn update(&mut self, message: ServerColumnMessage) -> Option<ServerColumnAction> {
         match message {
+            ServerColumnMessage::OpenSpaceSearch => Some(ServerColumnAction::OpenRoomSearch(
+                RoomSearchParams::spaces(),
+            )),
             ServerColumnMessage::OpenQuickselect => Some(ServerColumnAction::OpenQuickselect),
             ServerColumnMessage::OpenMediaOverlay(media) => {
                 Some(ServerColumnAction::OpenMediaOverlay(media))
@@ -379,7 +386,7 @@ impl IcedWidget<ServerColumnMessage, ServerColumnAction> for ServerColumn {
                                     .both_borders(border::rounded(icon_size * 0.25)),
                             )
                             .padding(structure.small_gap)
-                            .always_hoverable(true)
+                            .on_press(ServerColumnMessage::OpenSpaceSearch)
                             .center(icon_size),
                         "Add a server",
                         structure,

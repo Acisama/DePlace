@@ -416,6 +416,12 @@ pub enum AnyProfile {
     Own(OwnProfile),
 }
 
+impl AnyProfile {
+    pub fn is_member(&self) -> bool {
+        matches!(self, AnyProfile::Member(_))
+    }
+}
+
 impl ProfileLike for AnyProfile {
     fn icon_border_radius_ratio(&self) -> f32 {
         match self {
@@ -520,6 +526,12 @@ impl From<OwnProfile> for AnyProfile {
 
 pub trait IntoAny {
     fn into_any(self) -> AnyProfile;
+}
+
+impl IntoAny for AnyProfile {
+    fn into_any(self) -> AnyProfile {
+        self
+    }
 }
 
 impl IntoAny for Member {

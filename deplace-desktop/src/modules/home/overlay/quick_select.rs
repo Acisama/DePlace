@@ -11,7 +11,7 @@ use iced::{
     advanced::widget::{operate, operation::scrollable::scroll_to_reveal},
     keyboard::{Event, Key, key::Named},
     padding,
-    widget::{Id, column, opaque, row, space, text_input},
+    widget::{Id, column, opaque, row, space},
 };
 use macros::iced_cache;
 use nucleo::{
@@ -301,39 +301,12 @@ impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
 
         let displayed_rooms = self.get_displayed_rooms();
 
-        let mut input_field = text_input("Search for rooms...", self.input.clone())
+        let input_field = text_input("Search for rooms...", self.input.clone(), theme, structure)
             .id(QUICK_SELECT_INPUT_ID)
             .on_input(QuickSelectMessage::Input)
-            .style(move |_iced_theme, status| match status {
-                text_input::Status::Focused { .. } => text_input::Style {
-                    background: theme.input.focus_background.into(),
-                    border: iced::Border {
-                        radius: 6.0.into(),
-                        width: 1.0,
-                        color: theme.input.focused_border.into(),
-                    },
-                    placeholder: theme.text.muted.into(),
-                    value: theme.text.normal.into(),
-                    selection: theme.accent.into(),
-                },
-                _ => text_input::Style {
-                    background: theme.input.background.into(),
-                    border: iced::Border {
-                        radius: 6.0.into(),
-                        width: 1.0,
-                        color: theme.border.into(),
-                    },
-                    placeholder: theme.text.muted.into(),
-                    value: theme.text.normal.into(),
-                    selection: theme.accent.into(),
-                },
-            });
-
-        if !displayed_rooms.is_empty() {
-            input_field = input_field.on_submit(QuickSelectMessage::SelectRoom(
-                displayed_rooms[self.selected_index].clone(),
+            .on_submit_maybe((!displayed_rooms.is_empty()).then_some(
+                QuickSelectMessage::SelectRoom(displayed_rooms[self.selected_index].clone()),
             ));
-        }
 
         let mut room_list = column![]
             .spacing(structure.small_gap)

@@ -575,6 +575,10 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                     }
                     None
                 }
+                SidebarAction::OpenRoomSearch(params) => {
+                    self.overlay.open_room_search(Some(params));
+                    None
+                }
                 SidebarAction::ShowProfile { member, bounds } => {
                     self.overlay.open_profile(member, bounds);
                     None

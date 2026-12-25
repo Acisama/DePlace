@@ -8,7 +8,7 @@ use crate::{
     common::*, components::help_mode::SidebarHelpKey, modules::home::overlay::ContextMenu,
 };
 
-use super::overlay::OverlayMediaType;
+use super::overlay::{OverlayMediaType, RoomSearchParams};
 
 mod account;
 mod channels;
@@ -36,6 +36,7 @@ pub enum SidebarAction {
     HelpHover(Option<HelpKey>),
     OpenSettings(SettingsSection),
     OpenQuickselect,
+    OpenRoomSearch(RoomSearchParams),
     ShowProfile { member: Member, bounds: Rectangle },
     JoinCall(DePlaceRoom),
     ParticipantMenu(ContextMenu),
@@ -69,6 +70,9 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
             SidebarMessage::ServerColumn(msg) => match self.server_column.update(msg)? {
                 ServerColumnAction::SetActiveServer(server) => {
                     Some(SidebarAction::ChangeServer(server))
+                }
+                ServerColumnAction::OpenRoomSearch(params) => {
+                    Some(SidebarAction::OpenRoomSearch(params))
                 }
                 ServerColumnAction::OpenMediaOverlay(media) => {
                     Some(SidebarAction::OpenMediaOverlay(media))

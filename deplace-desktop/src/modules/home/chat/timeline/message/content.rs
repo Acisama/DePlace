@@ -1,7 +1,6 @@
 use crate::{
     common::*,
     components::{
-        collapsible,
         link::link,
         render_media::{blur_fallback, render_thumbnail},
         render_media_label,
