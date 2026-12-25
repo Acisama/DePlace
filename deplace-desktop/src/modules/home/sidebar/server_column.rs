@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use deplace_core::{
     matrix_api::account_data::DePlaceAccountData,
     room::notifications::NotificationCounts,
+    search::RoomSearchParams,
     state::{ActiveServer, ActiveServerId},
 };
 use iced::{Alignment, widget::svg};
@@ -18,9 +19,7 @@ use crate::{
         profile::{OpenMediaOverlayExt, render_row_of_icons},
     },
     modules::home::{
-        INVITE_ICON, SPEAKER_ICON,
-        chat::render_member_numbers,
-        overlay::{OverlayMediaType, RoomSearchParams},
+        INVITE_ICON, SPEAKER_ICON, chat::render_member_numbers, overlay::OverlayMediaType,
     },
 };
 

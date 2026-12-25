@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use deplace_core::{
     call::{CallJoinStep, CallStreamState, VolumeCell},
     room::call::CallMember,
+    search::RoomSearchParams,
     settings::NameDecoration,
     state::ActiveServer,
 };
@@ -58,6 +59,7 @@ pub enum ChannelsMessage {
     ParticipantMenu(ContextMenu),
     JoinCall(DePlaceRoom),
     OpenMediaOverlay(OverlayMediaType),
+    OpenUserSearch,
 }
 
 impl OpenProfileOverlayExt for ChannelsMessage {
@@ -86,6 +88,7 @@ pub enum ChannelsAction {
     ParticipantMenu(ContextMenu),
     JoinCall(DePlaceRoom),
     OpenMediaOverlay(OverlayMediaType),
+    OpenRoomSearch(RoomSearchParams),
 }
 
 #[iced_cache(Clone)]
@@ -164,6 +167,9 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                 } else {
                     None
                 }
+            }
+            ChannelsMessage::OpenUserSearch => {
+                Some(ChannelsAction::OpenRoomSearch(RoomSearchParams::Users))
             }
             ChannelsMessage::ParticipantMenu(menu) => Some(ChannelsAction::ParticipantMenu(menu)),
             ChannelsMessage::HelpHover(key) => Some(ChannelsAction::HelpHover(key)),
@@ -337,7 +343,7 @@ impl IcedWidget<ChannelsMessage, ChannelsAction> for ServerChannels {
                                 )
                                 .padding(structure.small_gap / 2.0)
                                 .center(structure.large_font_size * 1.3)
-                                .always_hoverable(true),
+                                .on_press(ChannelsMessage::OpenUserSearch),
                                 "Start a new chat",
                                 structure,
                                 theme,

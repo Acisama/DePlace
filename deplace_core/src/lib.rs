@@ -13,6 +13,7 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     media::{MediaFormat, MediaThumbnailSettings},
 };
+use search::{RoomPreview, UserPreview};
 use state::{ActiveServer, ImportantPaths};
 
 use crate::{
@@ -38,13 +39,13 @@ pub mod polyicon;
 pub mod rich_text;
 pub mod room;
 pub mod screen_share;
-pub mod search;
 pub mod settings;
 mod shared;
 pub mod state;
 pub mod synth;
 pub mod timeline;
 pub use shared::Shared;
+pub mod search;
 
 pub mod structure;
 pub mod theme;
@@ -404,16 +405,15 @@ impl ProfileLike for OwnProfile {
     }
 }
 
-/// Type-erased [`ProfileLike`] source, used where a profile needs to be
-/// carried by value (e.g. across a message boundary) without making
-/// `ProfileLike` itself dyn compatible (it requires `Self: Sized`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum AnyProfile {
     Member(Member),
     Room(DePlaceRoom),
     Server(ActiveServer),
     CallMember(CallMember),
     Own(OwnProfile),
+    RoomPreview(RoomPreview),
+    UserPreview(UserPreview),
 }
 
 impl AnyProfile {
@@ -430,6 +430,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.icon_border_radius_ratio(),
             AnyProfile::CallMember(p) => p.icon_border_radius_ratio(),
             AnyProfile::Own(p) => p.icon_border_radius_ratio(),
+            AnyProfile::RoomPreview(p) => p.icon_border_radius_ratio(),
+            AnyProfile::UserPreview(p) => p.icon_border_radius_ratio(),
         }
     }
 
@@ -440,6 +442,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.displayname(),
             AnyProfile::CallMember(p) => p.displayname(),
             AnyProfile::Own(p) => p.displayname(),
+            AnyProfile::RoomPreview(p) => p.displayname(),
+            AnyProfile::UserPreview(p) => p.displayname(),
         }
     }
 
@@ -450,6 +454,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.avatars(),
             AnyProfile::CallMember(p) => p.avatars(),
             AnyProfile::Own(p) => p.avatars(),
+            AnyProfile::RoomPreview(p) => p.avatars(),
+            AnyProfile::UserPreview(p) => p.avatars(),
         }
     }
 
@@ -460,6 +466,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.initial(),
             AnyProfile::CallMember(p) => p.initial(),
             AnyProfile::Own(p) => p.initial(),
+            AnyProfile::RoomPreview(p) => p.initial(),
+            AnyProfile::UserPreview(p) => p.initial(),
         }
     }
 
@@ -470,6 +478,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.icon(),
             AnyProfile::CallMember(p) => p.icon(),
             AnyProfile::Own(p) => p.icon(),
+            AnyProfile::RoomPreview(p) => p.icon(),
+            AnyProfile::UserPreview(p) => p.icon(),
         }
     }
 
@@ -480,6 +490,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.name_color(),
             AnyProfile::CallMember(p) => p.name_color(),
             AnyProfile::Own(p) => p.name_color(),
+            AnyProfile::RoomPreview(p) => p.name_color(),
+            AnyProfile::UserPreview(p) => p.name_color(),
         }
     }
 
@@ -490,6 +502,8 @@ impl ProfileLike for AnyProfile {
             AnyProfile::Server(p) => p.banner_color(),
             AnyProfile::CallMember(p) => p.banner_color(),
             AnyProfile::Own(p) => p.banner_color(),
+            AnyProfile::RoomPreview(p) => p.banner_color(),
+            AnyProfile::UserPreview(p) => p.banner_color(),
         }
     }
 }
@@ -524,43 +538,25 @@ impl From<OwnProfile> for AnyProfile {
     }
 }
 
+impl From<RoomPreview> for AnyProfile {
+    fn from(preview: RoomPreview) -> Self {
+        AnyProfile::RoomPreview(preview)
+    }
+}
+
+impl From<UserPreview> for AnyProfile {
+    fn from(preview: UserPreview) -> Self {
+        AnyProfile::UserPreview(preview)
+    }
+}
+
 pub trait IntoAny {
     fn into_any(self) -> AnyProfile;
 }
 
-impl IntoAny for AnyProfile {
+impl<T: Into<AnyProfile>> IntoAny for T {
     fn into_any(self) -> AnyProfile {
-        self
-    }
-}
-
-impl IntoAny for Member {
-    fn into_any(self) -> AnyProfile {
-        AnyProfile::Member(self)
-    }
-}
-
-impl IntoAny for &Member {
-    fn into_any(self) -> AnyProfile {
-        AnyProfile::Member(self.clone())
-    }
-}
-
-impl IntoAny for DePlaceRoom {
-    fn into_any(self) -> AnyProfile {
-        AnyProfile::Room(self)
-    }
-}
-
-impl IntoAny for CallMember {
-    fn into_any(self) -> AnyProfile {
-        AnyProfile::CallMember(self)
-    }
-}
-
-impl IntoAny for OwnProfile {
-    fn into_any(self) -> AnyProfile {
-        AnyProfile::Own(self)
+        self.into()
     }
 }
 

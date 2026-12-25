@@ -72,6 +72,18 @@ pub struct DePlaceRoom {
     inner: Arc<DePlaceRoomInner>,
 }
 
+impl Hash for DePlaceRoom {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.hash_all(state);
+    }
+}
+
+impl PartialEq for DePlaceRoom {
+    fn eq(&self, other: &Self) -> bool {
+        self.room_id == other.room_id
+    }
+}
+
 impl Deref for DePlaceRoom {
     type Target = DePlaceRoomInner;
 

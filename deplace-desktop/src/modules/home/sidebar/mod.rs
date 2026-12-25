@@ -1,6 +1,6 @@
 use account::{AccountAction, AccountMessage, AccountView};
 use channels::{ChannelsAction, ChannelsMessage, ServerChannels};
-use deplace_core::{settings::SettingsSection, state::ActiveServer};
+use deplace_core::{search::RoomSearchParams, settings::SettingsSection, state::ActiveServer};
 use macros::iced_cache;
 use server_column::{ServerColumn, ServerColumnAction, ServerColumnMessage};
 
@@ -8,7 +8,7 @@ use crate::{
     common::*, components::help_mode::SidebarHelpKey, modules::home::overlay::ContextMenu,
 };
 
-use super::overlay::{OverlayMediaType, RoomSearchParams};
+use super::overlay::OverlayMediaType;
 
 mod account;
 mod channels;
@@ -96,6 +96,9 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 }
                 ChannelsAction::SetActiveRoomAndServer(room) => {
                     Some(SidebarAction::SetActiveRoomAndServer(room))
+                }
+                ChannelsAction::OpenRoomSearch(params) => {
+                    Some(SidebarAction::OpenRoomSearch(params))
                 }
             },
             SidebarMessage::Account(msg) => match self.account.update(msg)? {

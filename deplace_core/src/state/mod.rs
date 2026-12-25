@@ -868,6 +868,28 @@ impl AppState {
         });
     }
 
+    /// Joins a room by it's ID and changes the active room to it
+    pub fn spawn_join_room_and_change_active(&self, room_id: OwnedRoomId) {
+        let state = self.clone();
+
+        if let Some(room) = self.room_store_ref().get_room_by_id(&room_id) {
+            state.set_active_room(Some(room));
+            return;
+        }
+
+        self.inner.tokio_handle.spawn(async move {
+            match state.inner.client.join_room_by_id(&room_id).await {
+                Ok(room) => {
+                    let room = state.room_store_ref().get_room_from_room(&room);
+                    state.set_active_server(state.set_active_room(Some(room)), false);
+                }
+                Err(e) => {
+                    tracing::error!("Failed to join room: {}", e);
+                }
+            }
+        });
+    }
+
     // Spawns a task to leave the room and update the active room.
     pub fn spawn_room_leave(&self, room: DePlaceRoom) {
         let state = self.clone();

@@ -3,7 +3,10 @@ use crate::{
     helpers::iced_clipboard_write,
 };
 use context_menu::{ContextMenuAction, ContextMenuMessage};
-use deplace_core::{settings::SettingsSection, state::AppState, timeline::event::TimelineEventId};
+use deplace_core::{
+    search::RoomSearchParams, settings::SettingsSection, state::AppState,
+    timeline::event::TimelineEventId,
+};
 use iced::{
     Length::Fill,
     Task,
@@ -18,7 +21,7 @@ use profile::{OverlayProfile, ProfileAction, ProfileMessage};
 use quick_select::{
     QUICK_SELECT_INPUT_ID, QUICK_SELECT_LIST_ID, QuickSelect, QuickSelectAction, QuickSelectMessage,
 };
-use room_search::{RoomSearch, RoomSearchAction, RoomSearchMessage};
+use room_search::{RoomSearchAction, RoomSearchMessage, RoomSearchView};
 use settings::{SETTINGS_INPUT_ID, SettingsAction, SettingsMessage, SettingsView};
 
 use crate::common::*;
@@ -34,7 +37,6 @@ mod settings;
 pub use context_menu::{ContextMenu, ContextMenuKind};
 pub use media::OverlayMediaType;
 pub use modify_item::Modifymessage;
-pub use room_search::RoomSearchParams;
 
 use super::HomeMessage;
 
@@ -46,7 +48,7 @@ pub struct Overlay {
     overlay_state: Option<OverlayState>,
 
     quickselect: QuickSelect,
-    room_search: RoomSearch,
+    room_search: RoomSearchView,
     settings: SettingsView,
     profile: Option<OverlayProfile>,
 }
@@ -126,12 +128,12 @@ impl PartialEq for OverlayState {
 }
 
 impl Overlay {
-    pub fn new(state: &AppState) -> Self {
+    pub fn new(state: &AppState) -> (Self, Task<OverlayMessage>) {
         let quickselect = QuickSelect::new(state);
-        let room_search = RoomSearch::new(state);
+        let (room_search, task) = RoomSearchView::new(state);
         let settings = SettingsView::new(state);
 
-        Self {
+        let overlay = Self {
             state: state.clone(),
 
             overlay_state: None,
@@ -140,7 +142,9 @@ impl Overlay {
             room_search,
             settings,
             profile: None,
-        }
+        };
+
+        (overlay, task.map(OverlayMessage::SearchRooms))
     }
 
     pub fn is_open(&self) -> bool {
@@ -213,11 +217,12 @@ impl Overlay {
         self.overlay_state = Some(OverlayState::Media(MediaOverlay::new(&self.state, media)));
     }
 
-    pub fn open_room_search(&mut self, params: Option<RoomSearchParams>) {
+    pub fn open_room_search(&mut self, params: Option<RoomSearchParams>) -> Task<()> {
         if let Some(params) = params {
             self.room_search.set_params(params);
         }
         self.overlay_state = Some(OverlayState::SearchRooms);
+        self.room_search.focus()
     }
 }
 
@@ -285,10 +290,6 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                 }
                 match self.room_search.update(msg)? {
                     RoomSearchAction::Run(task) => Some(OverlayAction::Run(task)),
-                    RoomSearchAction::ChangeRoom(room) => {
-                        self.close();
-                        Some(OverlayAction::ChangeRoom(room))
-                    }
                     RoomSearchAction::Close => self.close(),
                     RoomSearchAction::OpenMediaOverlay(media) => {
                         Some(OverlayAction::OpenMediaOverlay(media))
@@ -335,10 +336,6 @@ impl IcedWidget<OverlayMessage, OverlayAction> for Overlay {
                         .update(RoomSearchMessage::KeyboardEvent(event))?
                     {
                         RoomSearchAction::Run(task) => Some(OverlayAction::Run(task)),
-                        RoomSearchAction::ChangeRoom(room) => {
-                            self.overlay_state = None;
-                            Some(OverlayAction::ChangeRoom(room))
-                        }
                         RoomSearchAction::Close => {
                             self.overlay_state = None;
                             None

@@ -168,10 +168,11 @@ impl Home {
     pub fn new(state: AppState) -> (Self, Task<HomeMessage>) {
         let active_room = state.active_room();
         let initial_room = active_room.borrow().clone();
+        let (overlay, overlay_task) = Overlay::new(&state);
 
         let home = Self {
             sidebar: Sidebar::new(&state),
-            overlay: Overlay::new(&state),
+            overlay,
             keybinds: state.keybinds(),
 
             window_title: state.window_title(),
@@ -292,6 +293,7 @@ impl Home {
         (
             home,
             Task::batch([
+                overlay_task.map(HomeMessage::Overlay),
                 initial_load,
                 watch_task,
                 settings_watch_task,
@@ -576,8 +578,7 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                     None
                 }
                 SidebarAction::OpenRoomSearch(params) => {
-                    self.overlay.open_room_search(Some(params));
-                    None
+                    Some(HomeAction::Run(self.overlay.open_room_search(Some(params))))
                 }
                 SidebarAction::ShowProfile { member, bounds } => {
                     self.overlay.open_profile(member, bounds);

@@ -6,7 +6,11 @@ use crate::{
     modules::home::{DEFAULT_ROOM_ICON, SPACE_ICON},
 };
 
-use deplace_core::{settings::NameDecoration, state::AppState};
+use deplace_core::{
+    search::{RoomSearch, RoomSearchParams, SearchUpdate},
+    settings::NameDecoration,
+    state::AppState,
+};
 use iced::{
     Alignment, Element, Length, Rectangle, Task,
     advanced::widget::{operate, operation::scrollable::scroll_to_reveal},
@@ -15,215 +19,140 @@ use iced::{
     widget::{Id, column, opaque, row, space},
 };
 use macros::iced_cache;
-use sweeten::widget::list::Content;
+use sweeten::widget::list::{Content, Diff};
+use tokio::task::JoinHandle;
 
 use crate::common::{IcedWidget, themed_scrollable};
 use crate::components::track_bounds::track_bounds;
 
 use super::OverlayMediaType;
 
-pub const QUICK_SELECT_INPUT_ID: &str = "quick_select_input";
-pub const QUICK_SELECT_LIST_ID: Id = Id::new("quick_select_list");
+pub const ROOM_SEARCH_INPUT_ID: &str = "room_search_input";
+pub const ROOM_SEARCH_LIST_ID: Id = Id::new("room_search_list");
 
-#[derive(Clone, Debug, Copy, PartialEq, Eq, Hash, Default)]
-pub enum RoomSearchParams {
-    #[default]
-    Users,
-    RoomsAndSpaces {
-        rooms: bool,
-        spaces: bool,
-    },
-}
+fn render_params(
+    params: RoomSearchParams,
+    theme: Theme,
+    structure: Structure,
+) -> Element<'static, RoomSearchMessage> {
+    let radius = structure.inner_border_radius;
 
-impl RoomSearchParams {
-    pub fn users() -> Self {
-        Self::Users
-    }
+    let is_users = params.is_users();
+    let is_rooms = params.is_rooms();
+    let is_spaces = params.is_spaces();
+    let is_spaces_or_rooms = is_spaces || is_rooms;
 
-    pub fn spaces() -> Self {
-        Self::RoomsAndSpaces {
-            rooms: false,
-            spaces: true,
-        }
-    }
+    let icon_size = structure.font_size * 1.3;
 
-    pub fn rooms() -> Self {
-        Self::RoomsAndSpaces {
-            rooms: true,
-            spaces: false,
-        }
-    }
+    let button_style = move |active, section_active| {
+        ButtonStyle::default()
+            .text_colors(
+                if active {
+                    theme.colors.success
+                } else {
+                    theme.text.dim
+                },
+                if active {
+                    theme.colors.success
+                } else {
+                    theme.text.normal
+                },
+            )
+            .backgrounds(
+                None::<Color>,
+                Some(if active {
+                    theme.colors.success.scale_alpha(0.3)
+                } else if section_active {
+                    theme.solid_bg
+                } else {
+                    theme.solid_hover_bg
+                }),
+            )
+            .both_borders(border::rounded(structure.semi_small_border_radius()))
+    };
 
-    pub fn rooms_and_spaces(rooms: bool, spaces: bool) -> Self {
-        if !rooms && !spaces {
-            return Self::Users;
-        }
-        Self::RoomsAndSpaces { rooms, spaces }
-    }
+    let spaces_buttons = w::container(
+        w::row![
+            themed_tooltip_text(
+                animated_button(phosphor_icon(DEFAULT_ROOM_ICON).size(icon_size))
+                    .on_press(RoomSearchMessage::ToggleRooms)
+                    .style(button_style(is_rooms, is_spaces_or_rooms))
+                    .padding(structure.small_gap / 2.0),
+                "Toggle non-space rooms",
+                structure,
+                theme
+            ),
+            themed_tooltip_text(
+                animated_button(phosphor_icon(SPACE_ICON).size(icon_size))
+                    .on_press(RoomSearchMessage::ToggleSpaces)
+                    .style(button_style(is_spaces, is_spaces_or_rooms))
+                    .padding(structure.small_gap / 2.0),
+                "Toggle space rooms",
+                structure,
+                theme
+            ),
+        ]
+        .spacing(structure.small_gap / 2.0),
+    )
+    .colored_rounded(
+        if is_users {
+            theme.solid_bg
+        } else {
+            theme.solid_hover_bg
+        },
+        Radius::new(radius).right(0.0),
+    )
+    .padding(structure.small_gap / 2.0);
 
-    fn toggle_rooms(&mut self) {
-        *self = match self {
-            Self::Users => Self::rooms(),
-            Self::RoomsAndSpaces { rooms, spaces } => Self::rooms_and_spaces(!*rooms, *spaces),
-        };
-    }
+    let users_button = w::container(themed_tooltip_text(
+        animated_button(phosphor_icon(phosphor_svgs::icon::user::BOLD).size(icon_size))
+            .on_press(RoomSearchMessage::ToggleUsers)
+            .style(button_style(is_users, is_users))
+            .padding(structure.small_gap / 2.0),
+        "Toggle users",
+        structure,
+        theme,
+    ))
+    .colored_rounded(
+        if is_users {
+            theme.solid_hover_bg
+        } else {
+            theme.solid_bg
+        },
+        Radius::new(radius).left(0.0),
+    )
+    .padding(structure.small_gap / 2.0);
 
-    fn toggle_spaces(&mut self) {
-        *self = match self {
-            Self::Users => Self::spaces(),
-            Self::RoomsAndSpaces { rooms, spaces } => Self::rooms_and_spaces(*rooms, !*spaces),
-        };
-    }
-
-    fn toggle_users(&mut self) {
-        *self = match self {
-            Self::Users => Self::rooms_and_spaces(true, true),
-            Self::RoomsAndSpaces { .. } => Self::Users,
-        };
-    }
-
-    fn search_placeholder(&self) -> &'static str {
-        match self {
-            Self::Users => "Search users...",
-            Self::RoomsAndSpaces {
-                rooms: false,
-                spaces: true,
-            } => "Search spaces...",
-            Self::RoomsAndSpaces { .. } => "Search rooms...",
-        }
-    }
-
-    fn is_users(&self) -> bool {
-        matches!(self, Self::Users)
-    }
-
-    fn is_rooms(&self) -> bool {
-        matches!(self, Self::RoomsAndSpaces { rooms: true, .. })
-    }
-
-    fn is_spaces(&self) -> bool {
-        matches!(self, Self::RoomsAndSpaces { spaces: true, .. })
-    }
-
-    fn render(&self, theme: Theme, structure: Structure) -> Element<'static, RoomSearchMessage> {
-        let radius = structure.inner_border_radius;
-
-        let is_users = self.is_users();
-        let is_rooms = self.is_rooms();
-        let is_spaces = self.is_spaces();
-        let is_spaces_or_rooms = is_spaces || is_rooms;
-
-        let icon_size = structure.font_size * 1.3;
-
-        let button_style = move |active, section_active| {
-            ButtonStyle::default()
-                .text_colors(
-                    if active {
-                        theme.colors.success
-                    } else {
-                        theme.text.dim
-                    },
-                    if active {
-                        theme.colors.success
-                    } else {
-                        theme.text.normal
-                    },
-                )
-                .backgrounds(
-                    None::<Color>,
-                    Some(if active {
-                        theme.colors.success.scale_alpha(0.3)
-                    } else if section_active {
-                        theme.solid_bg
-                    } else {
-                        theme.solid_hover_bg
-                    }),
-                )
-                .both_borders(border::rounded(structure.semi_small_border_radius()))
-        };
-
-        let spaces_buttons = w::container(
-            w::row![
-                themed_tooltip_text(
-                    animated_button(phosphor_icon(DEFAULT_ROOM_ICON).size(icon_size))
-                        .on_press(RoomSearchMessage::ToggleRooms)
-                        .style(button_style(is_rooms, is_spaces_or_rooms))
-                        .padding(structure.small_gap / 2.0),
-                    "Toggle non-space rooms",
-                    structure,
-                    theme
-                ),
-                themed_tooltip_text(
-                    animated_button(phosphor_icon(SPACE_ICON).size(icon_size))
-                        .on_press(RoomSearchMessage::ToggleSpaces)
-                        .style(button_style(is_spaces, is_spaces_or_rooms))
-                        .padding(structure.small_gap / 2.0),
-                    "Toggle space rooms",
-                    structure,
-                    theme
-                ),
-            ]
-            .spacing(structure.small_gap / 2.0),
-        )
-        .colored_rounded(
-            if is_users {
-                theme.solid_bg
-            } else {
-                theme.solid_hover_bg
-            },
-            Radius::new(radius).right(0.0),
-        )
-        .padding(structure.small_gap / 2.0);
-
-        let users_button = w::container(themed_tooltip_text(
-            animated_button(phosphor_icon(phosphor_svgs::icon::user::BOLD).size(icon_size))
-                .on_press(RoomSearchMessage::ToggleUsers)
-                .style(button_style(is_users, is_users))
-                .padding(structure.small_gap / 2.0),
-            "Toggle users",
-            structure,
-            theme,
-        ))
-        .colored_rounded(
-            if is_users {
-                theme.solid_hover_bg
-            } else {
-                theme.solid_bg
-            },
-            Radius::new(radius).left(0.0),
-        )
-        .padding(structure.small_gap / 2.0);
-
-        w::container(
-            w::row![
-                spaces_buttons,
-                w::container(EMPTY_WIDGET)
-                    .width(structure.border_thickness)
-                    .height(Fill)
-                    .colored_rounded(theme.border, 0.0),
-                users_button,
-            ]
-            .height(Shrink),
-        )
-        .colored_rounded_with_border(
-            theme.solid_bg,
-            radius,
-            structure.border_thickness,
-            theme.border,
-        )
-        .padding(structure.border_thickness)
-        .boxed()
-    }
+    w::container(
+        w::row![
+            spaces_buttons,
+            w::container(EMPTY_WIDGET)
+                .width(structure.border_thickness)
+                .height(Fill)
+                .colored_rounded(theme.border, 0.0),
+            users_button,
+        ]
+        .height(Shrink),
+    )
+    .colored_rounded_with_border(
+        theme.solid_bg,
+        radius,
+        structure.border_thickness,
+        theme.border,
+    )
+    .padding(structure.border_thickness)
+    .boxed()
 }
 
 #[iced_cache(Clone)]
-pub struct RoomSearch {
+pub struct RoomSearchView {
     state: AppState,
 
     name_decoration: Receiver<NameDecoration>,
 
     #[hash]
     params: RoomSearchParams,
+    search: Arc<RoomSearch>,
 
     #[hash]
     input: String,
@@ -233,18 +162,28 @@ pub struct RoomSearch {
     #[hash]
     hovered_index: Option<usize>,
 
-    content: Content<String, AnyProfile>,
+    content: Content<Arc<String>, AnyProfile>,
 
     /// Top-left of the list content for relative coords
     /// for scroll_to_reveal
     list_origin: Arc<Mutex<Option<Point>>>,
     /// Set by the arrow keys, so only a focus move scrolls the list.
     reveal_pending: bool,
+
+    /// The in-flight search task, aborted when a new one is spawned so
+    /// stale results can't land after a newer search's results.
+    current_search: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
-impl ExtraHash for RoomSearch {
+impl ExtraHash for RoomSearchView {
     fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.name_decoration.borrow().hash(state);
+        self.params.hash(state);
+
+        for (key, value) in self.content.index_map().as_ref() {
+            key.hash(state);
+            value.hash(state);
+        }
     }
 }
 
@@ -262,6 +201,7 @@ pub enum RoomSearchMessage {
     ToggleSpaces,
     ToggleRooms,
     ToggleUsers,
+    Update(SearchUpdate),
 }
 
 impl OpenMediaOverlayExt for RoomSearchMessage {
@@ -273,28 +213,46 @@ impl OpenMediaOverlayExt for RoomSearchMessage {
 #[derive(Debug)]
 pub enum RoomSearchAction {
     Run(Task<()>),
-    ChangeRoom(Option<DePlaceRoom>),
     Close,
     OpenMediaOverlay(OverlayMediaType),
 }
 
-impl RoomSearch {
-    pub fn new(state: &AppState) -> Self {
-        Self {
+impl RoomSearchView {
+    pub fn new(state: &AppState) -> (Self, Task<RoomSearchMessage>) {
+        let (search, stream) = RoomSearch::new(state);
+        let view = Self {
             name_decoration: state.settings().name_decoration.watch(),
 
             state: state.clone(),
             input: String::new(),
-
             params: RoomSearchParams::default(),
+
             content: Content::new(),
+            search: Arc::new(search),
 
             list_origin: Arc::new(Mutex::new(None)),
             reveal_pending: false,
+            current_search: Arc::new(Mutex::new(None)),
 
             selected_index: 0,
             hovered_index: None,
+        };
+
+        (view, Task::stream(stream).map(RoomSearchMessage::Update))
+    }
+
+    pub fn focus(&mut self) -> Task<()> {
+        let handle =
+            Arc::make_mut(&mut self.search).spawn_search(self.params, self.input.clone(), 20, None);
+        if let Some(previous) = self
+            .current_search
+            .lock()
+            .unwrap_or_else(|poision| poision.into_inner())
+            .replace(handle)
+        {
+            previous.abort();
         }
+        w::operation::focus(ROOM_SEARCH_INPUT_ID)
     }
 
     pub fn set_params(&mut self, params: RoomSearchParams) {
@@ -308,9 +266,18 @@ impl RoomSearch {
     }
 }
 
-impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
+impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearchView {
     fn update(&mut self, message: RoomSearchMessage) -> Option<RoomSearchAction> {
         match message {
+            RoomSearchMessage::Update(update) => {
+                let diff = match update {
+                    SearchUpdate::Clear => Diff::Clear,
+                    SearchUpdate::Append(items) => Diff::Append(items),
+                    SearchUpdate::Reset(items) => Diff::Reset(items),
+                };
+                self.content.apply_diffs(vec![diff]);
+                None
+            }
             RoomSearchMessage::OpenMediaOverlay(media) => {
                 Some(RoomSearchAction::OpenMediaOverlay(media))
             }
@@ -340,6 +307,20 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
                 if input != self.input {
                     self.input = input.clone();
                     self.selected_index = 0;
+                }
+                let handle = Arc::make_mut(&mut self.search).spawn_search(
+                    self.params,
+                    self.input.clone(),
+                    20,
+                    None,
+                );
+                if let Some(previous) = self
+                    .current_search
+                    .lock()
+                    .unwrap_or_else(|poision| poision.into_inner())
+                    .replace(handle)
+                {
+                    previous.abort();
                 }
                 None
             }
@@ -372,17 +353,6 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
                                 self.clear();
                                 return Some(RoomSearchAction::Close);
                             }
-                            // Key::Named(Named::Enter) => {
-                            //     if let Some(room_id) = displayed_rooms.get(self.selected_index) {
-                            //         let room = self.state.client().get_room(room_id);
-                            //         let state = self.state.clone();
-                            //         return Some(QuickSelectAction::Run(Task::future(
-                            //             async move {
-                            //                 state.set_active_room(room).await;
-                            //             },
-                            //         )));
-                            //     }
-                            // }
                             _ => {}
                         }
                     }
@@ -411,15 +381,25 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
                 };
 
                 Some(RoomSearchAction::Run(operate(scroll_to_reveal::<()>(
-                    QUICK_SELECT_LIST_ID,
+                    ROOM_SEARCH_LIST_ID,
                     target,
                     w::operation::Animation::Smooth,
                 ))))
             }
             RoomSearchMessage::SelectItem(index) => {
-                let room = self.content.get_index(index);
-                self.clear();
-                None
+                let item = self.content.get_index(index)?;
+
+                match item {
+                    AnyProfile::UserPreview(preview) => self
+                        .state
+                        .change_or_create_dm(Arc::new(preview.user_id.clone())),
+                    AnyProfile::RoomPreview(room) => self
+                        .state
+                        .spawn_join_room_and_change_active(room.room_id.clone()),
+                    _ => {}
+                }
+
+                Some(RoomSearchAction::Close)
             }
             RoomSearchMessage::RoomSwitchDone => Some(RoomSearchAction::Close),
         }
@@ -435,7 +415,7 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
             theme,
             structure,
         )
-        .id(QUICK_SELECT_INPUT_ID)
+        .id(ROOM_SEARCH_INPUT_ID)
         .on_input(RoomSearchMessage::Input)
         .on_submit_maybe(
             (!self.content.is_empty())
@@ -511,7 +491,7 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
             theme,
             structure,
         )
-        .id(QUICK_SELECT_LIST_ID)
+        .id(ROOM_SEARCH_LIST_ID)
         .width(Length::Fill)
         .height(Length::Fill);
 
@@ -520,7 +500,7 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearch {
                 theme,
                 structure,
                 column![
-                    row![input_field, self.params.render(theme, structure)]
+                    row![input_field, render_params(self.params, theme, structure)]
                         .align_y(Alignment::Center)
                         .spacing(structure.gap),
                     scrollable_list
