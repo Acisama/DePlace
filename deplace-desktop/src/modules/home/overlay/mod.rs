@@ -3,7 +3,7 @@ use crate::{
     helpers::iced_clipboard_write,
 };
 use context_menu::{ContextMenuAction, ContextMenuMessage};
-use deplace_core::{state::AppState, timeline::event::TimelineEventId};
+use deplace_core::{settings::SettingsSection, state::AppState, timeline::event::TimelineEventId};
 use iced::{
     Length::Fill,
     Task,
@@ -166,15 +166,22 @@ impl Overlay {
         }
     }
 
-    pub fn toggle_settings(&mut self) -> Option<Task<()>> {
+    /// Opens the settings on the given section, or closes them when that
+    /// section is already the one on screen.
+    pub fn toggle_settings(&mut self, section: SettingsSection) -> Option<Task<()>> {
         tracing::trace!("Toggling settings");
         if self.overlay_state == Some(OverlayState::Settings) {
-            self.overlay_state = None;
-            None
-        } else {
-            self.overlay_state = Some(OverlayState::Settings);
-            Some(focus(SETTINGS_INPUT_ID))
+            if self.settings.shows(section) {
+                self.overlay_state = None;
+                return None;
+            }
+            self.settings.set_section(section);
+            return Some(focus(SETTINGS_INPUT_ID));
         }
+
+        self.settings.set_section(section);
+        self.overlay_state = Some(OverlayState::Settings);
+        Some(focus(SETTINGS_INPUT_ID))
     }
 
     pub fn open_profile(&mut self, member: Member, bounds: Rectangle) {

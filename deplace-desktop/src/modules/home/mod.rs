@@ -9,6 +9,7 @@ use chat::{
 use deplace_core::{
     PaginationDirection,
     keybinds::{KeybindAction, Keybinds},
+    settings::SettingsSection,
     state::ActiveServer,
 };
 use iced::{
@@ -560,8 +561,8 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                 SidebarAction::ChangeRoom(room) => self.set_active_room(room),
                 SidebarAction::ChangeServer(server) => self.set_active_server(server),
                 SidebarAction::HelpHover(key) => self.set_help_hovered(key),
-                SidebarAction::OpenSettings => {
-                    self.overlay.toggle_settings();
+                SidebarAction::OpenSettings(section) => {
+                    self.overlay.toggle_settings(section);
                     if self.overlay.is_open() {
                         self.clear_active_chat_hover();
                     }
@@ -613,7 +614,7 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
                             return task.map(HomeAction::Run);
                         }
                         KeybindAction::ToggleSettings => {
-                            let task = self.overlay.toggle_settings();
+                            let task = self.overlay.toggle_settings(SettingsSection::General);
                             if self.overlay.is_open() {
                                 self.clear_active_chat_hover();
                             }

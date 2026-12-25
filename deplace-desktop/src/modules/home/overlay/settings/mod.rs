@@ -92,16 +92,26 @@ impl SettingsView {
     pub fn stop_audio_test(&self) {
         self.audio.stop_test();
     }
+
+    /// Shows the given section, stopping a running microphone test.
+    pub fn set_section(&mut self, section: SettingsSection) {
+        if section != SettingsSection::Audio {
+            self.audio.stop_test();
+        }
+        self.active_section = section;
+    }
+
+    /// Whether the given section is the one on screen.
+    pub fn shows(&self, section: SettingsSection) -> bool {
+        self.active_section == section
+    }
 }
 
 impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
     fn update(&mut self, message: SettingsMessage) -> Option<SettingsAction> {
         match message {
             SettingsMessage::ChangeSection(section) => {
-                if section != SettingsSection::Audio {
-                    self.audio.stop_test();
-                }
-                self.active_section = section;
+                self.set_section(section);
                 None
             }
             SettingsMessage::General(msg) => match self.general.update(msg)? {

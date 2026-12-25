@@ -1,6 +1,6 @@
 use account::{AccountAction, AccountMessage, AccountView};
 use channels::{ChannelsAction, ChannelsMessage, ServerChannels};
-use deplace_core::state::ActiveServer;
+use deplace_core::{settings::SettingsSection, state::ActiveServer};
 use macros::iced_cache;
 use server_column::{ServerColumn, ServerColumnAction, ServerColumnMessage};
 
@@ -34,7 +34,7 @@ pub enum SidebarAction {
     ChangeServer(ActiveServer),
     SetActiveRoomAndServer(DePlaceRoom),
     HelpHover(Option<HelpKey>),
-    OpenSettings,
+    OpenSettings(SettingsSection),
     OpenQuickselect,
     ShowProfile { member: Member, bounds: Rectangle },
     JoinCall(DePlaceRoom),
@@ -95,7 +95,7 @@ impl IcedWidget<SidebarMessage, SidebarAction> for Sidebar {
                 }
             },
             SidebarMessage::Account(msg) => match self.account.update(msg)? {
-                AccountAction::OpenSettings => Some(SidebarAction::OpenSettings),
+                AccountAction::OpenSettings(section) => Some(SidebarAction::OpenSettings(section)),
                 AccountAction::HelpHover(help) => Some(SidebarAction::HelpHover(help)),
                 AccountAction::OpenMediaOverlay(media) => {
                     Some(SidebarAction::OpenMediaOverlay(media))

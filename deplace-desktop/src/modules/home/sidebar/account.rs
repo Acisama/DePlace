@@ -3,6 +3,7 @@ use std::time::Duration;
 use deplace_core::{
     OwnProfile,
     audio::{AudioDeviceDescription, AudioThread},
+    settings::SettingsSection,
 };
 use iced::{Alignment, Background, border::Radius, widget::popover};
 use macros::iced_cache;
@@ -21,7 +22,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub enum AccountMessage {
-    OpenSettings,
+    OpenSettings(SettingsSection),
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
     InputHovered(bool),
@@ -49,7 +50,7 @@ impl OpenMediaOverlayExt for AccountMessage {
 }
 
 pub enum AccountAction {
-    OpenSettings,
+    OpenSettings(SettingsSection),
     HelpHover(Option<HelpKey>),
     OpenMediaOverlay(OverlayMediaType),
 }
@@ -165,7 +166,7 @@ impl AccountView {
 impl IcedWidget<AccountMessage, AccountAction> for AccountView {
     fn update(&mut self, message: AccountMessage) -> Option<AccountAction> {
         match message {
-            AccountMessage::OpenSettings => Some(AccountAction::OpenSettings),
+            AccountMessage::OpenSettings(section) => Some(AccountAction::OpenSettings(section)),
             AccountMessage::HelpHover(key) => Some(AccountAction::HelpHover(key)),
             AccountMessage::OpenMediaOverlay(media) => Some(AccountAction::OpenMediaOverlay(media)),
             AccountMessage::ToggleInputPopup => {
@@ -267,25 +268,33 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
             structure,
             w::container(
                 w::row![
-                    self.own_profile.render_icon_with_presence(
-                        structure.header.button_size,
-                        theme,
-                        structure,
-                        theme.solid_bg
-                    ),
-                    w::column![
-                        w::container(self.own_profile.render_name(structure.font_size))
-                            .align_bottom(Fill)
-                            .width(Fill),
-                        w::container(
-                            w::text(self.own_profile.presence().display_string())
-                                .color(theme.text.dim)
-                                .size(structure.small_font_size)
-                        )
-                        .align_top(Fill),
-                    ]
+                    animated_button(
+                        w::row![
+                            self.own_profile.render_icon_with_presence(
+                                structure.header.button_size,
+                                theme,
+                                structure,
+                                theme.solid_bg
+                            ),
+                            w::column![
+                                w::container(self.own_profile.render_name(structure.font_size))
+                                    .align_bottom(Fill)
+                                    .width(Fill),
+                                w::container(
+                                    w::text(self.own_profile.presence().display_string())
+                                        .color(theme.text.dim)
+                                        .size(structure.small_font_size)
+                                )
+                                .align_top(Fill),
+                            ]
+                            .width(Fill)
+                            .spacing(structure.small_gap / 4.0)
+                        ]
+                        .align_y(Alignment::Center)
+                        .spacing(structure.small_gap)
+                    )
                     .width(Fill)
-                    .spacing(structure.small_gap / 4.0),
+                    .on_press(AccountMessage::OpenSettings(SettingsSection::Profile)),
                     audio_buttons,
                     help_view.call(
                         HelpKey::Sidebar(SidebarHelpKey::SettingsButton),
@@ -298,7 +307,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                                 .standard_text_color(theme)
                                 .both_borders(border::rounded(structure.inner_border_radius))
                         )
-                        .on_press(AccountMessage::OpenSettings)
+                        .on_press(AccountMessage::OpenSettings(SettingsSection::General))
                     )
                 ]
                 .align_y(Alignment::Center)
@@ -314,7 +323,7 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
         help_view
             .call(
                 HelpKey::Sidebar(SidebarHelpKey::Account),
-                "Your account",
+                "Your account, press to open your account settings",
                 content,
             )
             .radius(structure.outer_border_radius)
