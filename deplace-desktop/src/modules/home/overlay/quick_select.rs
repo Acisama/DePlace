@@ -304,9 +304,11 @@ impl IcedWidget<QuickSelectMessage, QuickSelectAction> for QuickSelect {
         let input_field = text_input("Search for rooms...", self.input.clone(), theme, structure)
             .id(QUICK_SELECT_INPUT_ID)
             .on_input(QuickSelectMessage::Input)
-            .on_submit_maybe((!displayed_rooms.is_empty()).then_some(
-                QuickSelectMessage::SelectRoom(displayed_rooms[self.selected_index].clone()),
-            ));
+            .on_submit_maybe(
+                displayed_rooms
+                    .get(self.selected_index)
+                    .map(|room| QuickSelectMessage::SelectRoom(room.clone())),
+            );
 
         let mut room_list = column![]
             .spacing(structure.small_gap)
