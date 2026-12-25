@@ -969,6 +969,35 @@ where
         state.spacing = self.spacing;
         operation.custom(self.id.as_ref(), layout.bounds(), state);
 
+        if self.visible_elements.is_empty() {
+            let limits = state.last_limits;
+
+            for position in 0..state.visible_layouts.len() {
+                let index = state.visible_layouts[position].0;
+
+                let Some((key, value)) = self.content.items.get_index(index) else {
+                    break;
+                };
+
+                let key = key.clone();
+                let value = value.clone();
+
+                let y = state.visible_layouts[position].1.position().y;
+                let tree = &mut state.visible_layouts[position].2;
+
+                let mut element = (self.view_item)(index, key, value);
+
+                tree.diff(&mut element);
+                element.layout(tree, renderer, &limits);
+
+                let size = tree.size;
+
+                state.visible_layouts[position].1 =
+                    Layout::new(size).move_to((0.0, y));
+                self.visible_elements.push(element);
+            }
+        }
+
         let offset = layout.position() - Point::ORIGIN;
         for (element, (index, layout, tree)) in self
             .visible_elements
