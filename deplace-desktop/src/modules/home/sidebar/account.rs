@@ -15,7 +15,7 @@ use crate::{
     components::{
         animated_rotate,
         help_mode::SidebarHelpKey,
-        profile::{OpenMediaOverlayExt, OwnProfileRenderExt},
+        profile::{OpenMediaOverlayExt, OwnProfileRenderExt, ProfileNameExt, render_span},
     },
     modules::home::{HEADPHONES_ICON, MIC_ICON, overlay::OverlayMediaType},
 };
@@ -27,6 +27,7 @@ pub enum AccountMessage {
     OpenMediaOverlay(OverlayMediaType),
     InputHovered(bool),
     OutputHovered(bool),
+    AccountHovered(bool),
     ToggleInputPopup,
     ToggleOutputPopup,
     InputDevicesOpen(bool),
@@ -64,6 +65,8 @@ pub struct AccountView {
     input_hovered: bool,
     #[hash]
     output_hovered: bool,
+    #[hash]
+    account_hovered: bool,
 
     #[hash]
     input_popup_open: bool,
@@ -99,6 +102,7 @@ impl AccountView {
             own_profile: state.own_profile(),
             input_hovered: false,
             output_hovered: false,
+            account_hovered: false,
 
             input_popup_open: false,
             output_popup_open: false,
@@ -183,6 +187,10 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
             }
             AccountMessage::OutputHovered(hovered) => {
                 self.output_hovered = hovered;
+                None
+            }
+            AccountMessage::AccountHovered(hovered) => {
+                self.account_hovered = hovered;
                 None
             }
             AccountMessage::InputDevicesOpen(open) => {
@@ -277,9 +285,12 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                                 theme.solid_bg
                             ),
                             w::column![
-                                w::container(self.own_profile.render_name(structure.font_size))
-                                    .align_bottom(Fill)
-                                    .width(Fill),
+                                w::container(pan(render_span(
+                                    self.own_profile.name_span().underline(self.account_hovered),
+                                    structure.font_size,
+                                )))
+                                .align_bottom(Fill)
+                                .width(Fill),
                                 w::container(
                                     w::text(self.own_profile.presence().display_string())
                                         .color(theme.text.dim)
@@ -294,6 +305,8 @@ impl IcedWidget<AccountMessage, AccountAction> for AccountView {
                         .spacing(structure.small_gap)
                     )
                     .width(Fill)
+                    .on_enter(AccountMessage::AccountHovered(true))
+                    .on_exit(AccountMessage::AccountHovered(false))
                     .on_press(AccountMessage::OpenSettings(SettingsSection::Profile)),
                     audio_buttons,
                     help_view.call(
