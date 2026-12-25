@@ -247,7 +247,13 @@ pub fn render_event(
         .boxed(),
         TimelineEvent::TimelineStart => render_timeline_start(theme, structure, room),
         // Grouped system rows get their own design later.
-        TimelineEvent::System { events, .. } if events.len() > 1 => EMPTY_WIDGET.boxed(),
+        TimelineEvent::System { events, .. } if events.len() > 1 => w::container(
+            w::text(format!("{} system messages", events.len()))
+                .size(structure.chat.text_size)
+                .color(theme.text.dim),
+        )
+        .padding(padding::vertical(structure.small_gap / 2.0))
+        .boxed(),
         TimelineEvent::System {
             events,
             // TODO: Use this
