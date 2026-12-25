@@ -222,6 +222,7 @@ impl Overlay {
             self.room_search.set_params(params);
         }
         self.overlay_state = Some(OverlayState::SearchRooms);
+        self.room_search.clear();
         self.room_search.focus()
     }
 }

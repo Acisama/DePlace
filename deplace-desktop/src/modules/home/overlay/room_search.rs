@@ -241,7 +241,7 @@ impl RoomSearchView {
         (view, Task::stream(stream).map(RoomSearchMessage::Update))
     }
 
-    pub fn focus(&mut self) -> Task<()> {
+    fn spawn_search(&mut self) {
         let handle =
             Arc::make_mut(&mut self.search).spawn_search(self.params, self.input.clone(), 20, None);
         if let Some(previous) = self
@@ -252,6 +252,10 @@ impl RoomSearchView {
         {
             previous.abort();
         }
+    }
+
+    pub fn focus(&mut self) -> Task<()> {
+        self.spawn_search();
         w::operation::focus(ROOM_SEARCH_INPUT_ID)
     }
 
@@ -259,10 +263,15 @@ impl RoomSearchView {
         self.params = params;
     }
 
-    fn clear(&mut self) {
+    fn clear_search(&mut self) {
+        Arc::make_mut(&mut self.search).clear();
+    }
+
+    pub fn clear(&mut self) {
         self.input = String::from("");
         self.selected_index = 0;
         self.content = Content::new();
+        self.clear_search();
     }
 }
 
@@ -283,14 +292,20 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearchView {
             }
             RoomSearchMessage::ToggleSpaces => {
                 self.params.toggle_spaces();
+                self.clear_search();
+                self.spawn_search();
                 None
             }
             RoomSearchMessage::ToggleRooms => {
                 self.params.toggle_rooms();
+                self.clear_search();
+                self.spawn_search();
                 None
             }
             RoomSearchMessage::ToggleUsers => {
                 self.params.toggle_users();
+                self.clear_search();
+                self.spawn_search();
                 None
             }
             RoomSearchMessage::HoverItem(index) => {
@@ -308,20 +323,7 @@ impl IcedWidget<RoomSearchMessage, RoomSearchAction> for RoomSearchView {
                     self.input = input.clone();
                     self.selected_index = 0;
                 }
-                let handle = Arc::make_mut(&mut self.search).spawn_search(
-                    self.params,
-                    self.input.clone(),
-                    20,
-                    None,
-                );
-                if let Some(previous) = self
-                    .current_search
-                    .lock()
-                    .unwrap_or_else(|poision| poision.into_inner())
-                    .replace(handle)
-                {
-                    previous.abort();
-                }
+                self.spawn_search();
                 None
             }
             // QuickSelectMessage::SelectRoom(room_id) => Some(QuickSelectAction::Run(Some(room_id))),

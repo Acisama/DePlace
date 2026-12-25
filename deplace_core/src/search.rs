@@ -369,6 +369,12 @@ impl RoomSearch {
         (search, stream)
     }
 
+    pub fn clear(&mut self) {
+        self.sender.send(SearchUpdate::Clear).ok();
+        self.room_directory_state = Arc::new(RoomDirectoryState::default());
+        self.user_search_state = Arc::new(UserSearchState::default());
+    }
+
     pub fn spawn_search(
         &mut self,
         params: RoomSearchParams,
