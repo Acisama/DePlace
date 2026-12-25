@@ -262,34 +262,30 @@ pub fn render_message_content(
                         )),
                     )
                 }),
-                w::container(
-                    collapsible(
-                        w::container(render_media_label(
-                            message.video().filename().to_string(),
-                            message.video().size(),
-                            DataSizeUnit::Bytes,
-                            structure.font_size,
-                        ))
-                        .style(move |_| ContainerStyle {
-                            background: Some(theme.solid_bg.into()),
-                            border: Border {
-                                color: theme.border.into(),
-                                width: structure.border_thickness,
-                                radius: ((structure.smaller_border_radius
-                                    + structure.inner_border_radius)
-                                    / 2.0)
-                                    .into(),
-                            },
-                            ..Default::default()
-                        })
-                        .padding(
-                            padding::vertical(structure.small_gap / 2.0)
-                                .horizontal(structure.small_gap),
-                        ),
-                        media_is_hovered
+                w::container(media_is_hovered.then(|| {
+                    w::container(render_media_label(
+                        message.video().filename().to_string(),
+                        message.video().size(),
+                        DataSizeUnit::Bytes,
+                        structure.font_size,
+                    ))
+                    .style(move |_| ContainerStyle {
+                        background: Some(theme.solid_bg.into()),
+                        border: Border {
+                            color: theme.border.into(),
+                            width: structure.border_thickness,
+                            radius: ((structure.smaller_border_radius
+                                + structure.inner_border_radius)
+                                / 2.0)
+                                .into(),
+                        },
+                        ..Default::default()
+                    })
+                    .padding(
+                        padding::vertical(structure.small_gap / 2.0)
+                            .horizontal(structure.small_gap),
                     )
-                    .axis(collapsible::Axis::Horizontal)
-                )
+                }))
                 .height(message.video().dimensions().1)
                 .padding(structure.small_gap / 2.0)
                 .align_y(Alignment::Start)
