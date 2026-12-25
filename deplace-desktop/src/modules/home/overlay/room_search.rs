@@ -142,16 +142,29 @@ impl RoomSearchParams {
                 .both_borders(border::rounded(structure.semi_small_border_radius()))
         };
 
-        let spaces_buttons = w::container(w::row![
-            animated_button(phosphor_icon(DEFAULT_ROOM_ICON).size(icon_size))
-                .on_press(RoomSearchMessage::ToggleRooms)
-                .style(button_style(is_rooms, is_spaces_or_rooms))
-                .padding(structure.small_gap / 2.0),
-            animated_button(phosphor_icon(SPACE_ICON).size(icon_size))
-                .on_press(RoomSearchMessage::ToggleSpaces)
-                .style(button_style(is_spaces, is_spaces_or_rooms))
-                .padding(structure.small_gap / 2.0),
-        ])
+        let spaces_buttons = w::container(
+            w::row![
+                themed_tooltip_text(
+                    animated_button(phosphor_icon(DEFAULT_ROOM_ICON).size(icon_size))
+                        .on_press(RoomSearchMessage::ToggleRooms)
+                        .style(button_style(is_rooms, is_spaces_or_rooms))
+                        .padding(structure.small_gap / 2.0),
+                    "Toggle non-space rooms",
+                    structure,
+                    theme
+                ),
+                themed_tooltip_text(
+                    animated_button(phosphor_icon(SPACE_ICON).size(icon_size))
+                        .on_press(RoomSearchMessage::ToggleSpaces)
+                        .style(button_style(is_spaces, is_spaces_or_rooms))
+                        .padding(structure.small_gap / 2.0),
+                    "Toggle space rooms",
+                    structure,
+                    theme
+                ),
+            ]
+            .spacing(structure.small_gap / 2.0),
+        )
         .colored_rounded(
             if is_users {
                 theme.solid_bg
@@ -162,12 +175,15 @@ impl RoomSearchParams {
         )
         .padding(structure.small_gap / 2.0);
 
-        let users_button = w::container(
+        let users_button = w::container(themed_tooltip_text(
             animated_button(phosphor_icon(phosphor_svgs::icon::user::BOLD).size(icon_size))
                 .on_press(RoomSearchMessage::ToggleUsers)
                 .style(button_style(is_users, is_users))
                 .padding(structure.small_gap / 2.0),
-        )
+            "Toggle users",
+            structure,
+            theme,
+        ))
         .colored_rounded(
             if is_users {
                 theme.solid_hover_bg
