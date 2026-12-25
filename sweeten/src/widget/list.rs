@@ -705,22 +705,27 @@ where
                 return;
             }
 
-            let start =
-                match binary_search_with_index_by(&state.offsets, |i, height| {
+            let start = match binary_search_with_index_by(
+                &state.offsets,
+                |i, height| {
                     (*height + i.saturating_sub(1) as f32 * self.spacing)
                         .partial_cmp(&(viewport.y - offset.y))
                         .unwrap_or(Ordering::Equal)
-                }) {
-                    Ok(i) => i,
-                    Err(i) => i.saturating_sub(1),
-                }
-                .min(self.content.len());
+                },
+            ) {
+                Ok(i) => i,
+                Err(i) => i.saturating_sub(1),
+            }
+            .min(self.content.len());
 
-            let end = match binary_search_with_index_by(&state.offsets, |i, height| {
-                (*height + i.saturating_sub(1) as f32 * self.spacing)
-                    .partial_cmp(&(viewport.y + viewport.height - offset.y))
-                    .unwrap_or(Ordering::Equal)
-            }) {
+            let end = match binary_search_with_index_by(
+                &state.offsets,
+                |i, height| {
+                    (*height + i.saturating_sub(1) as f32 * self.spacing)
+                        .partial_cmp(&(viewport.y + viewport.height - offset.y))
+                        .unwrap_or(Ordering::Equal)
+                },
+            ) {
                 Ok(i) => i,
                 Err(i) => i,
             }
@@ -780,7 +785,8 @@ where
 
                 // Rows outside the viewport are not re-measured, so the
                 // list can only grow here, never shrink.
-                if let Some(widest) = state.widths.iter().copied().reduce(f32::max)
+                if let Some(widest) =
+                    state.widths.iter().copied().reduce(f32::max)
                     && widest > state.size.width
                 {
                     state.size.width = widest;
@@ -975,7 +981,8 @@ where
             for position in 0..state.visible_layouts.len() {
                 let index = state.visible_layouts[position].0;
 
-                let Some((key, value)) = self.content.items.get_index(index) else {
+                let Some((key, value)) = self.content.items.get_index(index)
+                else {
                     break;
                 };
 
@@ -1290,6 +1297,74 @@ impl<S: Eq + Hash + Clone + Debug, T> Content<S, T> {
     {
         Rc::try_unwrap(self.items).unwrap_or_else(|rc| (*rc).clone())
     }
+
+    /// Applies a batch of [`Diff`]s to the list's items, in order.
+    pub fn apply_diffs<I>(&mut self, diffs: I)
+    where
+        T: Clone,
+        I: IntoIterator<Item = Diff<S, T>>,
+    {
+        for diff in diffs {
+            match diff {
+                Diff::Append(values) => {
+                    for (key, item) in values {
+                        self.push(key, item);
+                    }
+                }
+                Diff::Clear => *self = Self::new(),
+                Diff::Insert { index, key, item } => {
+                    self.insert(index, key, item)
+                }
+                Diff::PopBack => {
+                    if !self.is_empty() {
+                        self.remove(self.len() - 1);
+                    }
+                }
+                Diff::PopFront => {
+                    if !self.is_empty() {
+                        self.remove(0);
+                    }
+                }
+                Diff::PushBack { key, item } => self.push(key, item),
+                Diff::PushFront { key, item } => self.insert(0, key, item),
+                Diff::Remove { index } => {
+                    self.remove(index);
+                }
+                Diff::Reset(values) => {
+                    *self = Self::with_items(values.into_iter().collect())
+                }
+                Diff::Set { index, item } => {
+                    if let Some(slot) = self.get_index_mut(index) {
+                        *slot = item;
+                    }
+                }
+                Diff::Truncate { length } => {
+                    while self.len() > length {
+                        self.remove(self.len() - 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A single change to apply to a [`Content`]'s items.
+///
+/// Mirrors the shape of `eyeball_im::VectorDiff`, but carries the item's
+/// key explicitly instead of requiring a `Key` trait on `T`.
+#[derive(Debug, Clone)]
+pub enum Diff<S, T> {
+    Append(Vec<(S, T)>),
+    Clear,
+    Insert { index: usize, key: S, item: T },
+    PopBack,
+    PopFront,
+    PushBack { key: S, item: T },
+    PushFront { key: S, item: T },
+    Remove { index: usize },
+    Reset(Vec<(S, T)>),
+    Set { index: usize, item: T },
+    Truncate { length: usize },
 }
 
 impl<S: Eq + Hash + Clone + Debug, T> Default for Content<S, T> {

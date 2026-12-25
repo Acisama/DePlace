@@ -1048,56 +1048,36 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                     None
                 };
 
-                for diff in diffs {
-                    match diff {
-                        VectorDiff::Append { values } => {
-                            for value in values {
-                                self.content.push(value.key(), value);
-                            }
-                        }
-                        VectorDiff::Clear => self.content = list::Content::new(),
-                        VectorDiff::Insert { index, value } => {
-                            self.content.insert(index, value.key(), value);
-                        }
-                        VectorDiff::PopBack => {
-                            if !self.content.is_empty() {
-                                self.content.remove(self.content.len() - 1);
-                            }
-                        }
-                        VectorDiff::PopFront => {
-                            if !self.content.is_empty() {
-                                self.content.remove(0);
-                            }
-                        }
-                        VectorDiff::PushBack { value } => {
-                            self.content.push(value.key(), value);
-                        }
-                        VectorDiff::PushFront { value } => {
-                            self.content.insert(0, value.key(), value);
-                        }
-                        VectorDiff::Remove { index } => {
-                            self.content.remove(index);
-                        }
-                        VectorDiff::Reset { values } => {
-                            self.content = list::Content::with_items(
-                                values
-                                    .into_iter()
-                                    .map(|event| (event.key(), event))
-                                    .collect(),
-                            );
-                        }
+                self.content
+                    .apply_diffs(diffs.into_iter().map(|diff| match diff {
+                        VectorDiff::Append { values } => list::Diff::Append(
+                            values.into_iter().map(|v| (v.key(), v)).collect(),
+                        ),
+                        VectorDiff::Clear => list::Diff::Clear,
+                        VectorDiff::Insert { index, value } => list::Diff::Insert {
+                            index,
+                            key: value.key(),
+                            item: value,
+                        },
+                        VectorDiff::PopBack => list::Diff::PopBack,
+                        VectorDiff::PopFront => list::Diff::PopFront,
+                        VectorDiff::PushBack { value } => list::Diff::PushBack {
+                            key: value.key(),
+                            item: value,
+                        },
+                        VectorDiff::PushFront { value } => list::Diff::PushFront {
+                            key: value.key(),
+                            item: value,
+                        },
+                        VectorDiff::Remove { index } => list::Diff::Remove { index },
+                        VectorDiff::Reset { values } => list::Diff::Reset(
+                            values.into_iter().map(|v| (v.key(), v)).collect(),
+                        ),
                         VectorDiff::Set { index, value } => {
-                            if let Some(slot) = self.content.get_index_mut(index) {
-                                *slot = value;
-                            }
+                            list::Diff::Set { index, item: value }
                         }
-                        VectorDiff::Truncate { length } => {
-                            while self.content.len() > length {
-                                self.content.remove(self.content.len() - 1);
-                            }
-                        }
-                    }
-                }
+                        VectorDiff::Truncate { length } => list::Diff::Truncate { length },
+                    }));
 
                 // It still has the padding and spacing of a last message, so
                 // rebuild it now that it is not the last one anymore.
