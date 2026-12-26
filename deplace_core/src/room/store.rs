@@ -454,9 +454,13 @@ impl RoomStore {
 
 async fn apply_parent_update(hierarchy: &Shared<SpaceHierarchy>, room: &Room) {
     let room_id = room.room_id().to_owned();
+    let is_space = room.is_space();
     let parents = fetch_parent_spaces(room, &room_id).await;
 
     hierarchy.change(move |h| {
+        if is_space {
+            h.register_space(room_id.clone());
+        }
         h.update_child_parents(room_id.clone(), parents.clone());
     });
 }

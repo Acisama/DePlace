@@ -141,6 +141,21 @@ impl SpaceHierarchy {
             .or_insert(0) += 1;
     }
 
+    /// Makes sure `room_id` is tracked as a space even if it has no children
+    /// at all, since nothing would otherwise ever list it as a parent to
+    /// discover it through.
+    pub fn register_space(&mut self, room_id: OwnedRoomId) {
+        if self.parent_to_children.contains_key(&room_id) {
+            return;
+        }
+
+        Arc::make_mut(&mut self.parent_to_children).insert(room_id, Arc::new(Vec::new()));
+
+        self.recompute_all_children();
+        self.apply_server_order();
+        self.total_version += 1;
+    }
+
     pub fn update_child_parents(
         &mut self,
         child_id: OwnedRoomId,
@@ -175,10 +190,6 @@ impl SpaceHierarchy {
                 Arc::make_mut(&mut self.parent_to_children).get_mut(removed_parent)
             {
                 Arc::make_mut(children).retain(|id| id != &child_id);
-
-                if children.is_empty() {
-                    Arc::make_mut(&mut self.parent_to_children).remove(removed_parent);
-                }
             }
             self.bump_parent_version(removed_parent.clone());
             hierarchy_changed = true;

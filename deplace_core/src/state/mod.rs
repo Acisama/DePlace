@@ -732,7 +732,8 @@ impl AppState {
                     .get(id.as_ref())
                     .cloned()
                     .and_then(|id| self.inner.room_store.get_room_by_id(&id))
-                    .or_else(|| self.inner.room_store.get_first_child_of(&id)),
+                    .or_else(|| self.inner.room_store.get_first_child_of(&id))
+                    .or_else(|| self.inner.room_store.get_room_by_id(&id)),
                 ActiveServerId::Dms => breadcrumbs
                     .last_dm_id
                     .clone()
