@@ -351,7 +351,7 @@ pub fn render_subsection<Message: Clone + 'static>(
     toggle: Message,
     theme: Theme,
     structure: Structure,
-    content: Element<'static, Message>,
+    content: impl DePlaceWidget<Message> + 'static,
 ) -> Element<'static, Message> {
     let header = animated_button(
         w::row![

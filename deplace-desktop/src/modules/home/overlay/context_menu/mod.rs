@@ -83,17 +83,28 @@ pub enum ContextMenuKind {
 }
 
 impl ContextMenuKind {
-    fn size(&self) -> iced::Size {
+    /// Estimated rendered size, used to keep the menu's popup placement
+    /// within the viewport. For `Message`, this is derived from the same
+    /// button count its `view` renders (rather than a flat guess), since a
+    /// fully-featured message (edit/reply/copy/source/pin/redact) renders
+    /// taller than a bare one and a fixed guess would under-clamp it,
+    /// letting it spill past the bottom of the window.
+    fn size(&self, structure: Structure) -> iced::Size {
         match self {
-            Self::Message(_) | Self::Participant(_) => iced::Size::new(200.0, 200.0),
+            Self::Message(menu) => {
+                let button_height = structure.font_size * 1.375 + structure.small_gap * 2.0;
+                let height = structure.small_gap * 2.0 + menu.button_count() as f32 * button_height;
+                iced::Size::new(200.0, height)
+            }
+            Self::Participant(_) => iced::Size::new(200.0, 200.0),
             Self::EmojiPicker(_) => iced::Size::new(400.0, 350.0),
         }
     }
 
-    fn fixed_size(&self) -> Option<iced::Size> {
+    fn fixed_size(&self, structure: Structure) -> Option<iced::Size> {
         match self {
             Self::Message(_) | Self::Participant(_) => None,
-            Self::EmojiPicker(_) => Some(self.size()),
+            Self::EmojiPicker(_) => Some(self.size(structure)),
         }
     }
 
@@ -227,15 +238,15 @@ impl IcedWidget<ContextMenuMessage, ContextMenuAction> for ContextMenu {
     }
 
     fn view(&self) -> iced::Element<'static, ContextMenuMessage> {
-        let element_size = self.kind.size();
-
         let theme = theme();
         let structure = structure();
+
+        let element_size = self.kind.size(structure);
 
         let position = self.position;
         let direction = self.direction;
         let kind = self.kind.clone();
-        let fixed_size = self.kind.fixed_size();
+        let fixed_size = self.kind.fixed_size(structure);
 
         w::responsive(move |size| {
             let content = match &kind {

@@ -161,7 +161,7 @@ impl IcedWidget<AudioSectionMessage, AudioSectionAction> for AudioSection {
 
         w::column![heading, controls]
             .spacing(structure.gap)
-            .padding(structure.small_gap)
+            .padding(structure.gap)
             .width(Length::Fill)
             .boxed()
     }

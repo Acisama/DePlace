@@ -24,6 +24,7 @@ pub enum SettingsSection {
     Appearance,
     Audio,
     Chats,
+    Storage,
     Updates,
 }
 
@@ -35,6 +36,7 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Audio => "audio",
             SettingsSection::Chats => "chats",
+            SettingsSection::Storage => "storage",
             SettingsSection::Updates => "updates",
         }
     }
@@ -46,6 +48,7 @@ impl SettingsSection {
             SettingsSection::Appearance => "Appearance",
             SettingsSection::Audio => "Audio",
             SettingsSection::Chats => "Chats",
+            SettingsSection::Storage => "Storage",
             SettingsSection::Updates => "Updates",
         }
     }

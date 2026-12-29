@@ -157,6 +157,13 @@ fn walk(
 pub fn section(input: TokenStream) -> TokenStream {
     let SectionInput { struct_name, items } = syn::parse_macro_input!(input as SectionInput);
 
+    let has_top_level_subsection = items.iter().any(|item| matches!(item, Item::Group(..)));
+    let outer_padding = if has_top_level_subsection {
+        quote! { structure.small_gap }
+    } else {
+        quote! { structure.gap }
+    };
+
     let message_name = format_ident!("{}Message", struct_name);
     let action_name = format_ident!("{}Action", struct_name);
 
@@ -269,7 +276,7 @@ pub fn section(input: TokenStream) -> TokenStream {
 
                 column
                     .spacing(structure.gap)
-                    .padding(structure.small_gap)
+                    .padding(#outer_padding)
                     .width(::iced::Length::Fill)
                     .boxed()
             }

@@ -85,6 +85,17 @@ impl MessageContextMenu {
         }
     }
 
+    /// How many of the action buttons [`Self::view`] will render, so the
+    /// menu's popup placement can size itself to match instead of guessing.
+    pub fn button_count(&self) -> usize {
+        self.can_edit as usize
+            + self.can_reply as usize
+            + self.copyable_text.is_some() as usize
+            + self.source.is_some() as usize
+            + (self.message.is_some() && self.can_pin.is_some()) as usize
+            + (self.can_redact && self.message.is_some()) as usize
+    }
+
     pub fn view(&self, theme: Theme, structure: Structure) -> Element<'static, MessageMessage> {
         let mut buttons = Vec::new();
 

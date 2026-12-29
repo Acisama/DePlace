@@ -47,6 +47,7 @@ pub mod timeline;
 pub use shared::Shared;
 pub mod search;
 
+pub mod storage;
 pub mod structure;
 pub mod theme;
 pub mod windowing;

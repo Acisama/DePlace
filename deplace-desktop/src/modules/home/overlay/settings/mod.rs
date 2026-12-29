@@ -14,6 +14,7 @@ use iced::{
 use macros::iced_cache;
 use phosphor_svgs::icon as icons;
 use profile::{ProfileSection, ProfileSectionAction, ProfileSectionMessage};
+use storage::{StorageSection, StorageSectionMessage};
 
 use super::OverlayMediaType;
 
@@ -22,6 +23,7 @@ pub const SETTINGS_INPUT_ID: &str = "settings_input";
 mod audio;
 mod components;
 mod profile;
+mod storage;
 mod widgets;
 
 #[derive(Debug, Clone)]
@@ -31,6 +33,7 @@ pub enum SettingsMessage {
     General(GeneralSectionMessage),
     Appearance(AppearanceSectionMessage),
     Audio(AudioSectionMessage),
+    Storage(StorageSectionMessage),
     Chats(ChatsSectionMessage),
     Updates(UpdatesSectionMessage),
     OpenMediaOverlay(OverlayMediaType),
@@ -59,6 +62,8 @@ pub struct SettingsView {
     #[hash]
     audio: AudioSection,
     #[hash]
+    storage: StorageSection,
+    #[hash]
     chats: ChatsSection,
     #[hash]
     updates: UpdatesSection,
@@ -71,20 +76,25 @@ pub struct SettingsView {
 }
 
 impl SettingsView {
-    pub fn new(state: &AppState) -> Self {
+    pub fn new(state: &AppState) -> (Self, Task<SettingsMessage>) {
         let settings = state.settings().clone();
-        Self {
+        let (storage, storage_task) = StorageSection::new(state);
+
+        let settings = Self {
             profile: ProfileSection::new(state),
             general: GeneralSection::new(settings.clone()),
             appearance: AppearanceSection::new(settings.clone()),
             audio: AudioSection::new(state.audio()),
+            storage,
             chats: ChatsSection::new(settings.clone()),
             updates: UpdatesSection::new(settings.clone()),
 
             active_section: SettingsSection::default(),
 
             own_profile: state.own_profile(),
-        }
+        };
+
+        (settings, storage_task.map(SettingsMessage::Storage))
     }
 
     /// Stops a running microphone test, so closing the settings doesn't
@@ -139,6 +149,7 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
             SettingsMessage::OpenMediaOverlay(media) => {
                 Some(SettingsAction::OpenMediaOverlay(media))
             }
+            SettingsMessage::Storage(msg) => match self.storage.update(msg)? {},
         }
     }
 
@@ -152,6 +163,7 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
                 self.appearance.view().map_el(SettingsMessage::Appearance)
             }
             SettingsSection::Audio => self.audio.view().map_el(SettingsMessage::Audio),
+            SettingsSection::Storage => self.storage.view().map_el(SettingsMessage::Storage),
             SettingsSection::Chats => self.chats.view().map_el(SettingsMessage::Chats),
             SettingsSection::Updates => self.updates.view().map_el(SettingsMessage::Updates),
             SettingsSection::Profile => self.profile.view().map_el(SettingsMessage::Profile),
@@ -203,6 +215,13 @@ impl IcedWidget<SettingsMessage, SettingsAction> for SettingsView {
                             structure,
                             SettingsSection::Chats,
                             icons::chat::FILL,
+                            self.active_section
+                        ),
+                        render_section(
+                            theme,
+                            structure,
+                            SettingsSection::Storage,
+                            icons::database::FILL,
                             self.active_section
                         ),
                         w::container("")

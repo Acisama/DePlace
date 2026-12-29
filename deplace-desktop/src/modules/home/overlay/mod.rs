@@ -130,8 +130,8 @@ impl PartialEq for OverlayState {
 impl Overlay {
     pub fn new(state: &AppState) -> (Self, Task<OverlayMessage>) {
         let quickselect = QuickSelect::new(state);
-        let (room_search, task) = RoomSearchView::new(state);
-        let settings = SettingsView::new(state);
+        let (room_search, room_task) = RoomSearchView::new(state);
+        let (settings, settings_task) = SettingsView::new(state);
 
         let overlay = Self {
             state: state.clone(),
@@ -144,7 +144,11 @@ impl Overlay {
             profile: None,
         };
 
-        (overlay, task.map(OverlayMessage::SearchRooms))
+        let task = room_task
+            .map(OverlayMessage::SearchRooms)
+            .chain(settings_task.map(OverlayMessage::Settings));
+
+        (overlay, task)
     }
 
     pub fn is_open(&self) -> bool {
