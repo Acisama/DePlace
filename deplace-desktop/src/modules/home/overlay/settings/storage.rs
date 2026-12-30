@@ -1,5 +1,7 @@
-use deplace_core::state::ImportantPaths;
-use iced::futures::StreamExt;
+use std::path::PathBuf;
+
+use deplace_core::{formatting::format_bytes, settings::DataSizeUnit, state::ImportantPaths};
+use iced::{Alignment, futures::StreamExt};
 use macros::iced_cache;
 
 use crate::common::*;
@@ -18,6 +20,8 @@ pub enum StorageSectionMessage {
     DataSize(PathSize),
     LogSize(PathSize),
     ToggleOverview,
+    TogglePaths,
+    OpenPath(Arc<PathBuf>),
 }
 
 pub enum StorageSectionAction {}
@@ -35,8 +39,18 @@ pub struct StorageSection {
 
     #[hash]
     overview_expanded: bool,
+    #[hash]
+    paths_expanded: bool,
 
     important_paths: ImportantPaths,
+
+    data_size_unit: Receiver<DataSizeUnit>,
+}
+
+impl ExtraHash for StorageSection {
+    fn extra_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.data_size_unit.borrow().hash(state);
+    }
 }
 
 impl StorageSection {
@@ -66,8 +80,12 @@ impl StorageSection {
             cache_size: PathSize::default(),
             data_size: PathSize::default(),
             log_size: PathSize::default(),
-            overview_expanded: false,
+
+            overview_expanded: true,
+            paths_expanded: true,
+
             important_paths: state.important_paths().clone(),
+            data_size_unit: state.settings().watch_data_size_unit(),
         };
         (view, task)
     }
@@ -97,6 +115,16 @@ impl IcedWidget<StorageSectionMessage, StorageSectionAction> for StorageSection 
                 self.overview_expanded = !self.overview_expanded;
                 None
             }
+            StorageSectionMessage::TogglePaths => {
+                self.paths_expanded = !self.paths_expanded;
+                None
+            }
+            StorageSectionMessage::OpenPath(path) => {
+                if let Err(e) = open::that((*path).clone()) {
+                    tracing::error!("Failed to open path: {e}");
+                }
+                None
+            }
         }
     }
 
@@ -104,15 +132,107 @@ impl IcedWidget<StorageSectionMessage, StorageSectionAction> for StorageSection 
         let structure = structure();
         let theme = theme();
 
-        w::container(render_subsection(
-            "Overview",
-            self.overview_expanded,
-            StorageSectionMessage::ToggleOverview,
-            theme,
-            structure,
-            w::text("dwa"),
-        ))
+        let unit = *self.data_size_unit.borrow();
+
+        let render_path = |path: Arc<PathBuf>, size: PathSize| {
+            w::row![
+                w::text(path.to_string_lossy().to_string())
+                    .size(structure.font_size)
+                    .color(theme.text.normal),
+                Space::new().width(Fill),
+                render_path_size(size, unit, theme, structure),
+                animated_button("Open folder")
+                    .style(ButtonStyle::from_color(
+                        theme.accent,
+                        structure.inner_border_radius,
+                        theme,
+                        structure
+                    ))
+                    .on_press(StorageSectionMessage::OpenPath(path.clone()))
+                    .padding(one_and_half_padding(structure.small_gap))
+            ]
+            .spacing(structure.small_gap)
+            .align_y(Alignment::Center)
+        };
+
+        w::container(
+            w::column![
+                render_subsection(
+                    "Overview",
+                    self.overview_expanded,
+                    StorageSectionMessage::ToggleOverview,
+                    theme,
+                    structure,
+                    w::text("dwa"),
+                ),
+                render_subsection(
+                    "Paths",
+                    self.paths_expanded,
+                    StorageSectionMessage::TogglePaths,
+                    theme,
+                    structure,
+                    w::column![
+                        render_path(
+                            self.important_paths.config_dir.clone(),
+                            self.config_size.clone()
+                        ),
+                        render_path(
+                            self.important_paths.cache_dir.clone(),
+                            self.cache_size.clone()
+                        ),
+                        render_path(
+                            self.important_paths.data_dir.clone(),
+                            self.data_size.clone()
+                        ),
+                        render_path(self.important_paths.log_dir.clone(), self.log_size.clone()),
+                    ]
+                    .spacing(structure.small_gap),
+                ),
+            ]
+            .spacing(structure.gap),
+        )
         .padding(structure.gap)
         .boxed()
+    }
+}
+
+fn render_path_size<'a, M: 'a>(
+    size: PathSize,
+    unit: DataSizeUnit,
+    theme: Theme,
+    structure: Structure,
+) -> Element<'a, M> {
+    match size {
+        PathSize::Loading => themed_tooltip_text(
+            spinner(
+                "",
+                structure.font_size,
+                theme.text.normal,
+                structure.border_thickness,
+            ),
+            "The folder size is still being calculated",
+            structure,
+            theme,
+        )
+        .boxed(),
+        PathSize::Failed(err) => themed_tooltip_text(
+            phosphor_icon(phosphor_svgs::icon::warning::FILL),
+            (*err).clone(),
+            structure,
+            theme,
+        )
+        .boxed(),
+        PathSize::Success(size) => {
+            let size = format_bytes(size, unit);
+            themed_tooltip_text(
+                w::text(size.clone())
+                    .size(structure.font_size)
+                    .color(theme.text.dim),
+                format!("This folder has a size of {size}"),
+                structure,
+                theme,
+            )
+            .boxed()
+        }
     }
 }

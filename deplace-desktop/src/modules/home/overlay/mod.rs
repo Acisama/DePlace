@@ -144,9 +144,10 @@ impl Overlay {
             profile: None,
         };
 
-        let task = room_task
-            .map(OverlayMessage::SearchRooms)
-            .chain(settings_task.map(OverlayMessage::Settings));
+        let task = Task::batch([
+            room_task.map(OverlayMessage::SearchRooms),
+            settings_task.map(OverlayMessage::Settings),
+        ]);
 
         (overlay, task)
     }

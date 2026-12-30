@@ -24,7 +24,7 @@ impl std::hash::Hash for PathSize {
 
 /// Spawns a stream that periodically checks the size of a path on disk.
 pub fn path_size_steam(path: Arc<PathBuf>) -> impl Stream<Item = PathSize> {
-    let interval = time::interval(Duration::from_secs(30));
+    let interval = time::interval(Duration::from_secs(5));
 
     stream::unfold((path, interval), |(path, mut interval)| async move {
         interval.tick().await;
