@@ -1,4 +1,4 @@
-use std::{hash::Hash, sync::Arc};
+use std::{hash::Hash, sync::Arc, time::Duration};
 
 use futures::{Stream, stream::poll_fn};
 use matrix_sdk::{Client, Result};
@@ -407,8 +407,18 @@ impl RoomSearch {
         self.user_search_state = Arc::new(UserSearchState::default());
         self.user_limit = batch_size;
 
-        self.sender.send(SearchUpdate::Clear).ok();
-        self.next_page(params, search_term).await
+        let sender = self.sender.clone();
+        let next_page = self.next_page(params, search_term);
+        tokio::pin!(next_page);
+
+        tokio::select! {
+            result = &mut next_page => return result,
+            _ = tokio::time::sleep(Duration::from_millis(50)) => {
+                sender.send(SearchUpdate::Clear).ok();
+            }
+        }
+
+        next_page.await
     }
 
     pub async fn next_page(&mut self, params: RoomSearchParams, search_term: String) -> Result<()> {
