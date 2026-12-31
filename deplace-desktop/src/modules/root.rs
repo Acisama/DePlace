@@ -1,4 +1,7 @@
-use deplace_core::{RestoreResult, state::ImportantPaths};
+use deplace_core::{
+    RestoreResult,
+    state::{AppState, ImportantPaths},
+};
 use iced::{advanced::subscription, widget::Shader, window};
 use interprocess::local_socket::Listener;
 use tray_icon::{Icon, TrayIcon};
@@ -28,6 +31,15 @@ fn raise_window() -> Task<AppMessage> {
 #[cfg(not(target_os = "linux"))]
 fn raise_window() -> Task<AppMessage> {
     Task::none()
+}
+
+/// Whether any room has unread messages, which the icons show as a dot.
+fn has_unread_rooms(state: &AppState) -> bool {
+    state
+        .room_store()
+        .get_all_rooms()
+        .iter()
+        .any(|room| room.live().notification_counts().has_notifications())
 }
 
 /// Same as [`raise_window`], for a window that is still being created.
@@ -92,9 +104,17 @@ pub struct Root {
     tray: TrayIcon,
     tray_icon_normal: Icon,
     tray_icon_mic_active: Icon,
+    tray_icon_unread: Icon,
+    tray_icon_mic_active_unread: Icon,
+    /// Window icon without and with the unread dot.
+    window_icon: window::Icon,
+    window_icon_unread: window::Icon,
     /// Whether the tray icon is currently showing the mic-active badge, so
     /// we only call `set_icon` on actual transitions.
     tray_mic_active: bool,
+    /// Whether the tray icon and the window icon are currently showing the
+    /// unread dot.
+    tray_unread: bool,
 }
 
 impl Root {
@@ -104,6 +124,10 @@ impl Root {
         tray: TrayIcon,
         tray_icon_normal: Icon,
         tray_icon_mic_active: Icon,
+        tray_icon_unread: Icon,
+        tray_icon_mic_active_unread: Icon,
+        window_icon: window::Icon,
+        window_icon_unread: window::Icon,
     ) -> Self {
         Self {
             listener,
@@ -115,7 +139,12 @@ impl Root {
             tray,
             tray_icon_normal,
             tray_icon_mic_active,
+            tray_icon_unread,
+            tray_icon_mic_active_unread,
+            window_icon,
+            window_icon_unread,
             tray_mic_active: false,
+            tray_unread: false,
         }
     }
 
@@ -255,25 +284,45 @@ impl Root {
                 }
             }
             AppMessage::Home(msg) if let Screen::Home(home) = &mut self.screen => {
-                let is_call_tick = matches!(*msg, HomeMessage::CallTick);
+                // Reading, syncing and calls are the only things that change
+                // what the icons have to show
+                let icons_relevant = matches!(
+                    *msg,
+                    HomeMessage::CallTick | HomeMessage::SyncTick | HomeMessage::Chat { .. }
+                );
                 let action = home.update(*msg);
+                let mut icon_task = None;
 
-                if is_call_tick {
+                if icons_relevant {
+                    let unread = has_unread_rooms(home.state());
                     let speaking = home.state().call_registry().any_own_speaking();
-                    if speaking != self.tray_mic_active {
+
+                    if speaking != self.tray_mic_active || unread != self.tray_unread {
                         self.tray_mic_active = speaking;
-                        let icon = if speaking {
-                            self.tray_icon_mic_active.clone()
-                        } else {
-                            self.tray_icon_normal.clone()
+                        self.tray_unread = unread;
+
+                        let icon = match (speaking, unread) {
+                            (true, true) => self.tray_icon_mic_active_unread.clone(),
+                            (true, false) => self.tray_icon_mic_active.clone(),
+                            (false, true) => self.tray_icon_unread.clone(),
+                            (false, false) => self.tray_icon_normal.clone(),
                         };
                         if let Err(e) = self.tray.set_icon(Some(icon)) {
                             tracing::warn!("Failed to update tray icon: {e}");
                         }
+
+                        if let Some(id) = self.id {
+                            let icon = if unread {
+                                self.window_icon_unread.clone()
+                            } else {
+                                self.window_icon.clone()
+                            };
+                            icon_task = Some(window::set_icon(id, icon));
+                        }
                     }
                 }
 
-                match action? {
+                let action_task = match action? {
                     HomeAction::Run(task) => Some(task.map(|_| AppMessage::DoNothing)),
                     HomeAction::Perform(task) => Some(task.map(|m| AppMessage::Home(Box::new(m)))),
                     HomeAction::LoadTimeline(task) => Some(task.map(|(room_id, message)| {
@@ -301,6 +350,11 @@ impl Root {
                             },
                         )
                     }),
+                };
+
+                match (action_task, icon_task) {
+                    (Some(action), Some(icon)) => Some(Task::batch([action, icon])),
+                    (action, icon) => action.or(icon),
                 }
             }
             AppMessage::Discovery(msg) if let Screen::Discovery(discovery) = &mut self.screen => {

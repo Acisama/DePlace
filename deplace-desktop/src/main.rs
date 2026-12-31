@@ -115,6 +115,16 @@ const ICON_SPEAKING_PNG: &[u8] = include_bytes!(concat!(
     "/../assets/deplace_icon_speaking.png"
 ));
 
+const ICON_UNREAD_PNG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../assets/deplace_icon_unread.png"
+));
+
+const ICON_SPEAKING_UNREAD_PNG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../assets/deplace_icon_speaking_unread.png"
+));
+
 const NOTO_COLOR_EMOJI_FONT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../assets/fonts/NotoColorEmoji-Regular.ttf"
@@ -191,17 +201,15 @@ fn tray_icon_image(bytes: &[u8]) -> Result<image::RgbaImage, iced::Error> {
     Ok(image)
 }
 
-fn load_tray_icon() -> Result<tray_icon::Icon, iced::Error> {
-    let image = tray_icon_image(ICON_PNG)?;
+fn load_tray_icon(bytes: &[u8]) -> Result<tray_icon::Icon, iced::Error> {
+    let image = tray_icon_image(bytes)?;
     let (w, h) = image.dimensions();
     tray_icon::Icon::from_rgba(image.into_raw(), w, h)
         .map_err(|e| iced::Error::WindowCreationFailed(Box::new(e)))
 }
 
-fn load_tray_icon_mic_active() -> Result<tray_icon::Icon, iced::Error> {
-    let image = tray_icon_image(ICON_SPEAKING_PNG)?;
-    let (w, h) = image.dimensions();
-    tray_icon::Icon::from_rgba(image.into_raw(), w, h)
+fn load_window_icon(bytes: &[u8]) -> Result<window::Icon, iced::Error> {
+    iced::window::icon::from_file_data(bytes, Some(image::ImageFormat::Png))
         .map_err(|e| iced::Error::WindowCreationFailed(Box::new(e)))
 }
 
@@ -324,13 +332,10 @@ fn main() -> iced::Result {
         tracing::warn!("Failed to set local socket listener non-blocking: {e}");
     }
 
-    let icon = match iced::window::icon::from_file_data(ICON_PNG, Some(image::ImageFormat::Png)) {
-        Ok(icon) => icon,
-        Err(e) => {
-            tracing::error!("Failed to load icon: {:?}", e);
-            return Err(iced::Error::WindowCreationFailed(Box::new(e)));
-        }
-    };
+    let icon = load_window_icon(ICON_PNG)?;
+
+    // Swapped in while there are unread messages, so the window shows the dot
+    let icon_unread = load_window_icon(ICON_UNREAD_PNG)?;
 
     let open = MenuItem::with_id(
         TRAY_MENU_OPEN_ID,
@@ -358,8 +363,10 @@ fn main() -> iced::Result {
         }
     };
 
-    let tray_icon_normal = load_tray_icon()?;
-    let tray_icon_mic_active = load_tray_icon_mic_active()?;
+    let tray_icon_normal = load_tray_icon(ICON_PNG)?;
+    let tray_icon_mic_active = load_tray_icon(ICON_SPEAKING_PNG)?;
+    let tray_icon_unread = load_tray_icon(ICON_UNREAD_PNG)?;
+    let tray_icon_mic_active_unread = load_tray_icon(ICON_SPEAKING_UNREAD_PNG)?;
 
     let builder = TrayIconBuilder::new()
         .with_id(APP_NAME)
@@ -408,6 +415,10 @@ fn main() -> iced::Result {
                     tray.clone(),
                     tray_icon_normal.clone(),
                     tray_icon_mic_active.clone(),
+                    tray_icon_unread.clone(),
+                    tray_icon_mic_active_unread.clone(),
+                    icon.clone(),
+                    icon_unread.clone(),
                 ),
                 tasks,
             )
