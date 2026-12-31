@@ -55,6 +55,11 @@ fn raise_window_after_open() -> Task<AppMessage> {
     Task::none()
 }
 
+/// A window that comes back to the front should be ready to type in.
+fn focus_chat_input() -> Task<AppMessage> {
+    Task::done(AppMessage::Home(Box::new(HomeMessage::FocusInput)))
+}
+
 #[derive(Default, Hash)]
 enum Screen {
     #[default]
@@ -163,7 +168,7 @@ impl Root {
             tracing::debug!("Received focus request.");
             if let Some(id) = self.id {
                 tracing::debug!("Window is open. Focusing Window.");
-                return Task::batch([window::gain_focus(id), raise_window()]);
+                return Task::batch([window::gain_focus(id), raise_window(), focus_chat_input()]);
             } else if self.opening {
                 tracing::debug!("Window is still opening.");
                 return Task::none();
@@ -213,6 +218,12 @@ impl Root {
                 crate::startup_marker("window opened");
                 self.id = Some(id)
             }
+
+            // A window that just came back, from the tray or another launch,
+            // should be ready to type in right away.
+            return self
+                .update_screen(AppMessage::Home(Box::new(HomeMessage::FocusInput)))
+                .unwrap_or(Task::none());
         }
 
         if let AppMessage::Start(id) = message {

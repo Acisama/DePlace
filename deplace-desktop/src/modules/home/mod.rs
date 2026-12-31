@@ -78,6 +78,7 @@ pub enum HomeMessage {
         finished: bool,
     },
     SettingsChanged,
+    FocusInput,
 
     FileHovered(PathBuf),
     FileDropped(PathBuf),
@@ -684,6 +685,10 @@ impl IcedWidget<HomeMessage, HomeAction> for Home {
 
                 chat.touch_all();
                 None
+            }
+            HomeMessage::FocusInput => {
+                let chat = self.chats.peek(self.active_room_id.as_ref()?)?;
+                Some(HomeAction::Run(chat.focus_input()))
             }
             HomeMessage::WindowFocused => {
                 let room_id = self.active_room_id.clone()?;
