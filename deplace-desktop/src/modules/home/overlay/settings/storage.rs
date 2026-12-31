@@ -4,8 +4,8 @@ use deplace_core::{formatting::format_bytes, settings::DataSizeUnit, state::Impo
 use iced::{Alignment, futures::StreamExt};
 use macros::iced_cache;
 
-use crate::common::*;
 use crate::components::IcedWidget;
+use crate::{MONO_FONT, common::*};
 
 use deplace_core::storage::{PathSize, path_size_steam};
 
@@ -134,26 +134,35 @@ impl IcedWidget<StorageSectionMessage, StorageSectionAction> for StorageSection 
 
         let unit = *self.data_size_unit.borrow();
 
-        let render_path = |path: Arc<PathBuf>, size: PathSize| {
-            w::row![
-                w::text(path.to_string_lossy().to_string())
-                    .size(structure.font_size)
-                    .color(theme.text.normal),
-                Space::new().width(Fill),
-                render_path_size(size, unit, theme, structure),
-                animated_button("Open folder")
-                    .style(ButtonStyle::from_color(
-                        theme.accent,
-                        structure.inner_border_radius,
+        let render_path =
+            |name: &'static str, description: &'static str, path: Arc<PathBuf>, size: PathSize| {
+                w::row![
+                    themed_tooltip_text(
+                        w::text(name)
+                            .size(structure.font_size)
+                            .color(theme.text.normal),
+                        description,
+                        structure,
                         theme,
-                        structure
-                    ))
-                    .on_press(StorageSectionMessage::OpenPath(path.clone()))
-                    .padding(one_and_half_padding(structure.small_gap))
-            ]
-            .spacing(structure.small_gap)
-            .align_y(Alignment::Center)
-        };
+                    ),
+                    pan(w::text(path.to_string_lossy().to_string())
+                        .size(structure.small_font_size)
+                        .color(theme.text.dim)),
+                    Space::new().width(Fill),
+                    render_path_size(size, unit, theme, structure),
+                    animated_button(w::text("Open folder").size(structure.font_size))
+                        .style(ButtonStyle::from_color(
+                            theme.accent,
+                            structure.inner_border_radius,
+                            theme,
+                            structure
+                        ))
+                        .on_press(StorageSectionMessage::OpenPath(path.clone()))
+                        .padding(one_and_half_padding(structure.small_gap))
+                ]
+                .spacing(structure.small_gap)
+                .align_y(Alignment::Center)
+            };
 
         w::container(
             w::column![
@@ -173,25 +182,36 @@ impl IcedWidget<StorageSectionMessage, StorageSectionAction> for StorageSection 
                     structure,
                     w::column![
                         render_path(
+                            "Config",
+                            "The configuration directory, containing settings, keybinds and theme",
                             self.important_paths.config_dir.clone(),
                             self.config_size.clone()
                         ),
                         render_path(
+                            "Cache",
+                            "The cache directory, containing downloaded files and temporary data",
                             self.important_paths.cache_dir.clone(),
                             self.cache_size.clone()
                         ),
                         render_path(
+                            "Data",
+                            "The data directory, containing user data",
                             self.important_paths.data_dir.clone(),
                             self.data_size.clone()
                         ),
-                        render_path(self.important_paths.log_dir.clone(), self.log_size.clone()),
+                        render_path(
+                            "Logging",
+                            "The log directory, containing application logs",
+                            self.important_paths.log_dir.clone(),
+                            self.log_size.clone()
+                        ),
                     ]
                     .spacing(structure.small_gap),
                 ),
             ]
             .spacing(structure.gap),
         )
-        .padding(structure.gap)
+        .padding(structure.small_gap)
         .boxed()
     }
 }
@@ -227,7 +247,8 @@ fn render_path_size<'a, M: 'a>(
             themed_tooltip_text(
                 w::text(size.clone())
                     .size(structure.font_size)
-                    .color(theme.text.dim),
+                    .color(theme.text.dim)
+                    .font(MONO_FONT),
                 format!("This folder has a size of {size}"),
                 structure,
                 theme,
