@@ -576,6 +576,16 @@ async fn handle_sync_result(result: SyncResponse, state: &AppState) {
     // Call encryption keys arrive as decrypted to-device events
     handle_to_device_messages(result.to_device, state.livekit_room_manager()).await;
 
+    // The SDK switches a room send queue off on a network error and never back
+    // on. A sync response means we are online, so resume the switched off ones.
+    for room in state.inner.client.joined_rooms() {
+        let queue = room.send_queue();
+        if !queue.is_enabled() {
+            tracing::info!("Send queue for {} was off, resuming it", room.room_id());
+            queue.set_enabled(true);
+        }
+    }
+
     if state.inner.client.joined_rooms().is_empty() {
         update_own_profile(state).await;
     }
