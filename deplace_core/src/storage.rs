@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use futures::{Stream, stream};
+use futures::{Stream, StreamExt, stream};
 use tokio::time;
 
 /// Represents the size of a path on disk.
@@ -22,30 +22,33 @@ impl std::hash::Hash for PathSize {
     }
 }
 
-/// Spawns a stream that periodically checks the size of a path on disk.
-pub fn path_size_steam(path: Arc<PathBuf>) -> impl Stream<Item = PathSize> {
-    let interval = time::interval(Duration::from_secs(5));
-
-    stream::unfold((path, interval), |(path, mut interval)| async move {
-        interval.tick().await;
-
-        let size = match tokio::task::spawn_blocking({
-            let path = path.clone();
-            move || -> u64 {
-                walkdir::WalkDir::new(path.as_ref())
-                    .into_iter()
-                    .filter_map(Result::ok)
-                    .filter_map(|e| e.metadata().ok())
-                    .filter(|m| m.is_file())
-                    .map(|m| m.len())
-                    .sum()
-            }
-        })
-        .await
-        {
-            Ok(size) => PathSize::Success(size),
-            Err(e) => PathSize::Failed(Arc::new(e.to_string())),
-        };
-        Some((size, (path, interval)))
+async fn compute_size(path: Arc<PathBuf>) -> PathSize {
+    match tokio::task::spawn_blocking(move || -> u64 {
+        walkdir::WalkDir::new(path.as_ref())
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum()
     })
+    .await
+    {
+        Ok(size) => PathSize::Success(size),
+        Err(e) => PathSize::Failed(Arc::new(e.to_string())),
+    }
+}
+
+/// Checks the size of a path on disk immediately, then again every 10s.
+pub fn path_size_steam(path: Arc<PathBuf>) -> impl Stream<Item = PathSize> {
+    let interval = time::interval(Duration::from_secs(10));
+
+    stream::once(compute_size(path.clone())).chain(stream::unfold(
+        (path, interval),
+        |(path, mut interval)| async move {
+            interval.tick().await;
+            let size = compute_size(path.clone()).await;
+            Some((size, (path, interval)))
+        },
+    ))
 }
