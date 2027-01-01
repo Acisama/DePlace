@@ -1259,12 +1259,12 @@ fn render_typing(
 ) -> impl DePlaceWidget<InputMessage> {
     let content = match typing.as_slice() {
         [] => w::rich_text![],
-        [member] => w::rich_text![member.name_span(), w::span(" is typing...")],
+        [member] => w::rich_text![member.name_span(), w::span(" is typing")],
         [member1, member2] => w::rich_text![
             member1.name_span(),
             w::span(" and "),
             member2.name_span(),
-            w::span(" are typing...")
+            w::span(" are typing")
         ],
         [member1, member2, member3] => w::rich_text![
             member1.name_span(),
@@ -1272,11 +1272,11 @@ fn render_typing(
             member2.name_span(),
             w::span(" and "),
             member3.name_span(),
-            w::span(" are typing...")
+            w::span(" are typing")
         ],
         _ => w::rich_text![
             w::span("Multiple people").font(MONO_FONT.weight(Weight::Bold)),
-            w::span(" are typing...")
+            w::span(" are typing")
         ],
     }
     .size(structure.font_size)
