@@ -64,12 +64,28 @@ impl EnumVariants for chrono_tz::Tz {
     }
 }
 
+pub trait EnumShortName: Sized + EnumVariants + Copy {
+    fn short_name(&self) -> &'static str;
+    fn all_short_names() -> impl Iterator<Item = (Self, &'static str)> {
+        Self::all_variants().map(|(variant, _)| (variant, variant.short_name()))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, EnumVariants)]
 pub enum HourFormat {
     #[serde(rename = "12-hour")]
     TwelveHour,
     #[serde(rename = "24-hour")]
     TwentyFourHour,
+}
+
+impl EnumShortName for HourFormat {
+    fn short_name(&self) -> &'static str {
+        match self {
+            HourFormat::TwelveHour => "12h",
+            HourFormat::TwentyFourHour => "24h",
+        }
+    }
 }
 
 impl HourFormat {
