@@ -174,6 +174,37 @@ impl TimelineState {
             })
             .collect();
 
+        // A day that holds nothing but system messages gets no divider, those
+        // messages join the block above, but only when the day above ended on a
+        // system message.
+        let mut above_ends_on_system = vec![false; filtered_events.len()];
+        let mut last_was_system = false;
+
+        for (index, event) in filtered_events.iter().enumerate() {
+            above_ends_on_system[index] = last_was_system;
+
+            match event.as_ref() {
+                SimpleTimelineEvent::System(_) => last_was_system = true,
+                SimpleTimelineEvent::ReadMarker => {}
+                _ => last_was_system = false,
+            }
+        }
+
+        let mut system_only_day = vec![false; filtered_events.len()];
+        let mut only_system_since_divider = true;
+
+        for (index, event) in filtered_events.iter().enumerate().rev() {
+            match event.as_ref() {
+                SimpleTimelineEvent::DateDivider { .. } => {
+                    system_only_day[index] =
+                        only_system_since_divider && above_ends_on_system[index];
+                    only_system_since_divider = true;
+                }
+                SimpleTimelineEvent::System(_) | SimpleTimelineEvent::ReadMarker => {}
+                _ => only_system_since_divider = false,
+            }
+        }
+
         let curr_iter = filtered_events.iter().copied();
         // The read marker sits inside a run of messages, so every row looks
         // past it. Otherwise the row above it draws the gap of a last message.
@@ -248,6 +279,10 @@ impl TimelineState {
                 SimpleTimelineEvent::DateDivider { id, date } => {
                     current_run = None;
 
+                    if system_only_day[index] {
+                        continue;
+                    }
+
                     if next.is_none_or(|event| {
                         matches!(event.as_ref(), SimpleTimelineEvent::DateDivider { .. })
                     }) {
@@ -261,15 +296,21 @@ impl TimelineState {
                 }
                 SimpleTimelineEvent::System(system) => {
                     let mut events = vec![system.clone()];
+                    let mut cursor = index + 1;
 
-                    while let Some(SimpleTimelineEvent::System(following)) = filtered_events
-                        .get(index + events.len())
-                        .map(|event| event.as_ref())
-                    {
-                        events.push(following.clone());
+                    while let Some(following) = filtered_events.get(cursor) {
+                        match following.as_ref() {
+                            SimpleTimelineEvent::System(following) => {
+                                events.push(following.clone())
+                            }
+                            SimpleTimelineEvent::DateDivider { .. } if system_only_day[cursor] => {}
+                            _ => break,
+                        }
+
+                        cursor += 1;
                     }
 
-                    grouped_until = index + events.len();
+                    grouped_until = cursor;
 
                     let is_pinned = events.iter().any(|event| {
                         event
