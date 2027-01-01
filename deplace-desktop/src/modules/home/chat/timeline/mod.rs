@@ -1097,6 +1097,12 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 }
             }
             TimelineMessage::Scroll { position, by_user } => {
+                // Still the previous room's position, which the restore
+                // will replace with the newest message.
+                if !self.restored_scroll {
+                    return None;
+                }
+
                 // Whether the newest message is on screen is measured
                 // from the list's geometry below, which every frame reports.
                 self.scroll_position = position;
@@ -1109,6 +1115,12 @@ impl IcedWidget<TimelineMessage, TimelineAction> for ChatTimeline {
                 None
             }
             TimelineMessage::ScrolledFromTop(metrics) => {
+                // Measured from the previous room's list, so only trust it
+                // once the restore happened.
+                if !self.restored_scroll {
+                    return None;
+                }
+
                 let previous_content = self.last_content_height;
 
                 self.scrolled_from_top = metrics.translation;
