@@ -20,19 +20,6 @@ const SHADOW_DEPTH_SCALE: f32 = 4.0;
 const SHADOW_BANDS: u32 = 12;
 
 const EMPTY_TEXT: &str = "No data to show";
-/// Fraction of the circle's diameter the empty-state text is allowed to
-/// span, leaving a little breathing room from the border.
-const EMPTY_TEXT_WIDTH_FRACTION: f32 = 0.8;
-/// Rough estimate of a character's width relative to its font size, since
-/// measuring the actual shaped text isn't worth the extra plumbing here.
-const EMPTY_TEXT_CHAR_WIDTH: f32 = 0.55;
-
-/// Horizontal distance from the rim to the shared vertical line labels on
-/// that side line up with.
-const LEADER_OUT: f32 = 10.0;
-/// Vertical room reserved per label when stacking a side's labels evenly;
-/// also what the chart grows its height to fit, one row per label.
-const LABEL_LINE_SPACING: f32 = 24.0;
 
 type MessageFn<T, Message> = Box<dyn Fn(&T) -> Message>;
 
@@ -131,11 +118,40 @@ impl<T, Message> PieChart<T, Message> {
 }
 
 impl<T, Message> PieChart<T, Message> {
+    /// Horizontal distance from the rim to the shared vertical line labels on
+    /// that side line up with, scaled with the label text itself so larger
+    /// text still clears the rim by a proportional margin.
+    fn leader_out(&self) -> f32 {
+        self.text_size * (2.0 / 3.0)
+    }
+
+    /// Vertical room reserved per label when stacking a side's labels evenly;
+    /// also what the chart grows its height to fit, one row per label.
+    /// Scaled with the label text so rows don't crowd as it grows.
+    fn label_line_spacing(&self) -> f32 {
+        self.text_size * 1.6
+    }
+
+    /// Largest size the empty-state text can use while still fitting within
+    /// the circle, estimated from a rough per-character width ratio since
+    /// measuring the actual shaped text isn't worth the extra plumbing here.
+    /// Never shrunk past half the configured text size, so a cramped chart
+    /// still gets legible (if smaller) text instead of one that can vanish
+    /// to nothing — and so the clamp below always has a valid min <= max.
+    fn empty_text_size(&self, radius: f32) -> f32 {
+        // Fraction of the diameter left for text after border breathing
+        // room, and a rough per-character width relative to font size.
+        let available_width = radius * 2.0 * 0.8;
+        let char_count = EMPTY_TEXT.chars().count().max(1) as f32;
+        let min_size = self.text_size * 0.5;
+        (available_width / (char_count * 0.55)).clamp(min_size, self.text_size)
+    }
+
     /// Margin reserved on every side so a label at the very top or bottom of
     /// the circle (where the leader line points straight up/down) still
     /// lands fully inside the canvas instead of clipping past its edge.
     fn radius(&self, bounds: Rectangle) -> f32 {
-        let margin = LEADER_OUT + self.text_size;
+        let margin = self.leader_out() + self.text_size;
         (bounds.width.min(bounds.height) / 2.0 - margin).max(0.0)
     }
 
@@ -164,7 +180,7 @@ impl<T, Message> PieChart<T, Message> {
             }
         }
         let rows = left_count.max(right_count).max(1) as f32;
-        self.height.max(rows * LABEL_LINE_SPACING)
+        self.height.max(rows * self.label_line_spacing())
     }
 
     /// Finds the index of the slice that contains `position`, if any.
@@ -314,14 +330,7 @@ impl<T, Message> canvas::Program<Message> for PieChart<T, Message> {
                     .with_color(self.hover_color),
             );
 
-            // Sized from the available chord width (same character-width
-            // estimate used elsewhere, since there's no cheap text
-            // measurement hook here) so the text stays inside the circle
-            // instead of spilling past its edge.
-            let available_width = radius * 2.0 * EMPTY_TEXT_WIDTH_FRACTION;
-            let char_count = EMPTY_TEXT.chars().count().max(1) as f32;
-            let text_size =
-                (available_width / (char_count * EMPTY_TEXT_CHAR_WIDTH)).clamp(8.0, self.text_size);
+            let text_size = self.empty_text_size(radius);
 
             frame.fill_text(Text {
                 content: EMPTY_TEXT.to_string(),
@@ -518,11 +527,12 @@ impl<T, Message> canvas::Program<Message> for PieChart<T, Message> {
             // the circle's normal (its bisector's radial direction); the
             // bend after it is a plain horizontal run out to the shared
             // vertical line every label on that side lines up on.
+            let leader_out = self.leader_out();
             let elbow_point = Point::new(
-                center.x + (radius + LEADER_OUT) * slice.bisector.cos(),
-                center.y + (radius + LEADER_OUT) * slice.bisector.sin(),
+                center.x + (radius + leader_out) * slice.bisector.cos(),
+                center.y + (radius + leader_out) * slice.bisector.sin(),
             );
-            let spine_x = center.x + side_sign * (radius + LEADER_OUT);
+            let spine_x = center.x + side_sign * (radius + leader_out);
             let spine_point = Point::new(spine_x, elbow_point.y);
 
             let leader = Path::new(|builder| {
@@ -538,9 +548,9 @@ impl<T, Message> canvas::Program<Message> for PieChart<T, Message> {
             // Two literal spaces of padding so the gap scales with the
             // label's own font size instead of a fixed pixel amount.
             let (align_x, content) = if side_sign > 0.0 {
-                (TextAlignment::Left, format!("  {}", (self.name)(value)))
+                (TextAlignment::Left, format!(" {}", (self.name)(value)))
             } else {
-                (TextAlignment::Right, format!("{}  ", (self.name)(value)))
+                (TextAlignment::Right, format!("{} ", (self.name)(value)))
             };
             let font = if hovered {
                 Font {
