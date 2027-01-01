@@ -9,9 +9,9 @@ use std::{
     sync::Arc,
 };
 
-use common::{UI_FONT, set_structure, set_theme};
+use common::{set_structure, set_theme};
 use deplace_core::{
-    APP_HUMAN_NAME, APP_NAME, RestoreResult, SOCKET_NAME, state::ImportantPaths,
+    APP_HUMAN_NAME, APP_NAME, RestoreResult, SOCKET_NAME, paths::ImportantPaths,
     structure::Structure, theme::Theme, try_restore,
 };
 use iced::{
@@ -429,21 +429,21 @@ fn main() -> iced::Result {
     .title(Root::title)
     .subscription(Root::subscription)
     .fonts([
-        INTER_REGULAR_FONT,
-        INTER_BOLD_FONT,
-        INTER_ITALIC_FONT,
-        INTER_BOLD_ITALIC_FONT,
         JETBRAINS_MONO_REGULAR_FONT,
         JETBRAINS_MONO_BOLD_FONT,
         JETBRAINS_MONO_ITALIC_FONT,
         JETBRAINS_MONO_BOLD_ITALIC_FONT,
+        INTER_REGULAR_FONT,
+        INTER_BOLD_FONT,
+        INTER_ITALIC_FONT,
+        INTER_BOLD_ITALIC_FONT,
         // Loaded, but intentionally not set as the default font: it only
         // carries emoji/digits/symbols, not general Latin text, so using it
         // as the default would just add a pointless fallback hop for
         // ordinary UI text.
         NOTO_COLOR_EMOJI_FONT,
     ])
-    .default_font(UI_FONT)
+    .default_font(MONO_FONT)
     .run()
 }
 

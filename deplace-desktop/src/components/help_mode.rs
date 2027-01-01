@@ -22,7 +22,7 @@ use iced::{
 };
 
 use crate::common::{DePlaceWidget, help_state};
-use crate::helpers::blend_color;
+use crate::helpers::lerp_color;
 
 /// `K` identifies a target. It must be unique per element: all targets whose
 /// key equals `hovered` are highlighted, so give each message its own key,
@@ -468,7 +468,7 @@ impl HelpOverlay<'_> {
             let fade = (max_depth as f32 + 1.0) / (self.position as f32 + 1.0);
             (BASE_OUTLINE_SATURATION * fade).min(1.0)
         };
-        let outline_color = blend_color(self.offline_color, self.accent, saturation);
+        let outline_color = lerp_color(self.offline_color, self.accent, saturation);
         renderer.fill_quad(
             renderer::Quad {
                 bounds: hole,

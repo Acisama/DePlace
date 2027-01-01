@@ -1,7 +1,5 @@
-use deplace_core::{
-    RestoreResult,
-    state::{AppState, ImportantPaths},
-};
+use deplace_core::paths::ImportantPaths;
+use deplace_core::{RestoreResult, state::AppState};
 use iced::{advanced::subscription, widget::Shader, window};
 use interprocess::local_socket::Listener;
 use tray_icon::{Icon, TrayIcon};

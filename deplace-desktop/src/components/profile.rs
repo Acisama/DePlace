@@ -27,7 +27,7 @@ use iced::{
 use crate::{
     EMPTY_WIDGET, MONO_FONT,
     common::{structure, theme},
-    helpers::blend_color,
+    helpers::lerp_color,
     modules::home::{
         DEFAULT_ROOM_ICON, SCREENSHARING_ICON, SPACE_ICON, SPEAKER_ICON, overlay::OverlayMediaType,
     },
@@ -490,7 +490,7 @@ pub fn render_name_decorated<'a, T: 'a>(
 
                         iced::advanced::text::Span::new(c)
                             .size(size)
-                            .color(blend_color(decoration_color, text_color, factor))
+                            .color(lerp_color(decoration_color, text_color, factor))
                     })
                     .collect::<Vec<_>>(),
             )

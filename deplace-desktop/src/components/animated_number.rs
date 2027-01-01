@@ -12,7 +12,7 @@ use iced::{
     window,
 };
 
-use crate::helpers::{blend_color, default_animation_scale, scaled_duration, smoothstep};
+use crate::helpers::{default_animation_scale, lerp_color, scaled_duration, smoothstep};
 
 /// Displays a number, and when it changes, slides the old value out and the
 /// new value in — the same "odometer tick" Discord uses for member/reaction
@@ -265,7 +265,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
 
         renderer.with_layer(clip, |renderer| {
             renderer.with_translation(Vector::new(0.0, -direction * t * line_height), |renderer| {
-                let color = blend_color(base_color, Color::TRANSPARENT, t);
+                let color = lerp_color(base_color, Color::TRANSPARENT, t);
                 draw_paragraph(
                     renderer,
                     style,
@@ -280,7 +280,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for AnimatedNumber {
             renderer.with_translation(
                 Vector::new(0.0, direction * (1.0 - t) * line_height),
                 |renderer| {
-                    let color = blend_color(Color::TRANSPARENT, base_color, t);
+                    let color = lerp_color(Color::TRANSPARENT, base_color, t);
                     draw_paragraph(
                         renderer,
                         style,

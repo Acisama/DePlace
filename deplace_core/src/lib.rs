@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use colors::DePlaceColor;
 use media::ProfileAvatars;
+use paths::ImportantPaths;
 use polyicon::PolyIcon;
 use room::call::CallMember;
 use ruma::{OwnedRoomId, OwnedUserId, UInt, uint};
@@ -14,7 +15,7 @@ use matrix_sdk::{
     media::{MediaFormat, MediaThumbnailSettings},
 };
 use search::{RoomPreview, UserPreview};
-use state::{ActiveServer, ImportantPaths};
+use state::ActiveServer;
 
 use crate::{
     keyring::init_keyring,
@@ -35,6 +36,7 @@ pub mod matrix_api;
 pub mod media;
 pub mod member;
 pub mod notifications;
+pub mod paths;
 pub mod polyicon;
 pub mod rich_text;
 pub mod room;

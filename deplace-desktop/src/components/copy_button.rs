@@ -10,7 +10,7 @@ use iced::{
     Widget as _, touch, window,
 };
 
-use crate::helpers::{blend_color, default_animation_scale, scaled_duration, smoothstep};
+use crate::helpers::{default_animation_scale, lerp_color, scaled_duration, smoothstep};
 
 use super::link::link;
 use super::{CopyTextExt, phosphor_icon};
@@ -97,7 +97,7 @@ impl<Message> CopyButton<Message> {
         match (flash, self.effective_duration()) {
             (Some(started), Some(duration)) => {
                 let t = (started.elapsed().as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
-                blend_color(self.lit_color, self.normal_color, smoothstep(t))
+                lerp_color(self.lit_color, self.normal_color, smoothstep(t))
             }
             _ => self.normal_color,
         }

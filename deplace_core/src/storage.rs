@@ -12,6 +12,16 @@ pub enum PathSize {
     Success(u64),
 }
 
+impl PathSize {
+    pub fn size(&self) -> Option<u64> {
+        match self {
+            PathSize::Loading => None,
+            PathSize::Failed(_) => None,
+            PathSize::Success(size) => Some(*size),
+        }
+    }
+}
+
 impl std::hash::Hash for PathSize {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         match self {

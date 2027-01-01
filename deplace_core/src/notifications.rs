@@ -36,7 +36,8 @@ use ruma::{
 use crate::SOCKET_NAME;
 use crate::{
     APP_HUMAN_NAME,
-    state::{AppState, ImportantPaths},
+    paths::ImportantPaths,
+    state::AppState,
     synth::{NEW_MESSAGE_PERFORMANCE, SonicSignature},
 };
 

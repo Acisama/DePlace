@@ -1,6 +1,6 @@
 use iced::{Background, Border, Color, Padding, Size, Task, Vector, border::Radius, padding};
 
-pub fn blend_color(from: Color, to: Color, t: f32) -> Color {
+pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
 
     Color {
@@ -13,7 +13,7 @@ pub fn blend_color(from: Color, to: Color, t: f32) -> Color {
 
 pub fn blend_border(from: Border, to: Border, t: f32) -> Border {
     Border {
-        color: blend_color(from.color, to.color, t),
+        color: lerp_color(from.color, to.color, t),
         width: from.width + (to.width - from.width) * t,
         radius: Radius {
             top_left: from.radius.top_left + (to.radius.top_left - from.radius.top_left) * t,
@@ -35,13 +35,13 @@ pub fn blend_background(
 ) -> Option<Background> {
     match (from, to) {
         (Some(Background::Color(from)), Some(Background::Color(to))) => {
-            Some(Background::Color(blend_color(from, to, t)))
+            Some(Background::Color(lerp_color(from, to, t)))
         }
         (None, Some(Background::Color(to))) => {
-            Some(Background::Color(blend_color(Color::TRANSPARENT, to, t)))
+            Some(Background::Color(lerp_color(Color::TRANSPARENT, to, t)))
         }
         (Some(Background::Color(from)), None) => {
-            Some(Background::Color(blend_color(from, Color::TRANSPARENT, t)))
+            Some(Background::Color(lerp_color(from, Color::TRANSPARENT, t)))
         }
         (from, to) => {
             if t < 0.5 {

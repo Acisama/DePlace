@@ -3,7 +3,7 @@ use std::future::Ready;
 
 use deplace_core::{
     matrix_api::{LoginResult, login},
-    state::ImportantPaths,
+    paths::ImportantPaths,
 };
 use iced::widget::Id;
 

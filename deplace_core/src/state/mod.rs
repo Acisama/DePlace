@@ -1,9 +1,7 @@
 use std::{
     collections::HashMap,
-    env::temp_dir,
     fmt::Debug,
     hash::Hash,
-    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -21,7 +19,7 @@ use ruma::RoomId;
 use tokio::sync::watch::{self, Receiver, Sender};
 
 use crate::{
-    APP_NAME, Shared,
+    Shared,
     audio::AudioThread,
     call::CallRegistry,
     colors::DePlaceColor,
@@ -39,68 +37,11 @@ use crate::{
     },
     member::{OwnProfile, ProfileStore},
     notifications::NotificationManager,
+    paths::ImportantPaths,
     room::{DePlaceRoom, notifications::NotificationCounts, store::RoomStore},
     settings::Settings,
     window_title,
 };
-
-#[derive(Debug, Clone)]
-pub struct ImportantPaths {
-    pub config_dir: Arc<PathBuf>,
-    pub settings_file: Arc<PathBuf>,
-    pub keybinds_file: Arc<PathBuf>,
-    pub theme_file: Arc<PathBuf>,
-    pub structure_file: Arc<PathBuf>,
-
-    pub download_dir: Arc<PathBuf>,
-    pub cache_dir: Arc<PathBuf>,
-    pub temp_dir: Arc<PathBuf>,
-    pub data_dir: Arc<PathBuf>,
-    pub log_dir: Arc<PathBuf>,
-}
-
-impl ImportantPaths {
-    pub fn new() -> Result<Self> {
-        let config_dir = dirs::config_dir()
-            .ok_or(anyhow::anyhow!("Failed to get config dir"))?
-            .join(APP_NAME);
-        let download_dir =
-            dirs::download_dir().ok_or(anyhow::anyhow!("Failed to get download dir"))?;
-        let cache_dir = dirs::cache_dir()
-            .ok_or(anyhow::anyhow!("Failed to get cache dir"))?
-            .join(APP_NAME);
-        let temp_dir = temp_dir();
-        let data_dir = dirs::data_dir()
-            .ok_or(anyhow::anyhow!("Failed to get data dir"))?
-            .join(APP_NAME);
-        let log_dir = data_dir.join("logs");
-
-        for path in [&config_dir, &download_dir, &cache_dir, &data_dir, &log_dir] {
-            if !path.exists() {
-                std::fs::create_dir_all(path)?;
-            }
-        }
-
-        let settings_file = config_dir.join("config.toml");
-        let keybinds_file = config_dir.join("keybinds.toml");
-        let theme_file = config_dir.join("theme.toml");
-        let structure_file = config_dir.join("structure.toml");
-
-        Ok(Self {
-            config_dir: Arc::new(config_dir),
-            settings_file: Arc::new(settings_file),
-            keybinds_file: Arc::new(keybinds_file),
-            theme_file: Arc::new(theme_file),
-            structure_file: Arc::new(structure_file),
-
-            download_dir: Arc::new(download_dir),
-            cache_dir: Arc::new(cache_dir),
-            temp_dir: Arc::new(temp_dir),
-            data_dir: Arc::new(data_dir),
-            log_dir: Arc::new(log_dir),
-        })
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct UserDevice {

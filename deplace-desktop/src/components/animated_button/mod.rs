@@ -12,7 +12,7 @@ use style::ButtonStyle;
 
 use crate::common::DePlaceWidget;
 use crate::helpers::{
-    blend_background, blend_border, blend_color, default_animation_scale, scaled_duration,
+    blend_background, blend_border, default_animation_scale, lerp_color, scaled_duration,
     smoothstep,
 };
 
@@ -402,7 +402,7 @@ where
 
                 Style {
                     background: blend_background(from_style.background, target_style.background, t),
-                    text_color: blend_color(from_style.text_color, target_style.text_color, t),
+                    text_color: lerp_color(from_style.text_color, target_style.text_color, t),
                     border: blend_border(from_style.border, target_style.border, t),
                     ..target_style
                 }

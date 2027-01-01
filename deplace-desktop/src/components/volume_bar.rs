@@ -7,7 +7,7 @@ use iced::{
     Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Widget as _, mouse,
 };
 
-use crate::helpers::blend_color;
+use crate::helpers::lerp_color;
 
 use super::hue_gradient_stops;
 
@@ -226,7 +226,7 @@ impl<Message> canvas::Program<Message> for VolumeBar {
                 ),
             };
 
-            let end_color = blend_color(self.start_color, self.end_color, volume);
+            let end_color = lerp_color(self.start_color, self.end_color, volume);
 
             frame.fill(
                 &fill,

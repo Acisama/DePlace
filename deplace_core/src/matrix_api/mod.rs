@@ -29,8 +29,9 @@ use crate::{
     keybinds::Keybinds,
     keyring::{self, StoredSession, get_or_create_store_key},
     matrix_api::sync::{SYNC_POLL_TIMEOUT, spawn_sync_runners},
+    paths::ImportantPaths,
     settings::Settings,
-    state::{AppState, ImportantPaths, UserDevice},
+    state::{AppState, UserDevice},
 };
 
 pub async fn test_server(url: Url) -> Option<Client> {
