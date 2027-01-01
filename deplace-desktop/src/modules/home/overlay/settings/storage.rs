@@ -269,7 +269,8 @@ impl IcedWidget<StorageSectionMessage, StorageSectionAction> for StorageSection 
                         .name(|(_, p)| p.name())
                         .on_press(|(_, p)| p.press_message())
                         .on_hover(|(_, p)| p.hover_enter_message())
-                        .on_exit(|(_, p)| p.hover_exit_message()),
+                        .on_exit(|(_, p)| p.hover_exit_message())
+                        .height(200.0),
                 ),
                 w::Column::with_children(
                     paths
